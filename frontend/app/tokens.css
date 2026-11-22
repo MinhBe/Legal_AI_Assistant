@@ -1,0 +1,126 @@
+/* Giao diện theo phong cách template agentailor (shadcn/ui, Tailwind v4):
+   nền sáng trung tính, sidebar trắng, thẻ bo góc, viền mảnh. Dùng token oklch
+   như bản gốc, viết bằng CSS thuần (không cần Tailwind). */
+
+:root {
+  --radius: 0.625rem;
+  --background: oklch(1 0 0);
+  --app-bg: oklch(0.985 0.002 247.839);
+  --foreground: oklch(0.13 0.028 261.692);
+  --card: oklch(1 0 0);
+  --primary: oklch(0.21 0.034 264.665);
+  --primary-foreground: oklch(0.985 0.002 247.839);
+  --muted: oklch(0.967 0.003 264.542);
+  --muted-foreground: oklch(0.551 0.027 264.364);
+  --accent: oklch(0.967 0.003 264.542);
+  --border: oklch(0.928 0.006 264.531);
+  --ring: oklch(0.707 0.022 261.325);
+  --chip: oklch(0.967 0.003 264.542);
+  --destructive: oklch(0.577 0.245 27.325);
+  /* Approval card — dùng tông trung tính đồng bộ với UI */
+  --appr-bg:     var(--card);
+  --appr-border: var(--border);
+  --appr-head:   var(--muted);
+  --appr-title:  var(--foreground);
+  --appr-badge-bg: var(--muted);
+  --appr-badge-border: var(--border);
+  --appr-badge-text:   var(--muted-foreground);
+  --appr-actions-bg:   var(--muted);
+  --appr-actions-border: var(--border);
+  --appr-btn: var(--primary);
+  --appr-btn-hover: oklch(from var(--primary) calc(l - 0.05) c h);
+  /* Approved */
+  --appr-ok-bg:     var(--muted);
+  --appr-ok-border: var(--border);
+  --appr-ok-head:   var(--accent);
+  --appr-ok-title:  var(--foreground);
+  --appr-ok-icon:   var(--muted-foreground);
+  /* Shared tokens for AppShell & components (UI-001b scope) */
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --radius-card: 12px;
+  --radius-composer: 24px;
+  --font-body: 16px;
+  --font-label: 14px;
+  --line-body: 1.5;
+  --shell-sidebar: 288px;
+  --shell-rail: 72px;
+  --shell-header: 60px;
+  --shell-chat-max: 920px;
+  --target-touch: 44px;
+}
+
+/* Dark mode — via OS preference */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --background: oklch(0.21 0.034 264.665);
+    --app-bg: oklch(0.13 0.028 261.692);
+    --foreground: oklch(0.985 0.002 247.839);
+    --card: oklch(0.21 0.034 264.665);
+    --primary: oklch(0.928 0.006 264.531);
+    --primary-foreground: oklch(0.21 0.034 264.665);
+    --muted: oklch(0.278 0.033 256.848);
+    --muted-foreground: oklch(0.707 0.022 261.325);
+    --accent: oklch(0.278 0.033 256.848);
+    --border: oklch(1 0 0 / 12%);
+    --ring: oklch(0.551 0.027 264.364);
+    --chip: oklch(0.278 0.033 256.848);
+    /* Approval card inherits neutral tokens — no overrides needed */
+  }
+}
+
+/* Dark mode — via JS toggle */
+:root[data-theme="dark"] {
+  --background: oklch(0.21 0.034 264.665);
+  --app-bg: oklch(0.13 0.028 261.692);
+  --foreground: oklch(0.985 0.002 247.839);
+  --card: oklch(0.21 0.034 264.665);
+  --primary: oklch(0.928 0.006 264.531);
+  --primary-foreground: oklch(0.21 0.034 264.665);
+  --muted: oklch(0.278 0.033 256.848);
+  --muted-foreground: oklch(0.707 0.022 261.325);
+  --accent: oklch(0.278 0.033 256.848);
+  --border: oklch(1 0 0 / 12%);
+  --ring: oklch(0.551 0.027 264.364);
+  --chip: oklch(0.278 0.033 256.848);
+  --appr-bg:     oklch(0.22 0.025 75);
+  --appr-border: oklch(0.55 0.14 75);
+  --appr-head:   oklch(0.20 0.028 75);
+  --appr-title:  oklch(0.82 0.14 75);
+  --appr-badge-bg: oklch(0.25 0.03 75);
+  --appr-badge-border: oklch(0.50 0.12 75);
+  --appr-badge-text: oklch(0.82 0.14 75);
+  --appr-actions-bg: oklch(0.20 0.028 75);
+  --appr-actions-border: oklch(0.40 0.08 75);
+  /* Approval card inherits neutral tokens — no overrides needed */
+}
+
+/* Light mode — via JS toggle (overrides OS dark) */
+:root[data-theme="light"] {
+  --background: oklch(1 0 0);
+  --app-bg: oklch(0.985 0.002 247.839);
+  --foreground: oklch(0.13 0.028 261.692);
+  --card: oklch(1 0 0);
+  --primary: oklch(0.21 0.034 264.665);
+  --primary-foreground: oklch(0.985 0.002 247.839);
+  --muted: oklch(0.967 0.003 264.542);
+  --muted-foreground: oklch(0.551 0.027 264.364);
+  --accent: oklch(0.967 0.003 264.542);
+  --border: oklch(0.928 0.006 264.531);
+  --ring: oklch(0.707 0.022 261.325);
+  --chip: oklch(0.967 0.003 264.542);
+  --appr-bg:     oklch(0.985 0.018 80);
+  --appr-border: oklch(0.78  0.13  75);
+  --appr-head:   oklch(0.975 0.022 80);
+  --appr-title:  oklch(0.52  0.16  75);
+  --appr-badge-bg: oklch(0.96 0.04 80);
+  --appr-badge-border: oklch(0.82 0.08 75);
+  --appr-badge-text: oklch(0.52 0.16 75);
+  --appr-actions-bg: oklch(0.975 0.022 80);
+  --appr-actions-border: oklch(0.88 0.06 75);
+  /* Approval card inherits neutral tokens */
+}
