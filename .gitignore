@@ -74,3 +74,6 @@ data/scenarios/
 
 # model tải về (PhoWhisper nén…), không đưa vào git
 data/models/
+
+# build output của Next (ui-upgrade, 23/11)
+frontend/.next/
