@@ -77,3 +77,6 @@ data/models/
 
 # build output của Next (ui-upgrade, 23/11)
 frontend/.next/
+
+# log từng lượt của vòng tự chạy pi.dev
+.pi/runs/
