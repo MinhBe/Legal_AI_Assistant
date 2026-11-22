@@ -1,7 +1,8 @@
 # UI-DISC-001 — Khám phá: đối chiếu yêu cầu UX với code hiện có
 
 - **Cỡ:** /med · **Vai:** Dev (`pi-role dev`) · **Nhánh:** `ui-upgrade` · **Loại:** chỉ đọc, chỉ ghi 1 file kết quả
-- **Trần:** 60 request, 400.000 token đầu vào, 45 phút. Chạm trần thì dừng và nộp phần đã có, ghi rõ còn thiếu gì.
+- **Trần:** 60 request, 150.000 token đầu vào không cache, 45 phút. Chạm trần thì dừng và nộp phần đã có, ghi rõ còn thiếu gì.
+- **Cách làm:** tạo file kết quả ngay sau khi đọc mục 16 (30 dòng, cột Trạng thái tạm `UNKNOWN`), rồi cập nhật từng nhóm FR. Như vậy chạm trần vẫn còn bảng dở dang để nộp.
 - **Người viết contract:** Claude (giai đoạn chuyển giao; từ UI-001 do Codex Lead viết)
 
 ## Mục tiêu
@@ -12,7 +13,7 @@ Lập bảng gap giữa 30 yêu cầu chức năng FR-001…FR-030 (tài liệu 
 - `AGENTS.md` (bản đồ code).
 - `frontend/app/*/page.tsx` (18 trang), `frontend/components/chat/*`, `frontend/lib/auth*`, `frontend/lib/chat/*`, `frontend/app/globals.css`.
 - `backend/app/auth/roles.py`, `backend/app/main.py` (danh sách router).
-- Đọc file theo đoạn (`read` có offset/limit) hoặc `grep`; không đọc trọn file trên 300 dòng.
+- Đọc file theo đoạn (`read` có offset/limit) hoặc `grep`; **không đọc trọn file trên 300 dòng** (Chat.tsx, globals.css, các page dài): grep tên hàm/nhãn trước, rồi đọc đúng đoạn.
 
 ## Kết quả phải nộp
 Một file duy nhất `docs/ba/gap-UI-DISC-001.md`, gồm:
