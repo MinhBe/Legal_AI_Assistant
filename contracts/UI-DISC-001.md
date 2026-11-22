@@ -31,7 +31,7 @@ Một file duy nhất `docs/ba/gap-UI-DISC-001.md`, gồm:
 4. Rủi ro kỹ thuật thấy khi đọc code (tối đa 10 dòng).
 
 ## Oracle (Reviewer tự chạy, không tin báo cáo của Dev)
-1. `git diff --name-only main...HEAD` chỉ có `docs/ba/gap-UI-DISC-001.md` (ngoài các file đã có trên nhánh trước khi giao việc).
+1. Các commit của Dev (`git log --author` hoặc theo message `docs(ba): gap list UI-DISC-001…`) chỉ đổi `docs/ba/gap-UI-DISC-001.md`. File của harness (`.pi/`, `docs/design/chi-phi.csv`, `contracts/`) không tính.
 2. Bảng có đúng 30 dòng FR-001…FR-030, cột Trạng thái chỉ chứa 4 giá trị cho phép.
 3. Kiểm ngẫu nhiên 5 dòng `CÓ` hoặc `MỘT PHẦN`: file:dòng tồn tại và nội dung khớp mô tả.
 4. Không dòng nào ghi `CÓ` mà thiếu bằng chứng.
