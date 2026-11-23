@@ -106,6 +106,12 @@ class FakeWebSocket {
     this.onopen?.({});
   }
 
+  /* test helper: lỗi mạng trước khi kịp open */
+  fail() {
+    this.readyState = FakeWebSocket.CLOSED;
+    this.onerror?.({});
+  }
+
   deliver(event) {
     this.onmessage?.({ data: JSON.stringify(event) });
   }
@@ -389,6 +395,69 @@ test("close() gọi hai lần không ném lỗi và track chỉ dừng một l�
 });
 
 /* ---------------------------------------------------------------------------
+   Hồi quy vòng cuối (review-UI-003b3-2):
+     1. Socket lỗi/đóng trước `open` -> phiên cũ dọn socket + track, «Thử lại» một lần mở
+        phiên mới ngay (không tua tới timeout 8 giây of phiên cũ).
+     2. Chọn câu mẫu trong phiên mic không được đổi bản nháp (`draftAfterFill`).
+--------------------------------------------------------------------------- */
+
+test("socket lỗi trước open: dọn socket + track ngay, thử lại mở phiên mới không chờ 8 giây", async () => {
+  reset();
+  const firstStream = makeStream();
+  gumImpl = async () => firstStream;
+
+  const failedEvents = [];
+  const failed = new LiveMic((e) => failedEvents.push(e), true);
+  const startedAt = Date.now();
+  const starting = failed.start();
+  await tick();
+  const oldWs = FakeWebSocket.last();
+  assert.equal(oldWs.readyState, FakeWebSocket.CONNECTING);
+
+  oldWs.fail(); // WebSocket báo lỗi trước khi mở được
+  await assert.rejects(starting, /kết nối/i, "start() phải kết thúc ngay bằng lỗi kết nối");
+  assert.ok(Date.now() - startedAt < 2000, "không được chờ hết timeout 8 giây của phiên cũ");
+  assert.equal(firstStream.tracks[0].stopped, true, "phiên lỗi phải trả micro (dừng mọi track)");
+  assert.ok(oldWs.closeCount >= 1, "phiên lỗi phải đóng socket");
+  assert.deepEqual(failedEvents, [], "lỗi mở phiên báo qua start(), không phát sự kiện ma");
+  failed.close();
+
+  // Lần bấm «Thử lại» đầu tiên: phiên mới khởi tạo ngay.
+  const { mic, ws, events } = await openMic({ preview: true });
+  try {
+    assert.equal(FakeWebSocket.instances.length, 2, "phiên mới dùng socket riêng");
+    assert.notEqual(ws, oldWs);
+    ws.deliver({ type: "ready" });
+    assert.equal(events.at(-1).type, "ready", "phiên mới nhận sự kiện bình thường");
+  } finally {
+    mic.close();
+  }
+});
+
+test("server đóng trước open: kết thúc ngay, track được dọn, mở lại được", async () => {
+  reset();
+  const stream = makeStream();
+  gumImpl = async () => stream;
+
+  const mic = new LiveMic(() => {}, true);
+  const starting = mic.start();
+  await tick();
+  FakeWebSocket.last().close(); // server đóng khi chưa kịp open
+  await assert.rejects(starting, /kết nối/i);
+  assert.equal(stream.tracks[0].stopped, true, "đóng trước open vẫn phải dừng track");
+  mic.close();
+
+  gumImpl = async () => makeStream();
+  const again = await openMic({ preview: true });
+  try {
+    again.ws.deliver({ type: "ready" });
+    assert.equal(again.events.at(-1).type, "ready");
+  } finally {
+    again.mic.close();
+  }
+});
+
+/* ---------------------------------------------------------------------------
    MicController: luật chép lời của workspace Khách (UI-003b3, lượt sửa review).
    Transport là stub tổng hợp, không micro/không mạng.
 
@@ -397,12 +466,13 @@ test("close() gọi hai lần không ném lỗi và track chỉ dừng một l�
      b. Reset/rời màn trong lúc chốt không được ghi đè bản nháp bằng phiên đã huỷ.
      c. Final chỉ được nối một lần, giữ chữ có trước; lỗi vẫn mở được phiên mới.
 --------------------------------------------------------------------------- */
-const { MicController, draftWithFinals, joinTranscript } = require(
+const { MicController, draftAfterFill, draftWithFinals, joinTranscript } = require(
   path.join(ROOT, "lib/data/useCustomerMic.ts"),
 );
 
-/* Controller + transport giả; mỗi phiên là một transport mới trong `log.transports`. */
-function makeController(finalizeTimeoutMs = 20) {
+/* Controller + transport giả; mỗi phiên là một transport mới trong `log.transports`.
+   `decorate(transport, index)` cho phép một phiên có hành vi riêng (vd. start() treo). */
+function makeController(finalizeTimeoutMs = 20, decorate = null) {
   const log = { status: [], error: [], partial: [], draft: [], transports: [] };
   const controller = new MicController(
     {
@@ -437,6 +507,7 @@ function makeController(finalizeTimeoutMs = 20) {
           },
         };
         log.transports.push(transport);
+        if (decorate) decorate(transport, log.transports.length);
         return transport;
       },
       onStatus: (s) => log.status.push(s),
@@ -558,4 +629,92 @@ test("callback của phiên đã hết bị bỏ (không rò trạng thái cũ s
   const second = log.transports.at(-1);
   second.onEvent({ type: "ready" });
   assert.equal(controller.status, "listening");
+});
+
+test("thử lại ngay sau lỗi kết nối: phiên cũ còn treo không giữ nút Thử lại", async () => {
+  // Phiên 1 mô phỏng LiveMic cũ: start() còn treo (trước đây tới hết timeout 8 giây),
+  // trong khi socket đã báo lỗi nên giao diện đã mời bấm «Thử lại».
+  let releaseOld;
+  const { controller, log } = makeController(20, (transport, index) => {
+    if (index !== 1) return;
+    transport.start = () =>
+      new Promise((_ok, fail) => {
+        releaseOld = () => fail(new Error("Đã hủy ghi âm"));
+      });
+  });
+
+  const pending = controller.start("Chữ cũ");
+  const first = log.transports.at(-1);
+  assert.equal(log.transports.length, 1);
+  first.onEvent({ type: "error", text: "Mất kết nối chép lời" });
+  assert.equal(controller.status, "error");
+  assert.equal(first.closed, true, "lỗi phải đóng kết nối của phiên cũ");
+
+  // Bấm «Thử lại» lần đầu: phải mở phiên mới ngay, không chờ phiên cũ kết thúc.
+  assert.equal(await controller.retry("Chữ cũ"), true, "lần bấm đầu phải mở được phiên mới");
+  assert.equal(log.transports.length, 2, "phiên mới dùng transport mới");
+  const second = log.transports.at(-1);
+  const statusBefore = log.status.length;
+
+  // Phiên cũ kết thúc muộn không được đổi trạng thái của phiên mới.
+  releaseOld();
+  assert.equal(await pending, false, "start() của phiên cũ trả false");
+  assert.equal(log.status.length, statusBefore, "phiên cũ không đổi trạng thái phiên mới");
+  assert.equal(controller.status, "requesting", "phiên mới vẫn đang xin quyền/kết nối");
+
+  second.onEvent({ type: "ready" });
+  assert.equal(controller.status, "listening");
+  second.onEvent({ type: "final", text: "câu thứ nhất" });
+  second.onEvent({ type: "done" });
+  assert.equal(log.draft.at(-1), "Chữ cũ câu thứ nhất", "final chỉ nối vào bản nháp đã có");
+  assert.equal(controller.status, "idle");
+});
+
+test("câu mẫu không đổi bản nháp trong phiên mic; hết phiên hoặc lỗi thì chọn lại được", async () => {
+  const { controller, log } = makeController();
+  const base = "Chữ cũ";
+  let current = base;
+  // Giống fillDraft của composer: chỉ nhận câu mẫu khi mic không giữ bản nháp.
+  const pick = (picked) => {
+    current = draftAfterFill(controller.status, current, picked);
+  };
+
+  assert.equal(draftAfterFill("idle", base, "câu mẫu"), "câu mẫu");
+  assert.equal(draftAfterFill("error", base, "câu mẫu"), "câu mẫu");
+
+  assert.equal(await controller.start(base), true);
+  const transport = log.transports.at(-1);
+  pick("mẫu lúc xin quyền");
+  assert.equal(current, base, "đang xin quyền: câu mẫu không đổi bản nháp");
+
+  transport.onEvent({ type: "loading" });
+  pick("mẫu lúc mở kết nối");
+  assert.equal(current, base);
+
+  transport.onEvent({ type: "ready" });
+  pick("mẫu lúc nghe");
+  assert.equal(current, base, "đang nghe: câu mẫu không đổi bản nháp");
+
+  transport.onEvent({ type: "partial", text: "chữ tạm" });
+  pick("mẫu khi có partial");
+  assert.equal(current, base);
+
+  const stopping = controller.stop();
+  pick("mẫu lúc chốt");
+  assert.equal(current, base, "đang chốt: câu mẫu không đổi bản nháp");
+  transport.onEvent({ type: "final", text: "câu thứ nhất" });
+  transport.onEvent({ type: "done" });
+  await stopping;
+
+  assert.equal(log.draft.at(-1), base + " câu thứ nhất", "final chỉ nối vào bản nháp lúc bật mic");
+  pick("mẫu sau khi hết phiên");
+  assert.equal(current, "mẫu sau khi hết phiên", "hết phiên: chọn câu mẫu được lại");
+
+  // Nhánh lỗi: cũng phải mở lại thao tác chọn câu mẫu.
+  await controller.start(current);
+  const failed = log.transports.at(-1);
+  failed.onEvent({ type: "error", text: "Mất kết nối chép lời" });
+  pick("mẫu sau lỗi");
+  assert.equal(current, "mẫu sau lỗi", "báo lỗi: chọn câu mẫu được lại");
+  assert.equal(log.draft.at(-1), "mẫu sau khi hết phiên", "lỗi không nuốt bản nháp đang có");
 });

@@ -24,7 +24,7 @@ import {
   type CustomerChatTurn,
 } from "@/lib/data/customerChat";
 import demoCases from "@/lib/demo/cases.json";
-import { useCustomerMic } from "@/lib/data/useCustomerMic";
+import { draftAfterFill, useCustomerMic } from "@/lib/data/useCustomerMic";
 
 export interface ChatWorkspaceProps {
   mode: "chat" | "research";
@@ -278,14 +278,18 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
     inputRef.current?.focus();
   }, []);
 
-  /* Gợi ý/câu mẫu chỉ điền câu hỏi và đưa focus vào composer, không tự gửi. */
+  /* Gợi ý/câu mẫu chỉ điền câu hỏi và đưa focus vào composer, không tự gửi.
+     Mic đang xin quyền/nghe/chốt thì bản nháp thuộc về bản chép lời: câu mẫu không được đổi nó
+     (mở lại khi hết phiên hoặc báo lỗi). */
   const fillDraft = useCallback(
     (question: string) => {
+      const next = draftAfterFill(micStatus, draft, question);
+      if (next === draft) return;
       setNotice(null);
-      onDraftChange(question);
+      onDraftChange(next);
       focusInput();
     },
-    [focusInput, onDraftChange],
+    [draft, focusInput, micStatus, onDraftChange],
   );
 
   const notIntegrated = useCallback((label: string) => {

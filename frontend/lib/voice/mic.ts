@@ -11,6 +11,9 @@ import { API_BASE, getToken } from "@/lib/api";
 
 export type SttEvent = { type: "partial" | "final" | "done" | "error" | "loading" | "ready"; text?: string; start?: number; end?: number };
 
+/* Chờ `open` tối đa chừng này; lỗi/đóng trước `open` thì kết thúc sớm hơn nhiều. */
+const OPEN_TIMEOUT_MS = 8000;
+
 const WORKLET = `
 class Pcm16 extends AudioWorkletProcessor {
   constructor() { super(); this.ratio = sampleRate / 16000; this.acc = 0; this.out = []; }
@@ -105,6 +108,27 @@ export class LiveMic {
     });
   }
 
+  /* Chờ `open`. Lỗi hoặc server đóng trước `open` thì kết thúc ngay: nơi xử lý dọn socket +
+     track và người dùng bấm «Thử lại» mở phiên mới, không phải chờ hết timeout 8 giây. */
+  private awaitOpen(ws: WebSocket): Promise<void> {
+    if (ws.readyState === WebSocket.OPEN) return Promise.resolve();
+    return new Promise<void>((ok, fail) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const settle = (message?: string) => {
+        if (timer) clearTimeout(timer);
+        ws.onopen = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        if (message) fail(new Error(message));
+        else ok();
+      };
+      timer = setTimeout(() => settle("Máy chủ chép lời không phản hồi"), OPEN_TIMEOUT_MS);
+      ws.onopen = () => settle();
+      ws.onerror = () => settle("Không mở được kết nối chép lời");
+      ws.onclose = () => settle("Máy chủ chép lời đóng kết nối trước khi sẵn sàng");
+    });
+  }
+
   async start(): Promise<void> {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
     if (this.closed) {
@@ -116,14 +140,18 @@ export class LiveMic {
     const ws = new WebSocket(wsUrl(this.preview));
     this.ws = ws;
     ws.binaryType = "arraybuffer";
+    try {
+      await this.awaitOpen(ws);
+    } catch (err) {
+      // Hỏng trước `open`: dọn socket + track của phiên này ngay, không để phiên cũ giữ micro.
+      this.close();
+      throw err;
+    }
+    if (this.closed) throw new Error("Đã hủy ghi âm");
+    // Đã mở: gắn kênh sự kiện của phiên (server đóng giữa chừng chỉ kết thúc `done`).
     ws.onmessage = (m) => { try { this.emit(JSON.parse(m.data) as SttEvent); } catch { /* bỏ tin hỏng */ } };
     ws.onerror = () => this.emit({ type: "error", text: "Mất kết nối chép lời" });
     ws.onclose = () => this.finishDone();
-    await new Promise<void>((ok, fail) => {
-      const timer = setTimeout(() => fail(new Error("Máy chủ chép lời không phản hồi")), 8000);
-      ws.onopen = () => { clearTimeout(timer); ok(); };
-    });
-    if (this.closed) throw new Error("Đã hủy ghi âm");
     const ctx = new AudioContext();
     this.ctx = ctx;
     const url = URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));

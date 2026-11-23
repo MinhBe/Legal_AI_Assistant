@@ -6,8 +6,9 @@
    - Partial chỉ để HIỂN THỊ TẠM (thay thế, không cộng dồn); chỉ final mới nối vào bản nháp,
      giữ chữ có trước. Rời Chat/Tra cứu lúc chưa có final thì chữ tạm không bị giữ lại.
    - Bấm dừng: chốt `final` trước `done` rồi mới đóng kết nối; không tự gửi chat.
-   - Chặn gửi khi đang ghi/chốt; unmount hay đổi vai đóng kết nối, dừng mọi track (kể cả khi
-     quyền micro trả về muộn) và hủy callback của phiên đã hết.
+   - Chặn gửi khi đang ghi/chốt; trong khoảng đó câu mẫu/gợi ý cũng không được đổi bản nháp
+     (xem `draftAfterFill`), hết phiên hoặc báo lỗi thì chọn lại được. unmount hay đổi vai đóng
+     kết nối, dừng mọi track (kể cả khi quyền micro trả về muộn) và hủy callback của phiên đã hết.
    - Mọi nhánh lỗi/timeout trả về trạng thái dùng được, có lối thử lại.
 
    Luật phiên nằm trong `MicController` (thuần, không React) để test được bằng transport giả
@@ -62,6 +63,24 @@ export function joinTranscript(parts: string[]): string {
     .join(" ");
 }
 
+/**
+ * Phiên mic đang giữ bản nháp: đang xin quyền/mở kết nối, đang nghe hoặc đang chốt.
+ * Trong khoảng này bản nháp thuộc về bản chép lời (không nhận câu mẫu, không gửi chat).
+ */
+export function micHoldsDraft(status: MicStatus): boolean {
+  return (
+    status === "requesting" ||
+    status === "ready" ||
+    status === "listening" ||
+    status === "finalizing"
+  );
+}
+
+/** Bản nháp sau khi bấm câu mẫu/gợi ý: phiên mic đang giữ thì giữ nguyên bản nháp hiện có. */
+export function draftAfterFill(status: MicStatus, current: string, picked: string): string {
+  return micHoldsDraft(status) ? current : picked;
+}
+
 /* Bản nháp sau khi chốt = chữ có trước + các final đã chốt. Không bao giờ chứa partial. */
 export function draftWithFinals(base: string, finals: string): string {
   return joinTranscript([base, finals]);
@@ -91,7 +110,8 @@ export class MicController {
   private statusValue: MicStatus = "idle";
   private base = "";
   private finals = "";
-  private starting = false;
+  /* Phiên nào còn đang mở kết nối; phiên cũ đang chờ timeout không được giữ nút «Thử lại». */
+  private startingSession: number | null = null;
 
   constructor(
     private deps: MicControllerDeps,
@@ -102,14 +122,9 @@ export class MicController {
     return this.statusValue;
   }
 
-  /** Đang ghi/chốt thì không được gửi câu hỏi. */
+  /** Đang ghi/chốt thì không được gửi câu hỏi (và câu mẫu không được đổi bản nháp). */
   get blocksSend(): boolean {
-    return (
-      this.statusValue === "requesting" ||
-      this.statusValue === "ready" ||
-      this.statusValue === "listening" ||
-      this.statusValue === "finalizing"
-    );
+    return micHoldsDraft(this.statusValue);
   }
 
   private setStatus(next: MicStatus): void {
@@ -178,7 +193,9 @@ export class MicController {
   }
 
   async start(baseText = ""): Promise<boolean> {
-    if (this.starting) return false;
+    // Chỉ chặn khi chính phiên hiện tại còn đang mở; phiên cũ (lỗi/đóng trước `open`)
+    // không được giữ nút «Thử lại» tới hết timeout của nó.
+    if (this.startingSession === this.session) return false;
     if (
       this.statusValue === "ready" ||
       this.statusValue === "listening" ||
@@ -192,16 +209,16 @@ export class MicController {
     this.base = baseText;
     this.deps.onError(null);
     this.setStatus("requesting");
-    this.starting = true;
+    this.startingSession = session;
 
     const transport = this.deps.create((event) => this.handle(session, event));
     this.transport = transport;
     try {
       await transport.start();
     } catch (err) {
-      // Phiên đã bị đóng/đổi trong lúc chờ quyền micro: dọn đã do nhánh kia lo.
-      if (session !== this.session) return false;
+      // Chỉ dọn transport của chính phiên này; phiên đã bị thay thế thì không đổi trạng thái.
       transport.close();
+      if (session !== this.session) return false;
       if (this.transport === transport) this.transport = null;
       this.base = "";
       this.finals = "";
@@ -210,7 +227,7 @@ export class MicController {
       this.setStatus("error");
       return false;
     } finally {
-      this.starting = false;
+      if (this.startingSession === session) this.startingSession = null;
     }
     return session === this.session;
   }
@@ -309,11 +326,7 @@ export function useCustomerMic({
     };
   }, []);
 
-  const blocksSend =
-    status === "requesting" ||
-    status === "ready" ||
-    status === "listening" ||
-    status === "finalizing";
+  const blocksSend = micHoldsDraft(status);
 
   return { status, errorText, partial, start, stop, close, retry, blocksSend };
 }
