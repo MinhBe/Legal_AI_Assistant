@@ -230,7 +230,7 @@ async function streamAnswer(question,ans){
     if(ev==='start'&&d.thread_id)chatThreadId=d.thread_id;
     else if(ev==='step'&&!got){ans.text=(d.label||'Đang xử lý')+'…';paint()}
     else if(ev==='token'){if(!got){body='';got=true}body+=d.text||'';ans.text=body;paint()}
-    else if(ev==='section'){if(!got){body='';got=true}const cs=(d.citations||[]).map(c=>c.display).filter(Boolean);body+='\n\n'+(d.title?d.title+'\n':'')+(d.detail||'')+(cs.length?'\nCăn cứ: '+[...new Set(cs)].join('; '):'');ans.text=body;paint()}else if(ev==='suggest_rewrite'&&!got){got=true;body='Chưa tìm thấy căn cứ cho câu này. Câu hỏi gợi ý: “'+(d.suggested||'')+'”'+(d.reason?'\n'+d.reason:'');ans.text=body;ans.actions=[{label:'Duyệt câu gợi ý và hỏi',act:'ask',q:d.suggested,primary:true},{label:'Gửi câu gốc cho quản trị viên',act:'escalate',q:question}];paint()}else if(ev==='facts'&&(d.follow_ups||[]).length){ans.followUps=d.follow_ups}
+    else if(ev==='section'){if(!got){body='';got=true}const cs=(d.citations||[]).map(c=>c.display).filter(Boolean);body+='\n\n'+(d.title?d.title+'\n':'')+(d.detail||'')+(cs.length?'\nCăn cứ: '+[...new Set(cs)].join('; '):'');ans.text=body;paint()}else if(ev==='suggest_rewrite'){const sg='Câu hỏi gợi ý: “'+(d.suggested||'')+'”';body=got?body+'\n\n'+sg:'Chưa tìm thấy căn cứ cho câu này. '+sg;got=true;body+=''+(d.reason?'\n'+d.reason:'');ans.text=body;ans.actions=[{label:'Duyệt câu gợi ý và hỏi',act:'ask',q:d.suggested,primary:true},{label:'Gửi câu gốc cho quản trị viên',act:'escalate',q:question}];paint()}else if(ev==='facts'&&(d.follow_ups||[]).length){ans.followUps=d.follow_ups}
     else if(ev==='error'){throw new Error(d.message||d.detail||'lỗi')}
    }}
   if(!got){ans.text='Chưa có câu trả lời. Hãy thử hỏi lại.'}
