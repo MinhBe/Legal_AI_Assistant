@@ -60,6 +60,9 @@ UPLOAD = [Depends(auth.require("upload"))]
 DEV = [Depends(auth.require("dev"))]
 HISTORY = [Depends(auth.require_history)]
 
+# Giờ Việt Nam cho bản tin: hằng số thay cho scheduler.TZ (module đó không nạp ở bản online).
+_VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+
 
 def _demo_blocked() -> None:
     """Trả 501 nếu chạy bản Vercel demo."""
@@ -1228,15 +1231,14 @@ def intel_digest(days: int = 7, db: Session = Depends(get_db)):
     """Bản tin theo ngày (giờ Việt Nam), ngày mới nhất trước, ảnh hưởng cao trước trong ngày."""
     from datetime import datetime, timedelta
 
-    _tz = ZoneInfo("Asia/Ho_Chi_Minh")
-    since = datetime.now(_tz) - timedelta(days=max(1, min(days, 90)))
+    since = datetime.now(_VN_TZ) - timedelta(days=max(1, min(days, 90)))
     numbers = intel_watchlist.corpus_numbers(db)
     by_day: dict[str, list[dict]] = {}
     for item in intel_store.items(db, limit=500):
         if item.first_seen is None or item.first_seen < since:
             continue
         analysis = _item_analysis(item)
-        day = item.first_seen.astimezone(_tz).date().isoformat()
+        day = item.first_seen.astimezone(_VN_TZ).date().isoformat()
         by_day.setdefault(day, []).append(_intel_brief(db, item, analysis, numbers))
     for rows in by_day.values():
         rows.sort(key=lambda row: _IMPACT_RANK.get(str(row["impact"]), 3))
