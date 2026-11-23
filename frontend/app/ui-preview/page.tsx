@@ -105,12 +105,14 @@ export default function UiPreviewPage() {
       return;
     }
     resetPreferences();
-    setPrefs(DEFAULT_UX_PREFERENCES);
+    // Reset chỉ xóa bản ghi onboarding v2: giữ theme preview đang dùng (key riêng),
+    // để hoàn tất wizard lại không ghi đè theme đã lưu thành sáng.
+    setPrefs({ ...DEFAULT_UX_PREFERENCES, features: [], theme: prefs.theme });
     setPage("chat");
     setWorkspaceState("onboarding");
     completedRef.current = false;
     resetConfirmedRef.current = false;
-  }, []);
+  }, [prefs.theme]);
 
   // Khi page là system_flow nhưng không phải workspaceState === "system-flow",
   // vẫn render PreviewShell (đích tạm "Chưa tích hợp" do children fallback).

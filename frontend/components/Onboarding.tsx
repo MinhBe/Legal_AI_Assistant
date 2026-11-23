@@ -90,7 +90,13 @@ export default function Onboarding({ initial, onComplete }: Props) {
   const activeIndex = STEP_INDEX[step];
 
   return (
-    <div className="onboard" data-onboarding>
+    <div
+      className="onboard"
+      data-onboarding
+      data-v55-preview
+      data-theme={initial.theme}
+      lang={locale}
+    >
       <div
         className={`onboard-layout${step === "welcome" ? " welcome-screen" : ""}`}
         lang={locale}
