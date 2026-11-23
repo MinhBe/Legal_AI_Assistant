@@ -15,7 +15,7 @@
 
 ## Giai đoạn 1 — Chốt UI/UX (đang làm)
 Thứ tự:
-1. Bản đồ component: `docs/ba/component-map.md` (Lead viết trước khi ra contract code).
+1. Bản đồ component: `docs/ba/component-map.md` (đã xong, 93ef86c). Contract tiếp theo viết đúng thứ tự và giới hạn file ở mục 6 của bản đồ; UI-002a, UI-002b đã SUPERSEDED (mục 5).
 2. Token + shell + RoleSwitcher + theme + responsive.
 3. Onboarding ONB-01..05 (AC-01..06).
 4. Workspace bốn vai với mock store chung (AC-07..13, AC-22..27).
