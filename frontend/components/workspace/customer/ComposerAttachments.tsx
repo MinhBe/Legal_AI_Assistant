@@ -38,6 +38,14 @@ const AUDIO_EXTENSIONS = new Set(["mp3", "m4a", "wav", "ogg", "webm"]);
 
 type FileLike = { name: string; type: string };
 
+/* Chỉ coi là kéo tệp khi payload có mục "Files"; kéo chữ vào ô nhập vẫn theo mặc
+   định của trình duyệt (không chặn drop để chữ vẫn được chèn). */
+export function hasFilePayload(
+  dt: { types: readonly string[] } | null | undefined,
+): boolean {
+  return !!dt && Array.from(dt.types).includes("Files");
+}
+
 function extensionOf(name: string): string {
   const match = /\.([^.\\/]+)$/.exec(name);
   return match ? match[1].toLowerCase() : "";
@@ -201,32 +209,35 @@ export default function ComposerAttachments({
 }) {
   return (
     <>
-      <div className="v55-files-preview">
-        {items.map((item) => (
-          <div className="v55-file-pill" key={item.id}>
-            <PillIcon paths={isAttachmentAudio(item.file) ? AUDIO_PATHS : FILE_PATHS} />
-            {/* Tên tệp chỉ là text (React tự escape), không xử lý thành HTML. */}
-            <span title={item.file.name}>{item.file.name}</span>
-            <button
-              type="button"
-              title="Xóa"
-              aria-label={`Xóa ${item.file.name}`}
-              onClick={() => onRemove(item.id)}
-            >
-              <PillIcon paths={X_PATHS} />
-            </button>
-            {item.url && (
-              <audio
-                className="v55-file-player"
-                controls
-                preload="metadata"
-                src={item.url}
-                aria-label={`Nghe thử ${item.file.name}`}
-              />
-            )}
-          </div>
-        ))}
-      </div>
+      {/* Danh sách rỗng thì không dựng khung: composer không có tệp giữ đúng khoảng cách chuẩn. */}
+      {items.length > 0 && (
+        <div className="v55-files-preview">
+          {items.map((item) => (
+            <div className="v55-file-pill" key={item.id}>
+              <PillIcon paths={isAttachmentAudio(item.file) ? AUDIO_PATHS : FILE_PATHS} />
+              {/* Tên tệp chỉ là text (React tự escape), không xử lý thành HTML. */}
+              <span title={item.file.name}>{item.file.name}</span>
+              <button
+                type="button"
+                title="Xóa"
+                aria-label={`Xóa ${item.file.name}`}
+                onClick={() => onRemove(item.id)}
+              >
+                <PillIcon paths={X_PATHS} />
+              </button>
+              {item.url && (
+                <audio
+                  className="v55-file-player"
+                  controls
+                  preload="metadata"
+                  src={item.url}
+                  aria-label={`Nghe thử ${item.file.name}`}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+      )}
       <input
         ref={inputRef}
         type="file"

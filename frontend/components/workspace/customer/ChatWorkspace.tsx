@@ -21,6 +21,7 @@ import { CitationList, TimeFrameBox } from "@/components/chat/AnswerParts";
 import ComposerAttachments, {
   ATTACHMENTS_NOT_INTEGRATED,
   ATTACHMENTS_REMOVE_HINT,
+  hasFilePayload,
   useComposerAttachments,
 } from "@/components/workspace/customer/ComposerAttachments";
 import {
@@ -133,11 +134,6 @@ function withPartial(draft: string, partial: string): string {
   return draft && !/\s$/.test(draft) ? `${draft} ${partial}` : `${draft}${partial}`;
 }
 
-/* Chỉ coi là kéo tệp khi payload có mục "Files"; kéo chữ vào ô nhập vẫn theo mặc định. */
-function hasFilePayload(dt: DataTransfer | null): boolean {
-  return !!dt && Array.from(dt.types).includes("Files");
-}
-
 function emptySnapshot(): CustomerChatSnapshot {
   return { source: "live", answer: "", step: null, citations: [], timeframe: null };
 }
@@ -213,8 +209,10 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
     setDragOver(false);
   }, []);
 
+  /* Chỉ chặn mặc định khi payload là tệp: kéo chữ vào ô nhập vẫn do trình duyệt chèn. */
   const handleDrop = useCallback(
     (event: React.DragEvent<HTMLDivElement>) => {
+      if (!hasFilePayload(event.dataTransfer)) return;
       event.preventDefault();
       setDragOver(false);
       addAttachments(event.dataTransfer?.files ?? null);
@@ -345,11 +343,21 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
     setNotice(`Chưa tích hợp: ${label} trong bản demo này.`);
   }, []);
 
+  /* Mọi đường phát lượt (Enter, CTA, "Thử lại") đều phải dừng khi composer còn tệp:
+     adapter chưa gửi tệp nên không được gửi như đã đọc tệp. Trả true = đã chặn. */
+  const blockedByAttachments = useCallback(() => {
+    if (attachmentItems.length === 0) return false;
+    setAttachmentsNotice(ATTACHMENTS_SEND_STOPPED);
+    return true;
+  }, [attachmentItems.length, setAttachmentsNotice]);
+
   /* Một lượt gọi adapter. `replaceId`: id tin nhắn lỗi cần hồi sinh tại chỗ khi thử
      lại — không thêm lượt người dùng mới (không nhân đôi lượt) và phản hồi mới nằm
      đúng chỗ tin lỗi cũ, ngay dưới câu hỏi gốc. */
   const run = useCallback(async (question: string, replaceId?: number) => {
     if (busyRef.current) return;
+    // Chốt chặn cuối ở đúng chỗ phát request: còn tệp thì không POST, dù gọi từ đâu.
+    if (blockedByAttachments()) return;
     busyRef.current = true;
     setBusy(true);
     setNotice(null);
@@ -445,36 +453,34 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
       busyRef.current = false;
       setBusy(false);
     }
-  }, []);
+  }, [blockedByAttachments]);
 
   const submit = useCallback(() => {
     const question = draft.trim();
     if (!question || busyRef.current || micBlocksSend) return;
-    // Đang có tệp: adapter chưa gửi tệp, chặn cả Enter lẫn CTA và nêu cách gỡ.
-    if (attachmentItems.length > 0) {
-      setAttachmentsNotice(ATTACHMENTS_SEND_STOPPED);
-      return;
-    }
+    // Đang có tệp: chặn cả Enter lẫn CTA và nêu cách gỡ.
+    if (blockedByAttachments()) return;
     onDraftChange("");
     void run(question);
     focusInput();
   }, [
-    attachmentItems.length,
+    blockedByAttachments,
     draft,
     focusInput,
     micBlocksSend,
     onDraftChange,
     run,
-    setAttachmentsNotice,
   ]);
 
   const retry = useCallback(
     (message: Extract<FeedMessage, { kind: "assistant" }>) => {
       // Mic đang ghi/chốt cũng chặn "Thử lại" như nút Gửi: không gửi câu hỏi giữa phiên.
       if (busyRef.current || micBlocksSend) return;
+      // "Thử lại" cũng là một lượt gửi: còn tệp trong composer thì không được POST.
+      if (blockedByAttachments()) return;
       void run(message.question, message.id);
     },
-    [micBlocksSend, run],
+    [blockedByAttachments, micBlocksSend, run],
   );
 
   /* Mic chỉ xin quyền/kết nối sau khi bấm; bấm lần nữa để dừng và chốt câu. */

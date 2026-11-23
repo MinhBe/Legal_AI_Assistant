@@ -62,6 +62,7 @@ globalThis.fetch = bootFetch;
 const {
   ATTACHMENT_ACCEPT,
   MAX_ATTACHMENTS,
+  hasFilePayload,
   isAcceptedAttachment,
   isAttachmentAudio,
   planAttachmentAdd,
@@ -188,6 +189,18 @@ test("giữ đúng trần 8 tệp khi đã có tệp trong composer", () => {
   // Danh sách rỗng: không đổi trạng thái, không báo lỗi.
   const empty = planAttachmentAdd(0, []);
   assert.deepEqual(empty, { accepted: [], rejected: 0, limitReached: false });
+});
+
+test("chỉ chặn mặc định khi payload kéo là tệp, không phải chữ", () => {
+  // Cùng hàm mà composer dùng trong onDragOver/onDrop.
+  assert.equal(hasFilePayload({ types: ["Files"] }), true);
+  assert.equal(hasFilePayload({ types: ["Files", "text/plain"] }), true);
+  // Kéo chữ từ trang khác: không chặn, để trình duyệt chèn vào ô nhập.
+  assert.equal(hasFilePayload({ types: ["text/plain"] }), false);
+  assert.equal(hasFilePayload({ types: ["text/html", "text/plain"] }), false);
+  assert.equal(hasFilePayload({ types: [] }), false);
+  assert.equal(hasFilePayload(null), false);
+  assert.equal(hasFilePayload(undefined), false);
 });
 
 test("nạp module đính kèm không gọi mạng", () => {
