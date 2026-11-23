@@ -137,6 +137,9 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
   const trackRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const pausedRef = useRef(false);
+  /* Con trỏ/focus còn trong carousel thì hết hạn giờ cũng không được bật lại cuộn. */
+  const hoveringRef = useRef(false);
+  const focusWithinRef = useRef(false);
   const composingRef = useRef(false);
   const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -200,24 +203,46 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
     };
   }, []);
 
+  /* Dừng hẳn cuộn tự động và bỏ mọi hẹn giờ đang chờ. */
   const pauseCarousel = useCallback(() => {
     pausedRef.current = true;
+    if (resumeTimerRef.current) {
+      clearTimeout(resumeTimerRef.current);
+      resumeTimerRef.current = null;
+    }
   }, []);
 
-  const resumeCarousel = useCallback(() => {
-    pausedRef.current = false;
-  }, []);
-
-  const scrollCarousel = useCallback((direction: "prev" | "next") => {
-    const viewport = viewportRef.current;
-    if (!viewport) return;
-    pausedRef.current = true;
-    viewport.scrollBy({ left: direction === "prev" ? -300 : 300, behavior: "smooth" });
-    if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
+  /* Chỉ bật lại khi con trỏ và focus đều đã rời carousel. `delay > 0` giữ carousel
+     đứng yên thêm một nhịp (sau khi bấm mũi tên/vuốt), nhưng hết hạn mà người dùng
+     vẫn hover hoặc focus bên trong thì tiếp tục dừng. */
+  const resumeCarousel = useCallback((delay = 0) => {
+    if (resumeTimerRef.current) {
+      clearTimeout(resumeTimerRef.current);
+      resumeTimerRef.current = null;
+    }
+    const release = () => {
+      if (!hoveringRef.current && !focusWithinRef.current) pausedRef.current = false;
+    };
+    if (delay <= 0) {
+      release();
+      return;
+    }
     resumeTimerRef.current = setTimeout(() => {
-      pausedRef.current = false;
-    }, 4500);
+      resumeTimerRef.current = null;
+      release();
+    }, delay);
   }, []);
+
+  const scrollCarousel = useCallback(
+    (direction: "prev" | "next") => {
+      const viewport = viewportRef.current;
+      if (!viewport) return;
+      pauseCarousel();
+      viewport.scrollBy({ left: direction === "prev" ? -300 : 300, behavior: "smooth" });
+      resumeCarousel(4500);
+    },
+    [pauseCarousel, resumeCarousel],
+  );
 
   const focusInput = useCallback(() => {
     inputRef.current?.focus();
@@ -237,8 +262,9 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
     setNotice(`Chưa tích hợp: ${label} trong bản demo này.`);
   }, []);
 
-  /* Một lượt gọi adapter. `replaceId`: id tin nhắn lỗi cần thay khi thử lại —
-     không thêm lượt người dùng mới nên không nhân đôi lượt. */
+  /* Một lượt gọi adapter. `replaceId`: id tin nhắn lỗi cần hồi sinh tại chỗ khi thử
+     lại — không thêm lượt người dùng mới (không nhân đôi lượt) và phản hồi mới nằm
+     đúng chỗ tin lỗi cũ, ngay dưới câu hỏi gốc. */
   const run = useCallback(async (question: string, replaceId?: number) => {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -248,23 +274,20 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
     const controller = new AbortController();
     abortRef.current = controller;
 
-    const assistantId = nextId();
-    const appended: FeedMessage[] = replaceId
-      ? []
-      : [{ kind: "user", id: nextId(), text: question }];
+    const assistantId = replaceId ?? nextId();
+    const pending: FeedMessage = {
+      kind: "assistant",
+      id: assistantId,
+      question,
+      status: "waiting",
+      snapshot: emptySnapshot(),
+    };
     setMessages((prev) => {
-      const base = replaceId ? prev.filter((m) => m.id !== replaceId) : prev;
-      return [
-        ...base,
-        ...appended,
-        {
-          kind: "assistant" as const,
-          id: assistantId,
-          question,
-          status: "waiting" as const,
-          snapshot: emptySnapshot(),
-        },
-      ];
+      if (replaceId) {
+        // Thử lại: thay đúng tin lỗi tại chỗ, không nối xuống cuối feed.
+        return prev.map((m) => (m.id === replaceId ? pending : m));
+      }
+      return [...prev, { kind: "user", id: nextId(), text: question }, pending];
     });
 
     try {
@@ -433,16 +456,32 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
 
               <div
                 className="v55-suggestion-area"
-                onMouseEnter={pauseCarousel}
-                onMouseLeave={resumeCarousel}
-                onFocus={pauseCarousel}
-                onBlur={() => resumeCarousel()}
-                onTouchStart={pauseCarousel}
+                onMouseEnter={() => {
+                  hoveringRef.current = true;
+                  pauseCarousel();
+                }}
+                onMouseLeave={() => {
+                  hoveringRef.current = false;
+                  resumeCarousel();
+                }}
+                onFocus={() => {
+                  focusWithinRef.current = true;
+                  pauseCarousel();
+                }}
+                onBlur={(event) => {
+                  const next = event.relatedTarget;
+                  // Focus chỉ di chuyển giữa các nút trong carousel thì vẫn coi là đang focus.
+                  if (next instanceof Node && event.currentTarget.contains(next)) return;
+                  focusWithinRef.current = false;
+                  resumeCarousel();
+                }}
+                onTouchStart={() => {
+                  hoveringRef.current = true;
+                  pauseCarousel();
+                }}
                 onTouchEnd={() => {
-                  if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
-                  resumeTimerRef.current = setTimeout(() => {
-                    pausedRef.current = false;
-                  }, 1500);
+                  hoveringRef.current = false;
+                  resumeCarousel(1500);
                 }}
               >
                 <button
