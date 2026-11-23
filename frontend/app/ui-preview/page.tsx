@@ -9,14 +9,21 @@
    - `onReset` sau xác nhận xóa bản ghi onboarding v2, xóa state cục bộ, về Welcome.
    - Khách có `draft`/`contract` nhận `CustomerDocuments`; hai chế độ giữ bản nháp riêng
      trong state của trang (không storage), reset của shell xóa cả hai.
+   - Store hồ sơ mẫu (UI-003a) được tạo một lần cho mỗi phiên mount tại đây; đổi
+     mục/vai/theme dùng lại, chỉ reset đã xác nhận mới thay store mới. Không persist.
+   - `renderWorkspace` chỉ trả nội dung cho các màn đã nối của Luật sư; đích khác
+     để `PreviewShell` giữ fallback "Chưa tích hợp".
    - Toast "coming soon" khi chọn EN/中文 ở ONB-03 rồi bấm Thử luôn/Thiết lập thêm. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import Onboarding from "@/components/Onboarding";
 import PreviewShell, { DEFAULT_PAGE } from "@/components/shell/PreviewShell";
+import { renderWorkspace } from "@/components/workspace/WorkspaceRouter";
 import ChatWorkspace from "@/components/workspace/customer/ChatWorkspace";
 import CustomerDocuments from "@/components/workspace/customer/CustomerDocuments";
+import { createMockWorkspaceStore } from "@/lib/data/mock/store";
+import type { WorkspaceStore } from "@/lib/data/store";
 import {
   DEFAULT_UX_PREFERENCES,
   readPreferences,
@@ -87,6 +94,12 @@ export default function UiPreviewPage() {
     draft: "",
     contract: "",
   });
+
+  // Một store hồ sơ mẫu cho mỗi phiên mount; lazy state để không tạo lại khi
+  // đổi mục/vai/theme. Chỉ reset đã xác nhận mới thay bằng store mới.
+  const [workspaceStore, setWorkspaceStore] = useState<WorkspaceStore>(
+    createMockWorkspaceStore,
+  );
 
   // Toast state
   const [toast, setToast] = useState<{ headline: string; subline: string } | null>(null);
@@ -176,6 +189,8 @@ export default function UiPreviewPage() {
     setPrefs({ ...DEFAULT_UX_PREFERENCES, features: [], theme: prefs.theme });
     setCustomerDraft("");
     setDocumentDrafts({ draft: "", contract: "" });
+    // Reset đã xác nhận thay store mới để phiên sau không còn dữ liệu đã sửa.
+    setWorkspaceStore(createMockWorkspaceStore());
     setPage("chat");
     setWorkspaceState("onboarding");
     completedRef.current = false;
@@ -236,7 +251,14 @@ export default function UiPreviewPage() {
                 setDocumentDrafts((prev) => ({ ...prev, [page]: next }))
               }
             />
-          ) : undefined}
+          ) : (
+            renderWorkspace({
+              persona: prefs.selected_persona,
+              page,
+              store: workspaceStore,
+              onNavigate: handleNavigate,
+            })
+          )}
         </PreviewShell>
       )}
       {/* Toast đặt một lần ở page (như `#toast` của HTML) nên sống qua chuyển bước và

@@ -4291,3 +4291,390 @@ a.calc-chip:hover { color: var(--foreground); background: var(--muted); }
     scroll-behavior: auto !important;
   }
 }
+
+/* ================================================================
+   Workspace Luật sư — hàng đợi và bàn duyệt hồ sơ (UI-003c1)
+   Nguồn: docs/ba/LawVN_UIUX_Demo.html (.role-ui, .role-head, .role-tab,
+   .role-layout, .role-card, .role-list-item, .role-preview, .role-steps,
+   .role-check, .role-field, .role-hint, .role-inline). Chỉ áp dưới
+   [data-v55-preview], map màu sang token --v55-*; giữ breakpoint
+   1160/840/520px tương ứng. Route thật không mang marker nên giữ nguyên.
+   ================================================================ */
+
+/* Vùng nội dung: trang vai tự đệm như `.workspace-page` của HTML. */
+[data-v55-preview] .app-shell-content:has(> .v55-role-ui) {
+  padding: 26px 36px 45px;
+}
+
+[data-v55-preview] .v55-role-ui {
+  max-width: 1250px;
+  margin: 0 auto;
+  padding: 0 0 30px;
+  display: grid;
+  gap: 19px;
+  color: var(--v55-text);
+}
+
+[data-v55-preview] .v55-role-ui .role-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin: 18px 0 8px;
+}
+
+[data-v55-preview] .v55-role-ui .role-head h1 {
+  margin: 0 0 7px;
+  font-size: clamp(25px, 3vw, 32px);
+  font-weight: 660;
+  letter-spacing: -0.035em;
+}
+
+[data-v55-preview] .v55-role-ui .role-head p {
+  margin: 0;
+  color: var(--v55-muted);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+[data-v55-preview] .v55-role-ui .role-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+[data-v55-preview] .v55-role-ui .role-btn {
+  border: 1px solid var(--v55-line);
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  border-radius: 11px;
+  padding: 10px 14px;
+  min-height: 41px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: inherit;
+  font-weight: 540;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+[data-v55-preview] .v55-role-ui .role-btn:hover,
+[data-v55-preview] .v55-role-ui .role-tab:hover {
+  background: var(--v55-soft);
+}
+
+[data-v55-preview] .v55-role-ui .role-btn.primary {
+  background: var(--v55-strong);
+  border-color: var(--v55-strong);
+  color: var(--v55-inverse);
+}
+
+[data-v55-preview] .v55-role-ui .role-btn:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+[data-v55-preview] .v55-role-ui .role-btn .icon {
+  width: 17px;
+  height: 17px;
+}
+
+[data-v55-preview] .v55-role-ui .role-card {
+  background: var(--v55-bg);
+  border: 1px solid var(--v55-line);
+  border-radius: 18px;
+  padding: 19px;
+  min-width: 0;
+}
+
+[data-v55-preview] .v55-role-ui .role-card h2 {
+  margin: 0 0 14px;
+  font-size: 17px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+}
+
+[data-v55-preview] .v55-role-ui .role-card p {
+  margin: 6px 0 0;
+  color: var(--v55-muted);
+  line-height: 1.6;
+  font-size: 14px;
+}
+
+[data-v55-preview] .v55-role-ui .role-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.38fr) minmax(290px, 0.82fr);
+  gap: 17px;
+  align-items: start;
+}
+
+[data-v55-preview] .v55-role-ui .role-top-tabs {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  scrollbar-width: thin;
+}
+
+[data-v55-preview] .v55-role-ui .role-tab {
+  background: var(--v55-bg);
+  color: var(--v55-muted);
+  border: 1px solid var(--v55-line);
+  border-radius: 12px;
+  padding: 10px 15px;
+  white-space: nowrap;
+  font-family: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+[data-v55-preview] .v55-role-ui .role-tab.active {
+  color: var(--v55-inverse);
+  background: var(--v55-strong);
+  border-color: var(--v55-strong);
+}
+
+[data-v55-preview] .v55-role-ui .role-list {
+  display: grid;
+  gap: 8px;
+}
+
+[data-v55-preview] .v55-role-ui .role-list-item {
+  border: 1px solid var(--v55-line);
+  border-radius: 13px;
+  padding: 13px 15px;
+  background: var(--v55-bg);
+  min-width: 0;
+}
+
+[data-v55-preview] .v55-role-ui button.role-list-item {
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+[data-v55-preview] .v55-role-ui button.role-list-item:hover,
+[data-v55-preview] .v55-role-ui button.role-list-item.active {
+  background: var(--v55-soft);
+  border-color: var(--v55-muted);
+}
+
+[data-v55-preview] .v55-role-ui .role-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+[data-v55-preview] .v55-role-ui .role-row > div {
+  min-width: 0;
+}
+
+[data-v55-preview] .v55-role-ui .role-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+[data-v55-preview] .v55-role-ui .role-muted {
+  font-size: 13px;
+  color: var(--v55-muted);
+  line-height: 1.6;
+  margin-top: 5px;
+}
+
+[data-v55-preview] .v55-role-ui .role-badge {
+  padding: 5px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--v55-line);
+  background: var(--v55-soft);
+  font-size: 12px;
+  color: var(--v55-muted);
+  white-space: nowrap;
+}
+
+[data-v55-preview] .v55-role-ui .role-badge.strong {
+  background: var(--v55-strong);
+  color: var(--v55-inverse);
+  border-color: var(--v55-strong);
+}
+
+[data-v55-preview] .v55-role-ui .role-preview {
+  background: var(--v55-soft);
+  border: 1px solid var(--v55-line);
+  border-radius: 13px;
+  padding: 14px;
+  margin-top: 12px;
+}
+
+[data-v55-preview] .v55-role-ui .role-preview p {
+  font-size: 14px;
+  color: var(--v55-text);
+  margin: 0;
+}
+
+[data-v55-preview] .v55-role-ui .role-check {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  width: 100%;
+  height: auto;
+  min-height: 45px;
+  padding: 12px 0;
+  border: 0;
+  border-top: 1px solid var(--v55-line);
+  border-radius: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+[data-v55-preview] .v55-role-ui .role-check:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+[data-v55-preview] .v55-role-ui .role-check input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--v55-strong);
+  margin: 2px 0 0;
+  flex: none;
+}
+
+[data-v55-preview] .v55-role-ui .role-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 14px;
+}
+
+[data-v55-preview] .v55-role-ui .role-step {
+  border: 1px solid var(--v55-line);
+  border-radius: 11px;
+  padding: 10px 7px;
+  text-align: center;
+  color: var(--v55-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+[data-v55-preview] .v55-role-ui .role-step.done {
+  background: var(--v55-soft);
+  color: var(--v55-text);
+}
+
+[data-v55-preview] .v55-role-ui .role-step strong {
+  display: block;
+  font-size: 17px;
+  margin-bottom: 3px;
+  font-weight: 600;
+}
+
+[data-v55-preview] .v55-role-ui .role-field {
+  display: grid;
+  gap: 7px;
+  margin: 13px 0;
+}
+
+[data-v55-preview] .v55-role-ui .role-field label {
+  font-size: 14px;
+  font-weight: 550;
+}
+
+[data-v55-preview] .v55-role-ui .role-field input,
+[data-v55-preview] .v55-role-ui .role-field textarea,
+[data-v55-preview] .v55-role-ui .role-field select {
+  border: 1px solid var(--v55-line);
+  border-radius: 11px;
+  padding: 11px 12px;
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  width: 100%;
+  font-size: 14px;
+  min-width: 0;
+  font-family: inherit;
+}
+
+[data-v55-preview] .v55-role-ui .role-field textarea {
+  min-height: 86px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+[data-v55-preview] .v55-role-ui .role-hint {
+  color: var(--v55-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+[data-v55-preview] .v55-role-ui .role-inline {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* Khoảng đệm dùng lại trong hai màn (thay style inline của HTML). */
+[data-v55-preview] .v55-role-ui .role-tab-body { margin-top: 17px; }
+[data-v55-preview] .v55-role-ui .role-list-spaced { margin-top: 12px; }
+[data-v55-preview] .v55-role-ui .role-inline-spaced { margin-top: 16px; }
+[data-v55-preview] .v55-role-ui .role-hint-spaced { margin-top: 12px; }
+
+[data-v55-preview] .v55-role-ui .role-sources {
+  margin: 7px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--v55-muted);
+}
+
+[data-v55-preview] .v55-role-ui button:focus-visible,
+[data-v55-preview] .v55-role-ui input:focus-visible,
+[data-v55-preview] .v55-role-ui textarea:focus-visible {
+  outline: var(--v55-focus-width) solid var(--v55-focus-ring);
+  outline-offset: var(--v55-focus-offset);
+}
+
+/* Báo "Chưa tích hợp" cho các CTA chưa nối; không phải trạng thái thành công. */
+[data-v55-preview] .v55-role-toast {
+  position: fixed;
+  bottom: 113px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  border: 1px solid var(--v55-line);
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  box-shadow: var(--v55-shadow);
+  border-radius: 12px;
+  padding: 13px 17px;
+  font-size: 14px;
+  max-width: min(92vw, 480px);
+  text-align: center;
+  line-height: 1.5;
+}
+
+@media (max-width: 1160px) {
+  [data-v55-preview] .v55-role-ui .role-layout { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 840px) {
+  [data-v55-preview] .app-shell-content:has(> .v55-role-ui) { padding: 18px 16px 35px; }
+  [data-v55-preview] .v55-role-ui .role-head { margin-top: 3px; }
+  [data-v55-preview] .v55-role-ui .role-card { padding: 17px; }
+}
+
+@media (max-width: 520px) {
+  [data-v55-preview] .app-shell-content:has(> .v55-role-ui) { padding: 12px 13px 25px; }
+  [data-v55-preview] .v55-role-ui .role-head h1 { font-size: 26px; }
+  [data-v55-preview] .v55-role-ui .role-head p { font-size: 14px; }
+  [data-v55-preview] .v55-role-ui .role-steps { grid-template-columns: repeat(2, 1fr); }
+}
