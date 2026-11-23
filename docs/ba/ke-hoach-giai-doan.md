@@ -1,25 +1,27 @@
-# Kế hoạch nâng cấp giao diện LawVN (Minh chốt 23/11/2026)
+# Kế hoạch nâng cấp giao diện LawVN (Minh chốt 23/11/2026, cập nhật V5.5)
 
-Chuẩn giao diện: prototype `docs/ba/lawvn_uiux_trai_nghiem.html` (bộ 6 ảnh Minh đã duyệt) và bản phân tích `docs/ba/phan-tich-uiux-mong-muon.md`.
-Tài liệu BA cũ (`LawVN_BA_Reverse_Engineering_UX_Requirements_v1.0.md`, `quyet-dinh-PO.md`) chỉ để tham khảo; chỗ nào khác prototype thì theo prototype.
+## Chuẩn giao diện đã chốt (Minh 23/11, 12:26)
+- Bản hình ảnh và hành vi: `docs/ba/LawVN_UIUX_Demo.html` (V5.5). Giữ nguyên bố cục, design token, onboarding, sidebar, các trang theo vai và flow viewer 2.5D. Không dựng lại theo ý khác.
+- Đặc tả: `docs/ba/LawVN_BA_UIUX_V5_5_Handoff.md` (AC-01 đến AC-30, mục 10 mock data, mục 11 state và event, mục 13 P0/P1/P2, Phụ lục B).
+- Thay thế mọi chuẩn cũ: `lawvn_uiux_trai_nghiem.html`, `phan-tich-uiux-mong-muon.md`, `LawVN_BA_Reverse_Engineering_UX_Requirements_v1.0.md`, `quyet-dinh-PO.md` chỉ còn để tham khảo. Contract UI-002a, UI-002b viết theo chuẩn cũ: Lead đánh giá lại, phần nào lệch V5.5 thì đánh dấu SUPERSEDED.
 
-## Giai đoạn 1 — Chốt UI/UX trước (đang làm)
-Hoàn thiện toàn bộ giao diện theo prototype, chạy được với **dữ liệu mẫu** (không gọi backend):
-- Onboarding: Chào mừng → Chọn vai trò → Ngôn ngữ → Chọn tính năng hướng dẫn → Khởi tạo → Workspace.
-- Workspace tối giản phong cách ChatGPT, sáng/tối.
-- Sidebar thu gọn, mở rộng; menu chuyển vai trò ở góc dưới bên trái.
-- Giao diện riêng cho khách, luật sư, quản lý, lập trình viên.
-- Chat, Tra cứu, Kiểm tra hợp đồng, Soạn văn bản và các công cụ khác.
-- Responsive trên PC, tablet, mobile.
-- Trạng thái tương tác: hover, click, loading, thông báo, chuyển màn hình, kéo thả file.
-Đầu ra: một bản UI/UX hoàn chỉnh, thao tác và kiểm tra được các luồng bằng dữ liệu mẫu. Minh duyệt xong mới coi là chốt.
+## Yêu cầu của Minh: đóng gói component để scale và ghép với tính năng đã có
+- Tách V5.5 thành component React/TypeScript trong app Next.js hiện có (`frontend/`), nhánh `ui-upgrade`. Không nhúng nguyên file HTML hay iframe.
+- Thư mục gợi ý: `frontend/components/ui/` (nút, badge, card, modal, toast, dropzone: không biết gì về nghiệp vụ), `frontend/components/shell/` (AppShell, Sidebar, RoleSwitcher, ThemeToggle, MobileDrawer), `frontend/components/onboarding/`, `frontend/components/workspace/<vai>/`, `frontend/components/flow/` (FlowViewer 2.5D, Timeline, EvidencePanel). Linh kiện dùng chung theo mục 13 P1: `RoleSwitcher`, `CaseList`, `StatusBadge`, `FlowViewer`, `Timeline`, `EvidencePanel`, `SourceReference`.
+- Design token V5.5 thành CSS variables một nơi duy nhất (sáng/tối), component chỉ dùng token.
+- Dữ liệu đi qua một lớp duy nhất `frontend/lib/data/` có interface theo mục 10 và 11 của handoff. Giai đoạn 1 cài bằng mock store (`frontend/lib/data/mock/`); giai đoạn 2 cài bằng API thật mà không sửa component.
+- Ghép với tính năng đã triển khai: component màn Chat, tra cứu, giọng nói, file, đồ thị dùng lại logic sẵn có (`frontend/components/chat`, `voice`, `graph`, `help`, `lib/`) qua lớp data/adapter, không viết lại logic gọi backend. Nút nào chưa nối API phải hiện "Chưa tích hợp" (AC-29).
+- Persona chỉ đổi giao diện, không cấp quyền thật (AC-30, R-01).
 
-Nguyên tắc kỹ thuật cho giai đoạn 1 (Claude đề xuất):
-- Làm ngay trong app Next.js hiện có (`frontend/`), nhánh `ui-upgrade`. Dữ liệu mẫu đặt sau một lớp `frontend/lib/mock/` có cùng hình dạng với API thật, để giai đoạn 2 chỉ thay lớp này.
-- Persona ở giai đoạn 1 chỉ đổi giao diện, không cấp quyền thật.
-- Giữ phần đã làm còn dùng được (token thiết kế UI-001a, khung thích ứng UI-001b); bỏ phần lệch prototype.
-- Các câu hỏi ở mục 6 của bản phân tích: ở giai đoạn 1 chọn theo prototype và dữ liệu mẫu; phần nào cần backend thì để giai đoạn 2.
+## Giai đoạn 1 — Chốt UI/UX (đang làm)
+Thứ tự:
+1. Bản đồ component: `docs/ba/component-map.md` (Lead viết trước khi ra contract code).
+2. Token + shell + RoleSwitcher + theme + responsive.
+3. Onboarding ONB-01..05 (AC-01..06).
+4. Workspace bốn vai với mock store chung (AC-07..13, AC-22..27).
+5. Flow viewer 2.5D "Hiểu hệ thống" (AC-14..21).
+6. Trạng thái tương tác, nhãn demo (AC-28..30), test theo AC.
+Đầu ra: UI/UX thao tác được bằng dữ liệu mẫu, đạt mục 15 Definition of Done. Minh duyệt xong mới coi là chốt.
 
-## Giai đoạn 2 — Tích hợp và hoàn thiện chức năng (sau khi chốt UI)
-Kết nối API/backend LawVN hiện có; ghi âm và chuyển giọng nói real-time, xử lý file âm thanh; tra cứu theo ngày hiệu lực có trích dẫn; PDF/DOCX, sửa tài liệu bằng AI, lưu bản nháp; đa ngôn ngữ, công cụ tính, theo dõi văn bản mới; phân quyền thật, bảo mật, lưu trữ; kiểm thử toàn luồng frontend–backend.
-Các chức năng này vẫn trong phạm vi dự án, không bị loại hay để vô thời hạn.
+## Giai đoạn 2 — Tích hợp (sau khi chốt UI)
+Theo mục 13 P2: Chat/RAG có trích dẫn và hiệu lực; ASR real-time và file âm thanh; PDF/DOCX, OCR, editor, diff, phiên bản; agentic có duyệt người; kho luật, template, theo dõi; trace/eval; phân quyền backend, bảo mật, lưu trữ; kiểm thử toàn luồng. Các chức năng này vẫn trong phạm vi dự án.
