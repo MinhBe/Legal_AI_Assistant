@@ -177,7 +177,7 @@ const nav=[{id:'chat',i:'chat',vi:'Chat',en:'Chat',zh:'对话'},{id:'research',i
 const rolePages={
  lawyer:[{id:'lawyer_queue',i:'folder',vi:'Hàng đợi duyệt',en:'Review queue',zh:'待审队列'},{id:'lawyer_case',i:'scale',vi:'Duyệt phương án',en:'Case review',zh:'案件审查'},{id:'lawyer_plan',i:'file',vi:'Kế hoạch xử lý',en:'Action plan',zh:'处理计划'}],
  admin:[{id:'admin_template',i:'file',vi:'Biểu mẫu & Template',en:'Templates',zh:'模板管理'},{id:'admin_knowledge',i:'folder',vi:'Kho tri thức',en:'Knowledge base',zh:'知识库'},{id:'admin_graph',i:'globe',vi:'Knowledge Graph',en:'Knowledge Graph',zh:'知识图谱'}],
- dev:[{id:'dev_trace',i:'search',vi:'Truy vết hội thoại',en:'Conversation traces',zh:'对话追踪'},{id:'dev_retrieval',i:'folder',vi:'Dữ liệu & RAG',en:'Data and RAG',zh:'数据与检索'},{id:'dev_eval',i:'code',vi:'Đánh giá chất lượng',en:'Evaluations',zh:'质量评估'}]
+ dev:[{id:'dev_trace',i:'search',vi:'Truy vết hội thoại',en:'Conversation traces',zh:'对话追踪'},{id:'dev_retrieval',i:'folder',vi:'Dữ liệu & RAG',en:'Data and RAG',zh:'数据与检索'},{id:'dev_eval',i:'code',vi:'Đánh giá chất lượng',en:'Evaluations',zh:'质量评估'},{id:'dev_graph',i:'globe',vi:'Knowledge Graph',en:'Knowledge Graph',zh:'知识图谱'}]
 };
 nav.push({id:'system_flow',i:'globe',vi:'Hiểu hệ thống',en:'System flow',zh:'系统流程'});
 Object.values(rolePages).forEach(items=>items.push({...{id:'system_flow',i:'globe',vi:'Hiểu hệ thống',en:'System flow',zh:'系统流程'}}));
@@ -287,9 +287,8 @@ function renderRoleWorkspace(p){
   html=roleHeader('Kho tri thức','Quản lý nguồn luật, tình trạng kiểm chứng và hàng chờ phê duyệt.',rb('Mở Knowledge Graph','open-graph'))+
   `<div class="role-layout"><div class="role-card"><h2>Nguồn dữ liệu pháp luật</h2><div class="role-list">${[['Bộ luật Lao động 2019','Nguồn đang phục vụ tra cứu','Đã duyệt'],['Nghị định 145/2020/NĐ-CP','Đang theo dõi phiên bản và hiệu lực','Theo dõi'],['SRC-027 · Văn bản mới','Chưa đối chiếu metadata và thời điểm áp dụng','Chờ kiểm'],['FILE-018 · OCR','Cần đối chiếu bản scan gốc','Cần duyệt']].map(([a,b,c])=>`<div class="role-list-item"><div class="role-row"><div><div class="role-title">${a}</div><div class="role-muted">${b}</div></div><span class="role-badge">${c}</span></div></div>`).join('')}</div></div><aside class="role-card"><h2>Hàng chờ quản trị</h2><div class="role-preview"><p>Admin duyệt tài liệu, xác nhận metadata và cấu hình tính năng. Việc chỉnh code, prompt, model/index thuộc Developer.</p></div><div class="role-inline" style="margin-top:15px">${rb('Duyệt văn bản','review-source')}${rb('Mở sơ đồ quan hệ','open-graph',true)}</div></aside></div>`;
  }
- if(page==='admin_graph'){
-  html=roleHeader('Knowledge Graph','Biểu diễn quan hệ giữa văn bản, điều luật, mẫu và quy trình.',rb('Quay lại kho tri thức','open-knowledge'))+
-  `<div class="role-layout"><div class="role-card"><h2>Đồ thị quan hệ</h2><div class="role-graph"><button data-role-node="Bộ luật Lao động">Bộ luật Lao động</button><span>→</span><button data-role-node="Điều 36">Điều 36</button><span>→</span><button data-role-node="Đơn phương chấm dứt">Vấn đề chấm dứt</button><span>→</span><button data-role-node="Biểu mẫu">Biểu mẫu</button></div><div class="role-hint" style="margin-top:13px">Sơ đồ minh họa để kiểm tra cách bố trí. Đồ thị thật cần đọc dữ liệu quan hệ từ backend.</div></div><aside class="role-card"><h2>Chi tiết nút</h2><div class="role-preview"><div class="role-title">${escapeHTML(roleState.selectedNode)}</div><p>Chọn một nút trong sơ đồ để xem quan hệ, nguồn và trạng thái kiểm chứng.</p></div></aside></div>`;
+ if(page==='admin_graph'||page==='dev_graph'){
+  html=roleHeader('Knowledge Graph','Đồ thị tri thức Luật Lao động: 847 nút, 1.401 quan hệ (bản chụp dữ liệu thật).',rb('Mở toàn màn hình','open-graph-full',true))+`<div class="role-card" style="padding:0;overflow:hidden"><iframe src="https://lawvn-graph.vercel.app/graph" title="Knowledge Graph" loading="lazy" style="display:block;width:100%;height:max(520px,calc(100dvh - 220px));border:0"></iframe></div>`;
  }
  if(page==='dev_trace'||page==='dev_retrieval'||page==='dev_eval'){
   if(page==='dev_eval')html=roleHeader('Đánh giá chất lượng','Theo dõi ca kiểm thử, lỗi truy xuất và thay đổi cấu hình.',rb('Mở truy vết','open-trace'))+`<div class="role-grid"><div class="role-card"><h2>Ca kiểm thử minh họa</h2><div class="role-list">${[['EVAL-01','Trích dẫn sai thời điểm'],['EVAL-02','Trả lời sai ngôn ngữ'],['EVAL-03','Nguồn không liên quan']].map(([a,b])=>`<button class="role-list-item" data-role-action="open-trace"><div class="role-row"><div><div class="role-title">${a}</div><div class="role-muted">${b}</div></div><span class="role-badge">Xem</span></div></button>`).join('')}</div></div><div class="role-card"><h2>Cổng kiểm thử</h2><div class="role-preview"><p>Việc đánh giá model, prompt, retrieval và rollout yêu cầu kết nối bộ eval hiện có. Các số liệu production không được giả lập.</p></div>${rb('Xem trace minh họa','open-trace',true)}</div></div>`;
@@ -309,7 +308,7 @@ function handleRoleEvent(action){
  else if(action==='open-queue')switchPage('lawyer_queue');
  else if(action==='open-plan')switchPage('lawyer_plan');
  else if(action==='open-knowledge')switchPage('admin_knowledge');
- else if(action==='open-graph')switchPage('admin_graph');
+ else if(action==='open-graph')switchPage('admin_graph');else if(action==='open-graph-full')window.open('https://lawvn-graph.vercel.app/graph','_blank','noopener');
  else if(action==='open-trace')switchPage('dev_trace');
  else if(action==='make-eval')switchPage('dev_eval');
  else if(action==='save-plan'){roleState.planSaved=true;showToast('Đã lưu kế hoạch trong phiên giao diện.');renderRoleWorkspace($('workspacePage'))}
