@@ -257,3 +257,81 @@ export interface RoleSwitcherProps {
   onPersonaChange: (persona: Persona) => void;
   onReset: () => void;
 }
+
+/* ── Dữ liệu hồ sơ dùng chung (UI-003a) ─────────────────────────────────────
+   Toàn bộ ID, tên và mốc thời gian dưới đây là dữ liệu hư cấu để nối bốn vai.
+   Tham chiếu pháp lý chỉ là minh họa, chưa kiểm chứng: mọi nhãn nguồn phải
+   mang `[cần đối chiếu]`, không thêm nội dung luật hay ngày hiệu lực. */
+
+export type CaseStatus = "IN_PROGRESS" | "WAITING_REVIEW" | "NEEDS_INFO" | "COMPLETED";
+export type RiskLevel = "LOW" | "MEDIUM" | "HIGH";
+export type ApprovalStatus = "DRAFT" | "APPROVED";
+
+/** Người phụ trách hồ sơ; tên luôn tra theo `assignee_id`, không lưu lặp trên case. */
+export type Assignee = {
+  assignee_id: string;
+  name: string;
+};
+
+/** Chi tiết riêng của từng hồ sơ, dùng cho màn duyệt và bàn giao giữa các vai. */
+export type CaseDetail = {
+  summary: string;
+  facts: string[];
+  legal_basis: string[];
+  missing_info: string;
+};
+
+export type Case = {
+  case_id: string;
+  customer_id: string;
+  customer_display_name: string;
+  topic: string;
+  current_step: string;
+  updated_at: string;
+  assignee_id: string | null;
+  trace_id: string | null;
+  source_refs: string[];
+  status: CaseStatus;
+  risk_level: RiskLevel;
+  disposition?: string;
+  detail: CaseDetail;
+  /** Ghi chú yêu cầu bổ sung của luật sư, tách khỏi `AgentPlan.note`. */
+  info_request_note: string | null;
+};
+
+export type PlanStep = {
+  id: string;
+  label: string;
+  checked: boolean;
+};
+
+export type AgentPlan = {
+  plan_id: string;
+  case_id: string;
+  version: number;
+  approval_status: ApprovalStatus;
+  steps: PlanStep[];
+  note: string;
+};
+
+/** Bản ghi trace tối thiểu để Developer tra đúng hồ sơ; nội dung đã che ở lát sau. */
+export type Trace = {
+  trace_id: string;
+  case_id: string;
+  message_id: string;
+  timestamp: string;
+};
+
+/** Toàn bộ dữ liệu một store trả về; các bảng tham chiếu nhau bằng ID. */
+export type WorkspaceSnapshot = {
+  cases: Case[];
+  assignees: Assignee[];
+  traces: Trace[];
+  plans: AgentPlan[];
+};
+
+/** Ba event của lát Luật sư; các event khác để contract sau. */
+export type WorkspaceEvent =
+  | { type: "PLAN_SAVED"; case_id: string; steps: PlanStep[]; note: string }
+  | { type: "CASE_INFO_REQUESTED"; case_id: string; note: string }
+  | { type: "PLAN_APPROVED"; plan_id: string; version: number };
