@@ -103,3 +103,13 @@
 | 2026-11-23 11:57 | UI-003a | Dev làm lại 1 |  | 21 | 13608 | 311040 | deepseek/deepseek-flash | $0.0134 |
 | 2026-11-23 11:59 | UI-003a | Reviewer vòng 2 | READY | 10 | 30696 | 46080 | openai/gpt-6.2-sol | $0.0845 |
 | 2026-11-23 11:59 | UI-003a | **Kết thúc** | **READY** | | | |
+| 2026-11-23 12:17 | UI-003c1 | Dev |  | 60 | 502041 | 3402880 | scalerouter/deepseek-v4.1-flash-free dahl/deepseek-ai/DeepSeek-V4-Flash-0731 dahl/MiniMaxAI/MiniMax-M2.7 | 0 |
+| 2026-11-23 12:18 | UI-003c1 | Reviewer vòng 1 | CHANGES | 9 | 34889 | 120576 | openai/gpt-6.2-sol | $0.1043 |
+| 2026-11-23 12:20 | UI-003c1 | Dev làm lại 1 |  | 26 | 19531 | 496000 | deepseek/deepseek-flash | $0.0224 |
+| 2026-11-23 12:22 | UI-003c1 | Reviewer vòng 2 | CHANGES | 9 | 25912 | 41728 | openai/gpt-6.2-sol | $0.0687 |
+| 2026-11-23 12:24 | UI-003c1 | Dev làm lại 2 |  | 32 | 23839 | 780672 | deepseek/deepseek-flash | $0.0306 |
+| 2026-11-23 12:26 | UI-003c1 | Reviewer vòng 3 | CHANGES | 10 | 36505 | 165888 | openai/gpt-6.2-sol | $0.1083 |
+| 2026-11-23 12:28 | UI-003c1 | Lead chuyển cấp | RETRY | 16 | 60191 | 114176 | openai/gpt-6.2-sol | $0.1484 |
+| 2026-11-23 12:30 | UI-003c1 | Dev làm lại 2 |  | 33 | 24517 | 773504 | deepseek/deepseek-flash | $0.0266 |
+| 2026-11-23 12:32 | UI-003c1 | Reviewer vòng 3 | CHANGES | 11 | 30973 | 90880 | openai/gpt-6.2-sol | $0.0858 |
+| 2026-11-23 12:32 | UI-003c1 | **Kết thúc** | **BLOCKED** | | | |

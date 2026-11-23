@@ -81,20 +81,10 @@ export function CaseQueueItem({
 /** Danh sách văn bản/nguồn tham chiếu; giữ nguyên cờ chưa kiểm chứng và
  * cảnh báo của V5.5 rằng phải kiểm tra bản gốc cùng ngày hiệu lực. */
 export function SourceRefs({ refs }: { refs: string[] }) {
-  return (
-    <>
-      {refs.length === 0 ? (
-        <div className="role-hint">Chưa có văn bản tham chiếu [cần đối chiếu].</div>
-      ) : (
-        <ul className="role-sources">
-          {refs.map((ref) => (
-            <li key={ref}>
-              {ref.includes("[cần đối chiếu]") ? ref : `${ref} · [cần đối chiếu]`}
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="role-hint">Cần đối chiếu bản gốc và ngày hiệu lực.</div>
-    </>
-  );
+  // V5.5 gộp nguồn và cảnh báo trong một khối .role-muted:
+  // "BLLĐ 2019 · Điều 36, Điều 41; cần đối chiếu bản gốc và ngày hiệu lực."
+  const text = refs.length === 0
+    ? "Chưa có văn bản tham chiếu"
+    : refs.map((r) => r.replace(/\s*·?\s*\[cần đối chiếu\]/g, "")).join(", ");
+  return <div className="role-muted">{text}; cần đối chiếu bản gốc và ngày hiệu lực.</div>;
 }
