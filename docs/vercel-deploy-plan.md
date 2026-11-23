@@ -67,3 +67,7 @@ API đã biết nhưng ngoài danh sách trả HTTP 501 `{"detail":"Chưa hỗ t
 - Dump `data/deploy/lawvn_corpus.sql.gz` đã chép vào checkout này (không commit, file dữ liệu lớn).
 - Minh (23/11): demo không cần phân quyền chặt, có gì đâu mà giấu; tài khoản demo được xem đủ màn hình. Phân quyền chặt để khi scale up.
 - Biến môi trường và khoá: Minh tự điền trên Vercel. Dev không đọc .env, không in khoá.
+
+## 8. Minh 23/11 18:56: dùng lại cái cũ, chỉ thay UI
+- Neon ĐÃ CÓ dữ liệu từ bản Modal cũ (`tools/modal_app.py`, secret `lawvn-db`). Không restore dump, không seed lại kho; bootstrap chỉ được chạy phần idempotent (extension, tài khoản demo nếu thiếu).
+- Dùng đúng tên biến cũ: `DATABASE_URL`, `LAWVN_ADMIN_PASSWORD`, `DAHL_TOKENS` (thay cho `DAHL_TOKEN_1`). Không đổi logic API, chỉ gọt phụ thuộc để chạy trên Vercel; frontend V5.5 gọi đúng các endpoint cũ.
