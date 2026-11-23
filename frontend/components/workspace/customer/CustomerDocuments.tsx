@@ -291,9 +291,22 @@ function DraftPane({
     return () => abortRef.current?.abort();
   }, []);
 
-  /* Hủy việc đang chờ: trả nút soạn về trạng thái nghỉ ngay, không để "Đang soạn…"
-     kẹt khi người dùng đổi/tải lại mẫu giữa chừng. */
+  /* Hủy mọi việc đang chờ: trả cả ba nút (tải danh sách, mở mẫu, soạn) về trạng thái
+     nghỉ ngay, để không nút nào kẹt ở "Đang…" khi người dùng đổi/tải lại mẫu giữa
+     chừng. Request mới gọi hàm này trước rồi mới bật lại trạng thái tải của nó. */
   const cancelPending = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    busyRef.current = false;
+    setGenState("idle");
+    setListState("idle");
+    setDetailState("idle");
+  }, []);
+
+  /* Chỉ hủy bản soạn đang chờ (nếu có): dùng khi người dùng vừa xóa bản nháp hoặc
+     vừa mở tệp, để phản hồi soạn về sau không điền lại nội dung họ vừa thay. */
+  const cancelGenerate = useCallback(() => {
+    if (!busyRef.current) return;
     abortRef.current?.abort();
     abortRef.current = null;
     busyRef.current = false;
@@ -397,6 +410,8 @@ function DraftPane({
         setNotice("Tệp không có nội dung để nhập.");
         return;
       }
+      // Tệp người dùng vừa mở thắng phản hồi soạn còn chờ.
+      cancelGenerate();
       onDraftChange(content);
       setBasis([]);
       setFieldErrors([]);
@@ -404,7 +419,7 @@ function DraftPane({
       setGeneratedVersion(null);
       setNotice(`Đã mở ${file.name} vào trình soạn thảo.`);
     },
-    [onDraftChange],
+    [cancelGenerate, onDraftChange],
   );
 
   const exportFile = useCallback(() => {
@@ -418,13 +433,15 @@ function DraftPane({
 
   const resetDoc = useCallback(() => {
     if (!window.confirm("Khôi phục bản nháp trống?")) return;
+    // Hủy bản soạn đang chờ: phản hồi về sau không được điền lại bản vừa xóa.
+    cancelGenerate();
     onDraftChange("");
     setBasis([]);
     setFieldErrors([]);
     setGenError(null);
     setGeneratedVersion(null);
     setNotice(null);
-  }, [onDraftChange]);
+  }, [cancelGenerate, onDraftChange]);
 
   const suggest = useCallback(() => {
     setNotice("Chưa tích hợp: gợi ý câu chữ bằng AI trong bản demo này.");
@@ -719,6 +736,10 @@ function ContractPane({
 
   const resetDoc = useCallback(() => {
     if (!window.confirm("Khôi phục bản nháp trống?")) return;
+    // Hủy lần rà soát đang chờ để kết quả cũ không hiện lại trên bản đã xóa.
+    abortRef.current?.abort();
+    busyRef.current = false;
+    setBusy(false);
     onDraftChange("");
     setResult(null);
     setError(null);
