@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+/keys/
+*.pem
+*.key
+/venv/
+/.venv/
+__pycache__/
+/tests/
+/data/
+/pyproject.toml
+/requirements-*.txt
+/Dockerfile*
+/eval/
+/scripts/
