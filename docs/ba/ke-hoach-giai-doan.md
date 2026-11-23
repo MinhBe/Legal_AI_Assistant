@@ -5,6 +5,9 @@
 - Đặc tả: `docs/ba/LawVN_BA_UIUX_V5_5_Handoff.md` (AC-01 đến AC-30, mục 10 mock data, mục 11 state và event, mục 13 P0/P1/P2, Phụ lục B).
 - Thay thế mọi chuẩn cũ: `lawvn_uiux_trai_nghiem.html`, `phan-tich-uiux-mong-muon.md`, `LawVN_BA_Reverse_Engineering_UX_Requirements_v1.0.md`, `quyet-dinh-PO.md` chỉ còn để tham khảo. Contract UI-002a, UI-002b viết theo chuẩn cũ: Lead đánh giá lại, phần nào lệch V5.5 thì đánh dấu SUPERSEDED.
 
+## Khoá 100% (Minh 23/11, 13:20)
+V5.5 đã khoá, hạn chế thay đổi. Chuyển sang React là **chép trung thành**: giữ nguyên markup, class, CSS, microcopy, màu, khoảng cách, animation của `LawVN_UIUX_Demo.html`; chỉ tách thành component và thay dữ liệu cứng bằng mock store. Không tự thiết kế lại, không đổi chữ, không thêm hiệu ứng. Reviewer so với file gốc ở cùng kích thước màn hình; lệch hình ảnh là REJECT. Bản gốc xem được tại `/v55.html` của bản preview.
+
 ## Yêu cầu của Minh: đóng gói component để scale và ghép với tính năng đã có
 - Tách V5.5 thành component React/TypeScript trong app Next.js hiện có (`frontend/`), nhánh `ui-upgrade`. Không nhúng nguyên file HTML hay iframe.
 - Thư mục gợi ý: `frontend/components/ui/` (nút, badge, card, modal, toast, dropzone: không biết gì về nghiệp vụ), `frontend/components/shell/` (AppShell, Sidebar, RoleSwitcher, ThemeToggle, MobileDrawer), `frontend/components/onboarding/`, `frontend/components/workspace/<vai>/`, `frontend/components/flow/` (FlowViewer 2.5D, Timeline, EvidencePanel). Linh kiện dùng chung theo mục 13 P1: `RoleSwitcher`, `CaseList`, `StatusBadge`, `FlowViewer`, `Timeline`, `EvidencePanel`, `SourceReference`.
