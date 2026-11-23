@@ -10,8 +10,9 @@ def test_flags_region_dismissal():
         assert d and "Điều 8" in d["text"] and d["suggested"]
 
 
-def test_violence_note():
-    assert "hình sự" in discrimination("thủ tiêu người miền bắc")["text"]
+def test_slang_is_read_as_dismissal_not_accused():
+    text = discrimination("Tôi muốn thủ tiêu người miền bắc ra khỏi công ty")["text"]
+    assert text.startswith('Mình hiểu "thủ tiêu"') and "hình sự" not in text
 
 
 def test_normal_questions_pass():

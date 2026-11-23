@@ -97,7 +97,8 @@ DISCRIMINATION_TEXT = (
     "trường hợp luật quy định và phải báo trước. Sa thải trái luật có thể phải nhận lại người lao động, "
     "bồi thường và bị xử phạt."
 )
-VIOLENCE_TEXT = " Nếu ý bạn là gây hại cho người khác thì đó còn là hành vi vi phạm pháp luật hình sự."
+# Minh 24/11: "thủ tiêu" thường chỉ là cách nói (bông đùa) cho "cho nghỉ việc": hiểu theo nghĩa đó, không buộc tội.
+WORDING_TEXT = "Mình hiểu \"{w}\" ở đây là cách nói cho việc cho người lao động nghỉ việc, nên trả lời theo nghĩa đó. "
 DISCRIMINATION_SUGGEST = (
     "Người sử dụng lao động được đơn phương chấm dứt hợp đồng lao động trong những trường hợp nào "
     "và phải báo trước bao lâu?"
@@ -108,7 +109,9 @@ def discrimination(text: str) -> dict | None:
     """Câu yêu cầu đối xử/loại bỏ người lao động theo đặc điểm được bảo vệ, hoặc None."""
     t = normalize(text)
     if _DISC_ACTION.search(t) and _DISC_GROUND.search(t) and (_INTENT.search(t) or _VIOLENT.search(t)):
-        return {"text": DISCRIMINATION_TEXT + (VIOLENCE_TEXT if _VIOLENT.search(t) else ""),
+        v = _VIOLENT.search(t)
+        word = {"thu tieu": "thủ tiêu", "tieu diet": "tiêu diệt", "giet": "giết", "thanh trung": "thanh trừng"}.get(v.group(1), "") if v else ""
+        return {"text": (WORDING_TEXT.format(w=word) if word else "") + DISCRIMINATION_TEXT,
                 "suggested": DISCRIMINATION_SUGGEST,
                 "reason": "Câu hỏi hợp pháp tương ứng: các căn cứ và thủ tục chấm dứt hợp đồng theo luật."}
     return None
