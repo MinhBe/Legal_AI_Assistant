@@ -176,7 +176,7 @@ html, body {
   padding: 7px 0 4px; max-height: 160px; min-height: 24px; width: 100%;
 }
 .send {
-  width: 36px; height: 36px; border-radius: 10px; border: none; cursor: pointer;
+  width: var(--target-touch); height: var(--target-touch); border-radius: 10px; border: none; cursor: pointer;
   background: var(--primary); color: var(--primary-foreground);
   display: grid; place-items: center; flex-shrink: 0;
 }
@@ -1628,7 +1628,7 @@ a.calc-chip:hover { color: var(--foreground); background: var(--muted); }
 /* ---- voice intake: ghi âm, kéo thả, duyệt làm mờ ---- */
 .composer-tools { display: flex; gap: 6px; align-items: flex-end; }
 .tool-btn {
-  width: 40px; height: 40px; border-radius: var(--radius); border: 1px solid var(--border);
+  width: var(--target-touch); height: var(--target-touch); border-radius: var(--radius); border: 1px solid var(--border);
   background: var(--card); color: var(--foreground); cursor: pointer; font-size: 16px;
 }
 .tool-btn:hover { background: var(--muted); }
@@ -1726,7 +1726,7 @@ a.calc-chip:hover { color: var(--foreground); background: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .coach-spot { animation: none; } }
 
 /* ---- đọc bằng giọng nói trong ô hỏi ---- */
-.mic-btn { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--foreground); cursor: pointer; flex-shrink: 0; font-size: 16px; }
+.mic-btn { width: var(--target-touch); height: var(--target-touch); border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--foreground); cursor: pointer; flex-shrink: 0; font-size: 16px; }
 .mic-btn:hover { background: var(--muted); }
 .mic-btn.on { background: var(--destructive); border-color: var(--destructive); color: #fff; animation: mic-pulse 1.2s ease-in-out infinite; }
 @keyframes mic-pulse { 50% { box-shadow: 0 0 0 6px oklch(0.577 0.245 27.325 / 25%); } }
@@ -1824,3 +1824,373 @@ a.calc-chip:hover { color: var(--foreground); background: var(--muted); }
 .dg-field { display: flex; flex-direction: column; gap: 4px; }
 .dg-out { display: flex; flex-direction: column; gap: 8px; }
 @media (max-width: 860px) { .dg-layout { grid-template-columns: 1fr; } }
+
+/* ================================================================
+   AppShell — khung dùng chung (UI-001b)
+   Scope: [data-app-shell]
+   Tokens: --shell-sidebar (288px), --shell-rail (72px), --shell-header (60px),
+           --shell-chat-max (920px), --target-touch (44px)
+   ================================================================ */
+
+[data-app-shell] {
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--app-bg);
+}
+
+/* ---- Sidebar / Rail ---- */
+[data-app-shell] .app-shell-sidebar {
+  width: var(--shell-sidebar);
+  flex-shrink: 0;
+  background: var(--background);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-16) var(--space-12);
+  gap: var(--space-16);
+  overflow-y: auto;
+  height: 100%;
+  position: sticky;
+  top: 0;
+}
+
+[data-app-shell] .app-shell-rail-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--shell-rail);
+  height: 100%;
+  min-height: 100vh;
+  background: var(--background);
+  border-right: 1px solid var(--border);
+  cursor: pointer;
+  color: var(--muted-foreground);
+  flex-shrink: 0;
+}
+
+[data-app-shell] .app-shell-rail-toggle:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+[data-app-shell] .app-shell-rail {
+  display: flex;
+  flex-direction: column;
+  width: var(--shell-rail);
+  min-height: 100vh;
+  flex-shrink: 0;
+}
+
+/* ---- Main content area ---- */
+[data-app-shell] .app-shell-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+[data-app-shell] .app-shell-header {
+  height: var(--shell-header);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: 0 var(--space-16);
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in oklch, var(--app-bg) 80%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+[data-app-shell] .app-shell-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-24) var(--space-16);
+}
+
+/* ---- Chat content centering (wide screens) ---- */
+[data-app-shell].app-shell--wide .app-shell-content {
+  display: flex;
+  justify-content: center;
+}
+
+[data-app-shell].app-shell--wide .app-shell-content > * {
+  max-width: var(--shell-chat-max);
+  width: 100%;
+}
+
+/* ---- Drawer (mobile/tablet) ---- */
+.app-shell-drawer-overlay {
+  position: fixed;
+  inset: 0;
+  background: oklch(0 0 0 / 45%);
+  z-index: 50;
+  display: flex;
+  animation: drawer-fade-in 0.15s ease-out;
+}
+
+@keyframes drawer-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.app-shell-drawer {
+  width: min(320px, 100vw);
+  height: 100%;
+  background: var(--background);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  animation: drawer-slide-in 0.2s ease-out;
+  flex-shrink: 0;
+}
+
+@keyframes drawer-slide-in {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+
+.app-shell-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-12) var(--space-16);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.app-shell-drawer-title {
+  font-weight: 600;
+  font-size: var(--font-label);
+  color: var(--foreground);
+}
+
+.app-shell-drawer-close {
+  width: var(--target-touch);
+  height: var(--target-touch);
+  border-radius: var(--radius);
+  border: none;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.app-shell-drawer-close:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.app-shell-drawer-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-16);
+}
+
+.app-shell-sidebar-body {
+  flex: 1;
+  overflow-y: auto;
+}
+
+/* ---- Sidebar close button (desktop) ---- */
+.app-shell-sidebar-close {
+  margin-top: auto;
+  width: var(--target-touch);
+  height: var(--target-touch);
+  border-radius: var(--radius);
+  border: none;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  align-self: center;
+}
+
+.app-shell-sidebar-close:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+/* ---- Header menu button ---- */
+.app-shell-menu-btn {
+  width: var(--target-touch);
+  height: var(--target-touch);
+  border-radius: var(--radius);
+  border: none;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.app-shell-menu-btn:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.app-shell-title {
+  font-weight: 600;
+  font-size: var(--font-label);
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-shell-demo-badge {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  white-space: nowrap;
+}
+
+.app-shell-nav-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: var(--space-4);
+  margin-bottom: calc(var(--space-4) * -1);
+}
+
+.app-shell-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--muted-foreground);
+  text-decoration: none;
+  font-size: var(--font-label);
+  white-space: nowrap;
+  min-height: var(--target-touch);
+}
+
+.app-shell-nav-btn:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.app-shell-theme-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-size: var(--font-label);
+  font-weight: 500;
+  cursor: pointer;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  min-height: var(--target-touch);
+}
+
+.app-shell-theme-btn:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+/* ---- Composer safe area ---- */
+.composer-wrap {
+  padding-bottom: calc(var(--space-16) + env(safe-area-inset-bottom));
+}
+
+.composer .box {
+  border-radius: var(--radius-composer);
+}
+
+/* ---- Chat column centering (used by Chat page) ---- */
+.chat-column > * {
+  max-width: var(--shell-chat-max);
+  width: 100%;
+}
+
+/* ================================================================
+   Responsive breakpoints
+   ================================================================ */
+
+/* Mobile: < 375px - reduce touch target gaps */
+@media (max-width: 375px) {
+  [data-app-shell] .app-shell-header {
+    gap: var(--space-8);
+    padding: 0 var(--space-12);
+  }
+  .app-shell-nav-btn,
+  .app-shell-theme-btn {
+    padding: var(--space-6) var(--space-8);
+    font-size: 13px;
+  }
+}
+
+/*** Tablet & Mobile: < 768px - drawer ***/
+@media (max-width: 768px) {
+  [data-app-shell] .app-shell-sidebar {
+    display: none;
+  }
+  [data-app-shell] .app-shell-rail-toggle {
+    display: none;
+  }
+  .app-shell-menu-btn {
+    display: grid;
+  }
+}
+
+/*** Desktop: 768px - 1199px - sidebar as drawer ***/
+@media (min-width: 768px) and (max-width: 1199px) {
+  [data-app-shell] .app-shell-sidebar {
+    display: none;
+  }
+  [data-app-shell] .app-shell-rail-toggle {
+    display: none;
+  }
+  .app-shell-menu-btn {
+    display: grid;
+  }
+}
+
+/*** Desktop: ≥ 1200px - sidebar or rail ***/
+@media (min-width: 1200px) {
+  .app-shell-menu-btn {
+    display: none;
+  }
+  [data-app-shell] .app-shell-sidebar {
+    display: flex;
+  }
+  [data-app-shell] .app-shell-rail-toggle {
+    display: flex;
+  }
+}
+
+/*** Wide: ≥ 1440px - center chat max 920px ***/
+@media (min-width: 1440px) {
+  [data-app-shell].app-shell--wide .app-shell-content > * {
+    max-width: var(--shell-chat-max);
+  }
+}
+
+/*** Focus visible for keyboard navigation ***/
+[data-app-shell] *:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/*** Reduced motion ***/
+@media (prefers-reduced-motion: reduce) {
+  .app-shell-drawer,
+  .app-shell-drawer-overlay {
+    animation: none;
+  }
+}
+
