@@ -97,11 +97,12 @@ function readTheme(): Theme {
   if (typeof window === "undefined") return memoryTheme ?? "light";
   try {
     const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (isTheme(raw)) return raw;
+    // Đọc được storage: chỉ tin giá trị hợp lệ, giá trị rỗng/sai ⇒ mặc định sáng.
+    return isTheme(raw) ? raw : "light";
   } catch {
     /* storage bị chặn: dùng bản trong bộ nhớ */
+    return memoryTheme ?? "light";
   }
-  return memoryTheme ?? "light";
 }
 
 function writeTheme(theme: Theme): void {
@@ -113,24 +114,36 @@ function writeTheme(theme: Theme): void {
   }
 }
 
-/** Đọc tùy chọn đã lưu. Bản ghi sai/không có ⇒ `onboarded: false` (Welcome). */
+/** Đọc tùy chọn đã lưu. Bản ghi sai/không có ⇒ `onboarded: false` (Welcome).
+ *
+ *  Chỉ dùng bản trong bộ nhớ khi KHÔNG truy cập được storage. Đọc được storage mà
+ *  giá trị rỗng, JSON lỗi hay sai shape/version thì trả mặc định: dữ liệu mới đọc
+ *  là nguồn sự thật, không để bản cũ trong bộ nhớ kéo người xem qua Welcome. */
 export function readPreferences(): UxPreferences {
   const theme = readTheme();
   if (typeof window === "undefined") {
     return { ...(memoryPreferences ?? DEFAULT_UX_PREFERENCES), theme };
   }
+
+  let raw: string | null;
   try {
-    const raw = window.localStorage.getItem(PREFERENCES_STORAGE_KEY);
-    if (!raw) {
-      return { ...(memoryPreferences ? cloneRecord(memoryPreferences) : DEFAULT_UX_PREFERENCES), theme };
-    }
-    const record = normalize(JSON.parse(raw));
-    return record
-      ? { ...record, theme }
-      : { ...DEFAULT_UX_PREFERENCES, theme };
+    raw = window.localStorage.getItem(PREFERENCES_STORAGE_KEY);
   } catch {
+    /* storage bị chặn: dùng bản trong bộ nhớ */
     return { ...(memoryPreferences ? cloneRecord(memoryPreferences) : DEFAULT_UX_PREFERENCES), theme };
   }
+
+  const fallback = { ...DEFAULT_UX_PREFERENCES, theme };
+  if (!raw) return fallback;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+  const record = normalize(parsed);
+  return record ? { ...record, theme } : fallback;
 }
 
 /** Lưu lựa chọn + cờ hoàn tất vào key v2; theme lưu ở key riêng. */
