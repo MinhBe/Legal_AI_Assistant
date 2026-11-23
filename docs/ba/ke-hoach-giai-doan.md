@@ -8,6 +8,8 @@
 ## Khoá 100% (Minh 23/11, 13:20)
 V5.5 đã khoá, hạn chế thay đổi. Chuyển sang React là **chép trung thành**: giữ nguyên markup, class, CSS, microcopy, màu, khoảng cách, animation của `LawVN_UIUX_Demo.html`; chỉ tách thành component và thay dữ liệu cứng bằng mock store. Không tự thiết kế lại, không đổi chữ, không thêm hiệu ứng. Reviewer so với file gốc ở cùng kích thước màn hình; lệch hình ảnh là REJECT. Bản gốc xem được tại `/v55.html` của bản preview.
 
+- Ngôn ngữ (Minh 23/11, 13:57): EN và 中文 chưa xong. Ở ONB-03, chọn EN/中文 rồi bấm tiếp thì hiện toast "coming soon" (kiểu toast `.toast.soon` trong V5.5: ô icon bánh răng nền xanh nhạt, chữ đậm monospace, viền đen) ghi phiên bản đang hoàn thiện, rồi giữ tiếng Việt.
+
 ## Ưu tiên demo cho nhà tuyển dụng (Minh 23/11, 13:43) — xếp trước mọi thứ khác
 Mục tiêu: nhà tuyển dụng mở app và **dùng được** các tính năng ghi trong CV của Minh; đúng sai nội dung chưa quan trọng, miễn chạy được và các công nghệ CV ghi là có thật trong hệ thống. Bản V5.5 tĩnh đã ở https://lawvn-demo.vercel.app.
 CV ghi (phải thấy và bấm được trong demo):
