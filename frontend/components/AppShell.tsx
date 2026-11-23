@@ -2,12 +2,22 @@
 
 /* AppShell: khung dùng chung cho Chat và các trang có quyền.
    Slot: header (bắt buộc), sidebar (tùy chọn), children (nội dung chính).
-   Responsive: rail 72px / sidebar 288px trên desktop ≥1200px; drawer dưới 1200px.
-   Marker: data-app-shell trên gốc, data-shell-header trên header.
+   Responsive:
+     - default: rail 72px / sidebar 288px trên desktop ≥1200px; drawer dưới 1200px.
+     - v55-preview: rail 74px / sidebar 302px (255px ở 841–1180px) trên desktop ≥841px;
+       drawer ≤840px. Kích thước lấy từ token --v55-* của phần tử bao ngoài, nên
+       variant này không tự khai báo theme hay marker riêng.
+   Marker: data-app-shell trên gốc, data-shell-header trên header. Phần bao ngoài
+   (PreviewShell) giữ data-v55-preview + data-theme để scope token V5.5.
 
    Chỉ một instance sidebar được mount cho cả desktop lẫn drawer: khi chuyển
    rail/drawer ta ẩn bằng `hidden` chứ không unmount, nên state và các request
-   bên trong sidebar (ví dụ đếm cảnh báo) không bị chạy lại. */
+   bên trong sidebar (ví dụ đếm cảnh báo) không bị chạy lại.
+
+   Drawer là modal: khi mở, vùng chính (header + nội dung) nhận `inert` nên ra
+   khỏi thứ tự Tab và khỏi cây trợ năng; Tab/Shift+Tab luôn bị kéo về trong
+   panel kể cả khi focus đã ra ngoài. Nhãn điều khiển lấy từ prop `labels`
+   (mặc định tiếng Việt) để khung preview truyền nhãn theo locale của nó. */
 import {
   createContext,
   useContext,
@@ -38,6 +48,26 @@ export type ShellContextValue = {
   closeDrawer: () => void;
 };
 
+export type AppShellVariant = "default" | "v55-preview";
+
+/** Nhãn của các điều khiển do AppShell tự render (drawer, rail). Mặc định tiếng
+ *  Việt để route thật không đổi; khung preview truyền nhãn theo locale. */
+export type ShellLabels = {
+  drawerTitle: string;
+  closeSidebar: string;
+  collapseSidebar: string;
+  expandSidebar: string;
+  sidebarAria: string;
+};
+
+const DEFAULT_SHELL_LABELS: ShellLabels = {
+  drawerTitle: "Menu",
+  closeSidebar: "Đóng thanh bên",
+  collapseSidebar: "Thu gọn thanh bên",
+  expandSidebar: "Mở thanh bên",
+  sidebarAria: "Thanh bên",
+};
+
 const ShellContext = createContext<ShellContextValue | null>(null);
 
 export function useShellContext() {
@@ -62,9 +92,14 @@ type AppShellProps = {
   contentClassName?: string;
   /** Mặc định sidebar có mở trên desktop không (mặc định true) */
   defaultSidebarOpen?: boolean;
+  /** Variant của shell: "default" (breakpoint 1200px, rail 72px) hoặc "v55-preview" (breakpoint 840px, rail 74px, dùng token --v55-*) */
+  variant?: AppShellVariant;
+  /** Nhãn điều khiển drawer/rail; thiếu khóa nào thì dùng mặc định tiếng Việt. */
+  labels?: Partial<ShellLabels>;
 };
 
-const SIDEBAR_BREAKPOINT = 1200; // px: dưới đây dùng drawer
+const SIDEBAR_BREAKPOINT = 1200; // px: dưới đây dùng drawer (default variant)
+const V55_SIDEBAR_BREAKPOINT = 841; // px: từ 841px là sidebar trong luồng (v55-preview variant)
 
 function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(false);
@@ -105,8 +140,13 @@ export default function AppShell({
   className = "",
   contentClassName = "",
   defaultSidebarOpen = true,
+  variant = "default",
+  labels,
 }: AppShellProps) {
-  const isDesktop = useMediaQuery(`(min-width: ${SIDEBAR_BREAKPOINT}px)`);
+  const text = { ...DEFAULT_SHELL_LABELS, ...labels };
+  const isV55 = variant === "v55-preview";
+  const breakpoint = isV55 ? V55_SIDEBAR_BREAKPOINT : SIDEBAR_BREAKPOINT;
+  const isDesktop = useMediaQuery(`(min-width: ${breakpoint}px)`);
   const [sidebarExpanded, setSidebarExpanded] = useState(defaultSidebarOpen);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -154,7 +194,14 @@ export default function AppShell({
       }
       const first = items[0];
       const last = items[items.length - 1];
-      const active = document.activeElement;
+      const active = document.activeElement as HTMLElement | null;
+      // Focus đã ra ngoài panel (header/nội dung nền hoặc thân trang): kéo về
+      // theo chiều Tab đang đi, thay vì để Tab đi tiếp trong nền.
+      if (!active || !panel.contains(active)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+        return;
+      }
       if (e.shiftKey) {
         if (active === first || active === panel) {
           e.preventDefault();
@@ -200,15 +247,19 @@ export default function AppShell({
   const renderedHeader = typeof header === "function" ? header(contextValue) : header;
   const drawerActive = !isDesktop && drawerOpen;
 
+  const rootClass = [`app-shell${isV55 ? " app-shell--v55" : ""}`, className].filter(Boolean).join(" ");
+  const sidebarClass = `app-shell-sidebar${isV55 ? " app-shell-sidebar--v55" : ""}`;
+  const railClass = `app-shell-rail${isV55 ? " app-shell-rail--v55" : ""}`;
+
   return (
     <ShellContext.Provider value={contextValue}>
-      <div className={`app-shell ${className}`.trim()} data-app-shell>
+      <div className={rootClass} data-app-shell>
         {sidebar && (
           <>
             {/* Overlay đứng trước panel để panel nằm trên; chỉ render khi drawer mở. */}
             {drawerActive && (
               <div
-                className="app-shell-drawer-overlay"
+                className={`app-shell-drawer-overlay${isV55 ? " app-shell-drawer-overlay--v55" : ""}`}
                 data-app-shell-overlay
                 onClick={closeDrawer}
               />
@@ -220,22 +271,22 @@ export default function AppShell({
             <aside
               id="app-shell-sidebar"
               ref={sidebarRef}
-              className="app-shell-sidebar"
+              className={sidebarClass}
               data-tour="sidebar"
               data-state={isDesktop ? "desktop" : drawerActive ? "drawer-open" : "drawer-closed"}
               data-collapsed={sidebarExpanded ? "false" : "true"}
               role={drawerActive ? "dialog" : undefined}
               aria-modal={drawerActive ? true : undefined}
-              aria-label={drawerActive ? "Thanh bên" : undefined}
+              aria-label={drawerActive ? text.sidebarAria : undefined}
               tabIndex={drawerActive ? -1 : undefined}
             >
-              <div className="app-shell-drawer-header">
-                <span className="app-shell-drawer-title">Menu</span>
+              <div className={`app-shell-drawer-header${isV55 ? " app-shell-drawer-header--v55" : ""}`}>
+                <span className="app-shell-drawer-title">{text.drawerTitle}</span>
                 <button
                   ref={closeButtonRef}
-                  className="app-shell-drawer-close"
+                  className={`app-shell-drawer-close${isV55 ? " app-shell-drawer-close--v55" : ""}`}
                   onClick={closeDrawer}
-                  aria-label="Đóng thanh bên"
+                  aria-label={text.closeSidebar}
                   type="button"
                 >
                   <IconClose />
@@ -243,31 +294,31 @@ export default function AppShell({
               </div>
               <div className="app-shell-sidebar-body">{sidebar.expanded}</div>
               <button
-                className="app-shell-sidebar-close"
+                className={`app-shell-sidebar-close${isV55 ? " app-shell-sidebar-close--v55" : ""}`}
                 onClick={() => setSidebarExpanded(false)}
-                aria-label="Thu gọn thanh bên"
+                aria-label={text.collapseSidebar}
                 aria-expanded={true}
                 aria-controls="app-shell-sidebar"
-                title="Thu gọn thanh bên"
+                title={text.collapseSidebar}
                 type="button"
               >
                 <IconChevronLeft />
               </button>
             </aside>
 
-            {/* Rail 72px: nút mở lại sidebar + nội dung rail. */}
+            {/* Rail: 72px (default) hoặc 74px (v55-preview) */}
             <div
-              className="app-shell-rail"
+              className={railClass}
               data-state="rail"
               data-collapsed={sidebarExpanded ? "false" : "true"}
             >
               <button
-                className="app-shell-rail-toggle"
+                className={`app-shell-rail-toggle${isV55 ? " app-shell-rail-toggle--v55" : ""}`}
                 onClick={() => setSidebarExpanded(true)}
-                aria-label="Mở thanh bên"
+                aria-label={text.expandSidebar}
                 aria-expanded={false}
                 aria-controls="app-shell-sidebar"
-                title="Mở thanh bên"
+                title={text.expandSidebar}
                 type="button"
               >
                 <IconChevron open={false} />
@@ -277,7 +328,10 @@ export default function AppShell({
           </>
         )}
 
-        <div className="app-shell-main">
+        {/* Drawer là modal: vùng chính bị `inert` (không Tab được, không đọc bởi
+            trình đọc màn hình) trong khi drawer mở. Chỉ mount/ẩn bằng thuộc tính
+            nên không remount `children`, giữ nguyên state vùng chính. */}
+        <div className="app-shell-main" inert={drawerActive ? true : undefined}>
           <header data-shell-header className="app-shell-header">
             {renderedHeader}
           </header>
