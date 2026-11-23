@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import Onboarding from "@/components/Onboarding";
 import PreviewShell, { DEFAULT_PAGE } from "@/components/shell/PreviewShell";
+import ChatWorkspace from "@/components/workspace/customer/ChatWorkspace";
 import {
   DEFAULT_UX_PREFERENCES,
   readPreferences,
@@ -74,6 +75,10 @@ export default function UiPreviewPage() {
 
   const [prefs, setPrefs] = useState<UxPreferences>(DEFAULT_UX_PREFERENCES);
   const [page, setPage] = useState<PageKey>("chat");
+
+  // Bản nháp của Khách do trang giữ: đổi mục/vai rồi quay lại trong phiên vẫn còn.
+  // Chỉ nằm trong memory, không ghi localStorage.
+  const [customerDraft, setCustomerDraft] = useState("");
 
   // Toast state
   const [toast, setToast] = useState<{ headline: string; subline: string } | null>(null);
@@ -161,6 +166,7 @@ export default function UiPreviewPage() {
     // Reset chỉ xóa bản ghi onboarding v2: giữ theme preview đang dùng (key riêng),
     // để hoàn tất wizard lại không ghi đè theme đã lưu thành sáng.
     setPrefs({ ...DEFAULT_UX_PREFERENCES, features: [], theme: prefs.theme });
+    setCustomerDraft("");
     setPage("chat");
     setWorkspaceState("onboarding");
     completedRef.current = false;
@@ -205,7 +211,15 @@ export default function UiPreviewPage() {
           onPersonaChange={handlePersonaChange}
           onThemeChange={handleThemeChange}
           onReset={handleReset}
-        />
+        >
+          {prefs.selected_persona === "customer" && (page === "chat" || page === "research") ? (
+            <ChatWorkspace
+              mode={page}
+              draft={customerDraft}
+              onDraftChange={setCustomerDraft}
+            />
+          ) : undefined}
+        </PreviewShell>
       )}
       {/* Toast đặt một lần ở page (như `#toast` của HTML) nên sống qua chuyển bước và
           lúc wizard chuyển sang shell. Bọc trong [data-v55-preview] đúng như CSS scope:

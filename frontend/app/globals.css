@@ -3433,3 +3433,437 @@ a.calc-chip:hover { color: var(--foreground); background: var(--muted); }
 [data-v55-preview] .preview-shell-nav-link {
   transition-duration: var(--v55-motion-fast);
 }
+
+/* ================================================================
+   Preview V5.5 — Chat & Tra cứu của Khách (UI-003b2)
+   Scope: [data-v55-preview] .v55-chat-workspace
+   Nguồn: docs/ba/LawVN_UIUX_Demo.html (#chatShell, #chatView, .chat-intro, .hero-*,
+   .suggestion-*, .carousel-arrow, .chat-feed, .message, .composer*).
+   Chỉ dùng token --v55-*; route thật (.composer, .message) không mang marker nên giữ nguyên.
+   ================================================================ */
+
+/* Vùng nội dung của shell khi có workspace chat: bỏ padding + cuộn ngoài để
+   intro/feed cuộn trong .v55-chat-view và composer ghim dưới như HTML chuẩn. */
+[data-v55-preview] .app-shell-content:has(> .v55-chat-workspace) {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+[data-v55-preview] .v55-chat-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /* Bộ phận dùng lại của chat thật (CitationList, TimeFrameBox) đọc biến cũ:
+     ánh xạ sang token V5.5 để chip/khung thời gian đúng theme sáng/tối. */
+  --border: var(--v55-line);
+  --chip: var(--v55-soft);
+  --foreground: var(--v55-text);
+  --card: var(--v55-bg);
+  --muted: var(--v55-soft);
+  --muted-foreground: var(--v55-muted);
+  --accent: var(--v55-soft2);
+  --ring: var(--v55-focus-ring);
+  --primary: var(--v55-strong);
+}
+
+[data-v55-preview] .v55-chat-shell {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---- Vùng cuộn: intro (rỗng) hoặc feed ---- */
+[data-v55-preview] .v55-chat-view {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0 28px;
+  scrollbar-width: thin;
+}
+
+/* ---- Intro / hero ---- */
+[data-v55-preview] .v55-chat-intro {
+  width: min(100%, var(--v55-intro-max));
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: var(--v55-intro-pad-top) 0 var(--v55-intro-pad-bottom);
+}
+
+[data-v55-preview] .v55-hero-logo {
+  width: 94px;
+  height: 94px;
+  background: var(--v55-strong);
+  color: var(--v55-inverse);
+  border-radius: 25px;
+  display: grid;
+  place-items: center;
+  margin: 2px auto 28px;
+}
+
+[data-v55-preview] .v55-hero-heading {
+  font-size: var(--v55-hero-title);
+  font-weight: 660;
+  line-height: 1.18;
+  letter-spacing: -0.045em;
+  margin: 0 0 23px;
+}
+
+[data-v55-preview] .v55-hero-sub {
+  font-size: var(--v55-hero-sub);
+  color: var(--v55-muted);
+  line-height: 1.64;
+  margin: 0 0 36px;
+}
+
+/* ---- Carousel gợi ý ---- */
+[data-v55-preview] .v55-suggestion-area {
+  position: relative;
+  width: 100%;
+  max-width: var(--v55-suggestions-max);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+[data-v55-preview] .v55-suggestion-viewport {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  mask-image: linear-gradient(90deg, transparent 0, #000 15px, #000 calc(100% - 15px), transparent 100%);
+}
+
+[data-v55-preview] .v55-suggestion-viewport::-webkit-scrollbar { display: none; }
+
+[data-v55-preview] .v55-suggestion-track {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  padding: 5px 13px;
+  min-width: max-content;
+}
+
+[data-v55-preview] .v55-suggestion {
+  flex: none;
+  max-width: 310px;
+  min-width: 220px;
+  border: 1px solid var(--v55-line);
+  border-radius: 24px;
+  padding: 18px 19px;
+  text-align: left;
+  line-height: 1.35;
+  font-size: 15px;
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background var(--v55-motion-fast) var(--v55-motion-ease);
+}
+
+[data-v55-preview] .v55-suggestion:hover { background: var(--v55-soft); }
+
+[data-v55-preview] .v55-suggestion-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: currentColor;
+}
+
+[data-v55-preview] .v55-carousel-arrow {
+  height: 39px;
+  width: 39px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: none;
+  background: transparent;
+  color: var(--v55-text);
+  cursor: pointer;
+}
+
+[data-v55-preview] .v55-carousel-arrow:hover { background: var(--v55-soft); }
+
+[data-v55-preview] .v55-carousel-arrow .v55-icon { height: 18px; width: 18px; }
+
+/* ---- Lối điền câu mẫu có bản ghi ---- */
+[data-v55-preview] .v55-samples {
+  margin-top: 26px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--v55-muted);
+}
+
+[data-v55-preview] .v55-sample-chip {
+  border: 1px solid var(--v55-line);
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  border-radius: var(--v55-radius-pill);
+  padding: 5px 12px;
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background var(--v55-motion-fast) var(--v55-motion-ease);
+}
+
+[data-v55-preview] .v55-sample-chip:hover { background: var(--v55-soft); }
+
+[data-v55-preview] .v55-samples-note { flex-basis: 100%; }
+
+/* ---- Feed ---- */
+[data-v55-preview] .v55-chat-feed {
+  width: min(100%, var(--v55-chat-max));
+  margin: 0 auto;
+  padding: 30px 0 170px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+[data-v55-preview] .v55-message {
+  max-width: 90%;
+  font-size: 16px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+[data-v55-preview] .v55-message.v55-user {
+  align-self: flex-end;
+  background: var(--v55-soft);
+  padding: 11px 17px;
+  border-radius: 23px;
+}
+
+[data-v55-preview] .v55-message.v55-system {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 8px 0;
+}
+
+[data-v55-preview] .v55-assistant-title {
+  font-size: 13px;
+  font-weight: 630;
+  color: var(--v55-muted);
+  margin-bottom: 7px;
+}
+
+[data-v55-preview] .v55-answer { white-space: pre-wrap; }
+
+[data-v55-preview] .v55-step {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--v55-muted);
+}
+
+[data-v55-preview] .v55-recording-badge {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 2px 9px;
+  border-radius: var(--v55-radius-pill);
+  font-size: 12px;
+  background: var(--v55-soft);
+  color: var(--v55-muted);
+  border: 1px solid var(--v55-line);
+}
+
+/* ---- Lỗi: thử lại hoặc điền câu mẫu ---- */
+[data-v55-preview] .v55-error {
+  margin-top: 12px;
+  border: 1px solid var(--v55-line);
+  border-radius: var(--v55-radius-md);
+  padding: 10px 12px;
+  font-size: 14px;
+  color: var(--v55-text);
+  background: var(--v55-soft);
+}
+
+[data-v55-preview] .v55-error p { margin: 0; }
+
+[data-v55-preview] .v55-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+[data-v55-preview] .v55-error-label { color: var(--v55-muted); font-size: 13px; }
+
+[data-v55-preview] .v55-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: var(--v55-radius-pill);
+  border: 1px solid var(--v55-line);
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+[data-v55-preview] .v55-btn:hover { background: var(--v55-soft2); }
+
+/* ---- Composer ---- */
+[data-v55-preview] .v55-composer-container {
+  width: min(calc(100% - var(--v55-composer-gutter)), var(--v55-composer-max));
+  margin: 0 auto;
+  padding-bottom: max(21px, env(safe-area-inset-bottom));
+  flex: none;
+  z-index: 3;
+}
+
+[data-v55-preview] .v55-composer {
+  border: 1px solid var(--v55-line);
+  background: var(--v55-bg);
+  border-radius: 28px;
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.025);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+[data-v55-preview] .v55-composer textarea {
+  resize: none;
+  width: 100%;
+  min-height: 34px;
+  max-height: 170px;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  padding: 8px 9px;
+  font-size: 16px;
+  line-height: 1.5;
+  font-family: inherit;
+  color: var(--v55-text);
+  overflow-y: auto;
+}
+
+[data-v55-preview] .v55-composer textarea::placeholder { color: var(--v55-muted); }
+
+[data-v55-preview] .v55-composer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+[data-v55-preview] .v55-composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+[data-v55-preview] .v55-composer-btn {
+  height: 38px;
+  width: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--v55-text);
+  cursor: pointer;
+  transition: background var(--v55-motion-fast) var(--v55-motion-ease);
+}
+
+[data-v55-preview] .v55-composer-btn:hover { background: var(--v55-soft); }
+[data-v55-preview] .v55-composer-btn .v55-icon { width: 21px; height: 21px; }
+
+[data-v55-preview] .v55-send-btn {
+  background: var(--v55-strong);
+  color: var(--v55-inverse);
+  border-radius: 50%;
+  width: 39px;
+  height: 39px;
+  display: grid;
+  place-items: center;
+  border: none;
+  cursor: pointer;
+  transition: opacity var(--v55-motion-fast) var(--v55-motion-ease);
+}
+
+[data-v55-preview] .v55-send-btn:hover:not(:disabled) { opacity: 0.83; }
+
+[data-v55-preview] .v55-send-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+[data-v55-preview] .v55-send-btn .v55-icon { width: 20px; height: 20px; }
+
+[data-v55-preview] .v55-composer-help {
+  font-size: 12px;
+  color: var(--v55-muted);
+  padding-top: 2px;
+  margin: 0;
+}
+
+[data-v55-preview] .v55-composer-notice {
+  display: block;
+  margin-top: 3px;
+  color: var(--v55-text);
+}
+
+/* Ranh giới focus nhìn thấy được cho mọi nút của workspace. */
+[data-v55-preview] .v55-chat-workspace button:focus-visible {
+  outline: var(--v55-focus-width) solid var(--v55-focus-ring);
+  outline-offset: var(--v55-focus-offset);
+}
+
+/* ---- Màn hẹp/thấp: mốc khớp HTML chuẩn (840/520/690) ---- */
+@media (max-width: 840px) {
+  [data-v55-preview] .v55-chat-view { padding: 0 15px; }
+}
+
+@media (max-width: 520px) {
+  [data-v55-preview] .v55-suggestion-area { gap: 1px; }
+  [data-v55-preview] .v55-suggestion {
+    min-width: 184px;
+    max-width: 235px;
+    padding: 12px 14px;
+  }
+  [data-v55-preview] .v55-carousel-arrow { height: 29px; width: 29px; }
+  [data-v55-preview] .v55-composer { border-radius: 25px; padding: 8px 10px; }
+  [data-v55-preview] .v55-composer textarea { font-size: 15px; }
+  [data-v55-preview] .v55-message { font-size: 15px; }
+  [data-v55-preview] .v55-samples { margin-top: 18px; }
+  /* HTML ẩn .composer-help ở màn hẹp; ở đây giữ lại vì đó là cảnh báo
+     "demo gọi máy chủ thật — đừng nhập dữ liệu cá nhân" trước khi gửi. */
+  [data-v55-preview] .v55-composer-help { font-size: 11px; }
+}
+
+@media (max-height: 690px) {
+  [data-v55-preview] .v55-suggestion { padding: 10px 13px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-v55-preview] .v55-chat-workspace *,
+  [data-v55-preview] .v55-chat-workspace *::before,
+  [data-v55-preview] .v55-chat-workspace *::after {
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
