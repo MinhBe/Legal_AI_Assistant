@@ -8,6 +8,24 @@
 ## Khoá 100% (Minh 23/11, 13:20)
 V5.5 đã khoá, hạn chế thay đổi. Chuyển sang React là **chép trung thành**: giữ nguyên markup, class, CSS, microcopy, màu, khoảng cách, animation của `LawVN_UIUX_Demo.html`; chỉ tách thành component và thay dữ liệu cứng bằng mock store. Không tự thiết kế lại, không đổi chữ, không thêm hiệu ứng. Reviewer so với file gốc ở cùng kích thước màn hình; lệch hình ảnh là REJECT. Bản gốc xem được tại `/v55.html` của bản preview.
 
+## Ưu tiên demo cho nhà tuyển dụng (Minh 23/11, 13:43) — xếp trước mọi thứ khác
+Mục tiêu: nhà tuyển dụng mở app và **dùng được** các tính năng ghi trong CV của Minh; đúng sai nội dung chưa quan trọng, miễn chạy được và các công nghệ CV ghi là có thật trong hệ thống. Bản V5.5 tĩnh đã ở https://lawvn-demo.vercel.app.
+CV ghi (phải thấy và bấm được trong demo):
+1. RAG: hỏi đáp từ kho luật, embedding + pgvector, trả lời kèm trích dẫn Điều, Khoản.
+2. GenAI: gợi ý và soạn hợp đồng, văn bản pháp lý theo biểu mẫu.
+3. AI Agent: LangGraph cho luồng tra cứu → kiểm tra trích dẫn → chuyển câu thiếu căn cứ sang người duyệt.
+4. Fine-tuning: Qwen2.5-7B QLoRA trên dữ liệu luật tiếng Việt, so sánh với mô hình gốc.
+5. Speech AI: PhoWhisper chuyển giọng nói thành văn bản; tốc độ và bộ nhớ.
+6. Web scraping & automation: thu thập văn bản công khai, theo dõi văn bản mới, kiểm tra trước khi cập nhật kho.
+7. MCP, FastAPI, Docker, Next.js.
+Thứ tự contract sau 3 contract đang chạy (UI-001a/b-v55, UI-002a-v55):
+- Workspace Khách: Chat nối **backend thật** qua code sẵn có (`frontend/components/chat`, `lib/`, rewrite `/api` trong `vercel.json`) có trích dẫn; mic dùng `components/voice` (ASR PhoWhisper thật); kéo thả file; soạn văn bản và kiểm tra hợp đồng dùng API sẵn có. Backend ngủ thì hiện màn chờ và câu trả lời mẫu có nhãn.
+- Luật sư: hàng đợi người duyệt, duyệt câu thiếu căn cứ (mock store ở giai đoạn 1 là được).
+- Lập trình viên + Hiểu hệ thống: trace và flow ghi đúng tên công nghệ (LangGraph node, pgvector, rerank, verifier, Qwen2.5-7B QLoRA, PhoWhisper, scraper/scheduler, MCP).
+- Quản lý: theo dõi văn bản mới (scraper), kho, template; thêm thẻ "Mô hình" so sánh fine-tune với mô hình gốc (số liệu từ `data/finetune/eval_*`).
+- Backend (contract BE-*): luồng agent tra cứu → verifier → chuyển người duyệt chạy bằng **LangGraph StateGraph** (bọc `backend/app/agent/supervisor.py`, giữ hành vi, có test); endpoint đọc kết quả eval fine-tune cho thẻ "Mô hình".
+Các phần còn lại của danh sách V5.5 làm sau.
+
 ## Yêu cầu của Minh: đóng gói component để scale và ghép với tính năng đã có
 - Tách V5.5 thành component React/TypeScript trong app Next.js hiện có (`frontend/`), nhánh `ui-upgrade`. Không nhúng nguyên file HTML hay iframe.
 - Thư mục gợi ý: `frontend/components/ui/` (nút, badge, card, modal, toast, dropzone: không biết gì về nghiệp vụ), `frontend/components/shell/` (AppShell, Sidebar, RoleSwitcher, ThemeToggle, MobileDrawer), `frontend/components/onboarding/`, `frontend/components/workspace/<vai>/`, `frontend/components/flow/` (FlowViewer 2.5D, Timeline, EvidencePanel). Linh kiện dùng chung theo mục 13 P1: `RoleSwitcher`, `CaseList`, `StatusBadge`, `FlowViewer`, `Timeline`, `EvidencePanel`, `SourceReference`.
