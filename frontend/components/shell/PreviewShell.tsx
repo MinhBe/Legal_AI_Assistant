@@ -554,3 +554,4 @@ export default function PreviewShell({
     </div>
   );
 }
+export { DEFAULT_PAGE };
