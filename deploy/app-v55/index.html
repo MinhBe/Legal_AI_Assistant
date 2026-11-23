@@ -93,7 +93,7 @@
 .workflow-fallback{color:var(--muted);font-size:14px;padding:15px 20px}
 @media(max-width:840px){.workflow-layout{height:100%;min-height:0}.workflow-frame{min-height:0}}
 
-.workspace-page:has(.kg-embed){padding:0;overflow:hidden;display:flex}.workspace-page:has(.kg-embed)>*{max-width:none!important;width:100%;margin:0!important;padding:0!important;flex:1;min-height:0;display:flex;flex-direction:column}.kg-embed{flex:1;min-height:0;display:flex}.kg-embed iframe{flex:1;width:100%;height:100%;border:0;display:block;background:var(--bg)}.chat-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.chat-act{border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:999px;padding:7px 13px;font:inherit;font-size:13px;cursor:pointer}.chat-act:hover{background:var(--soft)}.chat-act.primary{background:var(--text);color:var(--bg);border-color:var(--text)}.chat-act:disabled{opacity:.5;cursor:default}.message{white-space:pre-wrap}</style>
+.workspace-page:has(.kg-embed){padding:0;overflow:hidden;display:flex}.workspace-page:has(.kg-embed)>*{max-width:none!important;width:100%;margin:0!important;padding:0!important;flex:1;min-height:0;display:flex;flex-direction:column}.kg-embed{flex:1;min-height:0;display:flex}.kg-embed iframe{flex:1;width:100%;height:100%;border:0;display:block;background:var(--bg)}.chat-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.chat-act{border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:999px;padding:7px 13px;font:inherit;font-size:13px;cursor:pointer}.chat-act:hover{background:var(--soft)}.chat-act.primary{background:var(--text);color:var(--bg);border-color:var(--text)}.chat-act:disabled{opacity:.5;cursor:default}.message{white-space:pre-wrap}.clarify{margin-top:14px;border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:grid;gap:12px;white-space:normal}.clarify-label{font-weight:600;font-size:14px;margin-bottom:7px}.clarify-opts{display:flex;flex-wrap:wrap;gap:7px}.clarify-opt{border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}.clarify-opt:hover{background:var(--soft)}.clarify-opt.on{background:var(--text);color:var(--bg);border-color:var(--text)}.clarify-in{border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:10px;padding:7px 10px;font:inherit;font-size:13px;min-width:min(100%,280px)}.clarify-go{justify-self:start}</style>
 </head>
 <body>
 <!-- Standalone UX prototype: no account, AI service or audio transcription backend is implied. -->
@@ -235,7 +235,7 @@ async function streamAnswer(question,ans){
    }}
   if(!got){ans.text='Chưa có câu trả lời. Hãy thử hỏi lại.'}
   const weak=/Không đủ căn cứ|chưa trả lời chắc chắn|Chưa có câu trả lời/.test(ans.text);
-  if(!ans.actions){ans.actions=[...(ans.followUps||[]).slice(0,3).map(f=>({label:f,act:'ask',q:f})),...(weak?[{label:'Gửi cho quản trị viên / lập trình viên xem xét',act:'escalate',q:question,primary:true}]:[])]}
+  if(!ans.actions){ans.clarify=clarifyFrom(ans.followUps||[],question);ans.actions=[...(weak?[{label:'Gửi cho quản trị viên / lập trình viên xem xét',act:'escalate',q:question,primary:true}]:[])]}
   paint()
  }catch(e){ans.text=got?body:'Máy chủ đang khởi động hoặc bận, vui lòng thử lại sau ít giây.';paint()}
 }
@@ -251,7 +251,27 @@ async function loadEscQueue(){const box=$('escQueue');if(!box)return;box.innerHT
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-esc]');if(!b)return;e.stopPropagation();const st=b.dataset.escSt;
  const reply=prompt(st==='approved'?'Câu trả lời của chuyên gia:':'Lý do từ chối (tuỳ chọn):')??null;if(reply===null)return;if(st==='approved'&&!reply.trim()){showToast('Cần nhập câu trả lời để duyệt');return}
  try{const r=await fetch('/api/escalations/'+b.dataset.esc,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:st,reply})});if(!r.ok)throw 0;showToast(st==='approved'?'Đã duyệt':'Đã từ chối');loadEscQueue()}catch(err){showToast('Chưa cập nhật được')}},true);
-function renderChatMessages(){const feed=$('chatFeed');feed.innerHTML=sessionMessages.map(m=>`<div class="message ${m.who==='user'?'user':'system'}">${m.who==='system'?`<div class="assistant-title">${escapeHTML(tr('title'))}</div>`:''}${escapeHTML(m.text)}${(m.actions||[]).length?`<div class="chat-acts">${m.actions.map((a,k)=>`<button class="chat-act${a.primary?' primary':''}" data-chat-act="${k}" data-msg="${sessionMessages.indexOf(m)}">${escapeHTML(a.label)}</button>`).join('')}</div>`:''}</div>`).join('');if(sessionMessages.length)requestAnimationFrame(()=>$('chatView').scrollTop=$('chatView').scrollHeight)}
+function clarifyFrom(list,question){
+ const items=list.slice(0,4).map(q=>{let opts=[];const m=q.match(/:\s*([^?]+)\?\s*$/);
+  if(m){opts=m[1].split(/,\s*|\s+hay\s+|\s+hoặc\s+/).map(x=>x.trim()).filter(x=>x&&x.length<60)}
+  const kind=/ngày nào|từ khi nào|thời điểm nào|ngày bao nhiêu/i.test(q)?'date':(opts.length>1?'choice':'text');
+  return {q:q.replace(/:\s*[^?]+\?\s*$/,'?'),opts,kind,value:'',other:false}});
+ return {question,items,sent:false};
+}
+function renderClarify(m,mi){const c=m.clarify;
+ return `<div class="clarify">${c.items.map((it,k)=>`<div class="clarify-q"><div class="clarify-label">${escapeHTML(it.q)}</div><div class="clarify-opts">${
+  it.kind==='choice'?it.opts.map(o=>`<button class="clarify-opt${it.value===o&&!it.other?' on':''}" data-cl="${mi}" data-ck="${k}" data-cv="${escapeHTML(o)}">${escapeHTML(o)}</button>`).join('')+`<button class="clarify-opt${it.other?' on':''}" data-cl="${mi}" data-ck="${k}" data-cother="1">Ý khác</button>`
+  :it.kind==='date'?`<input type="date" class="clarify-in" data-cl="${mi}" data-ck="${k}" value="${escapeHTML(it.value)}">`:''}${
+  (it.kind==='text'||it.other)?`<input type="text" class="clarify-in" data-cl="${mi}" data-ck="${k}" placeholder="Nhập câu trả lời của bạn" value="${escapeHTML(it.other||it.kind==='text'?it.value:'')}">`:''}</div></div>`).join('')}
+ <button class="chat-act primary clarify-go" data-clgo="${mi}"${c.sent?' disabled':''}>${c.sent?'Đã gửi thông tin':'Tiếp tục với thông tin này'}</button></div>`}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-cl][data-ck]');if(b&&b.tagName==='BUTTON'){e.stopPropagation();const it=sessionMessages[+b.dataset.cl].clarify.items[+b.dataset.ck];
+  if(b.dataset.cother){it.other=true;it.value=''}else{it.other=false;it.value=b.dataset.cv}renderChatMessages();return}
+ const g=e.target.closest('[data-clgo]');if(g){e.stopPropagation();const c=sessionMessages[+g.dataset.clgo].clarify;if(c.sent)return;
+  const facts=c.items.filter(it=>it.value&&it.value.trim()).map(it=>it.q.replace(/\?$/,'')+': '+it.value.trim());
+  if(!facts.length){showToast('Chọn hoặc nhập ít nhất một thông tin');return}
+  c.sent=true;$('messageInput').value=c.question+'\n(Thông tin thêm: '+facts.join('; ')+')';sendMessage()}},true);
+document.addEventListener('input',e=>{const i=e.target.closest('input[data-cl]');if(!i)return;sessionMessages[+i.dataset.cl].clarify.items[+i.dataset.ck].value=i.value},true);
+function renderChatMessages(){const feed=$('chatFeed');feed.innerHTML=sessionMessages.map(m=>`<div class="message ${m.who==='user'?'user':'system'}">${m.who==='system'?`<div class="assistant-title">${escapeHTML(tr('title'))}</div>`:''}${escapeHTML(m.text)}${m.clarify&&m.clarify.items.length?renderClarify(m,sessionMessages.indexOf(m)):''}${(m.actions||[]).length?`<div class="chat-acts">${m.actions.map((a,k)=>`<button class="chat-act${a.primary?' primary':''}" data-chat-act="${k}" data-msg="${sessionMessages.indexOf(m)}">${escapeHTML(a.label)}</button>`).join('')}</div>`:''}</div>`).join('');if(sessionMessages.length)requestAnimationFrame(()=>$('chatView').scrollTop=$('chatView').scrollHeight)}
 function newChat(){sessionMessages=[];attachments.forEach(a=>{if(a.url)URL.revokeObjectURL(a.url)});attachments=[];$('messageInput').value='';renderAttachments();switchPage('chat')}
 function sendMessage(){const input=$('messageInput');const text=input.value.trim();if(!text&&!attachments.length)return;const f=attachments.map(a=>a.file.name);const msg=[text,f.length?'['+f.join(', ')+']':''].filter(Boolean).join('\n');if(!sessionMessages.length)recentChats.unshift({title:(text||f[0]||'Tệp đã tải').slice(0,65),text:msg});sessionMessages.push({who:'user',text:msg});renderRecents();const ans={who:'system',text:'Đang tra cứu văn bản…'};sessionMessages.push(ans);streamAnswer(text,ans);input.value='';resizeInput();attachments.forEach(a=>{if(a.url)URL.revokeObjectURL(a.url)});attachments=[];renderAttachments();renderChatMessages();$('chatIntro').classList.add('hide');$('chatFeed').classList.remove('hide')}
 function resizeInput(){const e=$('messageInput');e.style.height='34px';e.style.height=Math.min(e.scrollHeight,165)+'px'}

@@ -99,6 +99,7 @@ _LOCAL_DOWN = (
 # ---- bản online (VERCEL_DEMO): chỉ mức C qua tuyến đám mây, ngân sách thời gian chung ----
 # maxDuration của Function là 60 s; để 40 s cho LLM, phần còn lại cho truy hồi và SSE.
 DEMO_LLM_BUDGET_S = 40.0
+_DEMO_KEY_RR = 0  # vị trí xoay vòng key cho nhánh demo
 _DEMO_DEADLINE: ContextVar[float | None] = ContextVar("demo_deadline", default=None)
 
 # Thông báo tiếng Việt, không chứa cấu hình, key hay lỗi thô của SDK.
@@ -503,15 +504,32 @@ class LLMRouter:
         if remaining <= 0:
             raise LLMError(_DEMO_OUT_OF_TIME)
         extra = {"reasoning_effort": route.reasoning_effort} if route.reasoning_effort else None
-        try:
-            res = self._call_openai(
-                "cloud", route.base_url, route.api_keys[0], route.models[0], messages,
-                temperature, max(max_tokens or 0, route.min_tokens) or None, task=task,
-                timeout=min(settings.cloud_llm_timeout, remaining), extra_body=extra, retry=False,
-            )
-        except Exception as exc:  # noqa: BLE001 — không để lỗi thô của SDK lọt ra SSE
-            logger.warning("LLM demo lỗi: {}", type(exc).__name__)
-            raise LLMError(_DEMO_FAILED) from exc
+        # Minh 24/11: một key bị 429 thì chuyển key kế (xoay vòng theo lượt gọi), trong ngân sách thời gian.
+        keys = list(route.api_keys)
+        global _DEMO_KEY_RR
+        start = _DEMO_KEY_RR % len(keys)
+        _DEMO_KEY_RR += 1
+        res = None
+        # 429 thường theo model (mọi key cùng bị): hết key thì sang model dự phòng
+        attempts = [(m, keys[(start + i) % len(keys)]) for m in route.models for i in range(min(len(keys), 3))]
+        for i, (model, key) in enumerate(attempts):
+            remaining = demo_remaining()
+            if remaining <= 1:
+                break
+            try:
+                res = self._call_openai(
+                    "cloud", route.base_url, key, model, messages,
+                    temperature, max(max_tokens or 0, route.min_tokens) or None, task=task,
+                    timeout=min(settings.cloud_llm_timeout, remaining), extra_body=extra, retry=False,
+                )
+                break
+            except Exception as exc:  # noqa: BLE001 — không để lỗi thô của SDK lọt ra SSE
+                name = type(exc).__name__
+                logger.warning("LLM demo lỗi ({} lần {}): {}", model, i, name)
+                if name not in ("RateLimitError", "AuthenticationError", "PermissionDeniedError", "APITimeoutError", "InternalServerError"):
+                    raise LLMError(_DEMO_FAILED) from exc
+        if res is None:
+            raise LLMError(_DEMO_FAILED)
         if not res.text:
             raise LLMError(_DEMO_FAILED)
         if _wrong_script(res.text):
