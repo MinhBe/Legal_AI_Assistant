@@ -176,12 +176,16 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     let last = 0;
+    // trình duyệt làm tròn scrollLeft về số nguyên: giữ vị trí lẻ riêng để carousel không đứng yên
+    let pos = viewport.scrollLeft;
     const tick = (ts: number) => {
       if (!pausedRef.current && !document.hidden) {
         const dt = Math.min(32, ts - (last || ts));
-        viewport.scrollLeft += dt * 0.025;
+        if (Math.abs(viewport.scrollLeft - pos) > 1) pos = viewport.scrollLeft; // người dùng vừa vuốt
+        pos += dt * 0.025;
         const end = track.scrollWidth / 2;
-        if (viewport.scrollLeft >= end) viewport.scrollLeft -= end;
+        if (pos >= end) pos -= end;
+        viewport.scrollLeft = pos;
       }
       last = ts;
       rafRef.current = requestAnimationFrame(tick);
