@@ -1,5 +1,7 @@
 # VERCEL-002 — Đóng gói Function Python nhẹ
 
+> **Mức duyệt giai đoạn demo (Minh 23/11: miễn dùng được):** Reviewer chỉ trả CHANGES/REJECT khi: lệch hình ảnh hoặc hành vi so với bản chuẩn, chức năng hỏng, typecheck/build lỗi, hoặc chạm file ngoài phạm vi. Lỗi nhỏ về a11y (focus, Escape, aria-label), icon phụ, tinh chỉnh không làm hỏng việc dùng: ghi dưới mục "Ghi chú để sau" và vẫn trả READY.
+
 - **Cỡ:** /med · **Vai:** Dev (`pi-role dev`) · **Nhánh:** `demo/vercel-backend`
 - **Trần:** 50 request, 30.000 token đầu vào không cache, 50 phút. Chạm trần thì dừng và nộp phần đã có.
 - **Điều kiện bắt đầu:** `VERCEL-001` READY.
