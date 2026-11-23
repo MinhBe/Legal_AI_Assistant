@@ -20,7 +20,7 @@ import {
   SourceRefs,
 } from "@/components/workspace/shared/CaseParts";
 import { countCasesByStatus, type WorkspaceStore } from "@/lib/data/store";
-import type { Case, CaseStatus, PageKey } from "@/lib/data/types";
+import type { AgentPlan, Case, CaseStatus, PageKey } from "@/lib/data/types";
 
 type QueueFilter = "pending" | "missing" | "done";
 type CaseTab = "summary" | "proposal" | "plan" | "history";
@@ -48,6 +48,35 @@ function queueTabLabel(filter: QueueFilter): string {
   if (filter === "pending") return CASE_STATUS_LABELS.WAITING_REVIEW;
   if (filter === "missing") return CASE_STATUS_LABELS.NEEDS_INFO;
   return CASE_STATUS_LABELS.COMPLETED;
+}
+
+function lowerFirst(text: string): string {
+  return text.charAt(0).toLocaleLowerCase("vi") + text.slice(1);
+}
+
+/** Hai phương án mẫu của đúng hồ sơ đang mở.
+ *
+ * V5.5 chỉ có một hồ sơ nên HTML ghi sẵn hai đề xuất; bản preview mở nhiều hồ sơ
+ * nên nội dung phải bám hồ sơ: bước đầu của kế hoạch quyết định việc cần làm
+ * trước khi thương lượng, còn phần còn thiếu quyết định việc đã đủ căn cứ để
+ * chuyển sang khiếu nại hay chưa. Không thêm dữ kiện ngoài snapshot. */
+function buildProposals(
+  item: Case,
+  plan: AgentPlan | null,
+): ReadonlyArray<{ id: string; title: string; detail: string }> {
+  const firstStep = plan?.steps[0]?.label ?? item.detail.facts[0] ?? item.topic;
+  return [
+    {
+      id: "negotiate",
+      title: "Phương án 1 — Thương lượng trước",
+      detail: `Trước khi thương lượng: ${lowerFirst(firstStep)}; dữ kiện của hồ sơ ${item.case_id} phải được đối chiếu bản gốc.`,
+    },
+    {
+      id: "escalate",
+      title: "Phương án 2 — Khiếu nại / yêu cầu xử lý",
+      detail: `Chỉ xem xét sau khi bổ sung hồ sơ, làm rõ sự kiện và căn cứ pháp lý. Còn thiếu: ${item.detail.missing_info}`,
+    },
+  ];
 }
 
 /** Bước xử lý mẫu của hồ sơ (tiến trình AI → luật sư), giữ như HTML V5.5. */
@@ -347,20 +376,12 @@ export default function LawyerWorkspace({
                 <>
                   <h2>Phương án AI đề xuất</h2>
                   <div className="role-list">
-                    <div className="role-list-item">
-                      <div className="role-title">Phương án 1 — Thương lượng trước</div>
-                      <div className="role-muted">
-                        Chuẩn bị văn bản yêu cầu làm rõ căn cứ chấm dứt và các khoản quyền lợi.
+                    {buildProposals(deskCase, plan).map((option) => (
+                      <div key={option.id} className="role-list-item">
+                        <div className="role-title">{option.title}</div>
+                        <div className="role-muted">{option.detail}</div>
                       </div>
-                    </div>
-                    <div className="role-list-item">
-                      <div className="role-title">
-                        Phương án 2 — Khiếu nại / yêu cầu xử lý
-                      </div>
-                      <div className="role-muted">
-                        Chỉ xem xét sau khi bổ sung hồ sơ, làm rõ sự kiện và căn cứ pháp lý.
-                      </div>
-                    </div>
+                    ))}
                   </div>
                 </>
               )}
