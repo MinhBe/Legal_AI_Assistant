@@ -2663,6 +2663,72 @@ a.calc-chip:hover { color: var(--foreground); background: var(--muted); }
   color: var(--v55-muted);
   margin: var(--v55-space-4) auto 0;
 }
+
+/* Toast (coming soon) — scoped to preview page only */
+[data-v55-preview] .toast {
+  position: fixed;
+  bottom: 113px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: var(--shadow);
+  border-radius: 12px;
+  padding: 13px 17px;
+  font-size: 14px;
+  max-width: min(92vw, 480px);
+  text-align: center;
+  line-height: 1.5;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+/* Toast là thông báo thuần, không có nút: luôn không nhận chuột để không chặn
+   CTA ở hai mép màn hình khi vùng toast chồng lên footer (giống HTML: `.toast`
+   không có nút nào). */
+[data-v55-preview] .toast:not(.hide) {
+  opacity: 1;
+}
+
+[data-v55-preview] .toast.soon {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  background: #fffdf5;
+  color: #1f1f1f;
+  border: 2px solid #1f1f1f;
+  box-shadow: 3px 3px 0 #1f1f1f;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 700;
+}
+
+[data-v55-preview] .toast.soon .soon-ic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1.5px solid #1f1f1f;
+  border-radius: 8px;
+  background: #cfe8b4;
+}
+
+[data-v55-preview] .toast.soon .soon-ic .icon {
+  width: 18px;
+  height: 18px;
+}
+
+[data-v55-preview] .toast.soon small {
+  display: block;
+  font-weight: 500;
+  font-size: 12px;
+  opacity: .75;
+}
+
 [data-v55-preview][data-onboarding] .welcome-screen .onboard-body { padding-top: 10vh; }
 [data-v55-preview][data-onboarding] .welcome-screen .onboard-footer {
   padding-bottom: 36px;

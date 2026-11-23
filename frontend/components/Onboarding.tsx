@@ -30,9 +30,11 @@ type Props = {
   initial: UxPreferences;
   /** Chỉ được gọi một lần khi người dùng hoàn tất wizard. */
   onComplete: (next: UxPreferences) => void;
+  /** Gọi khi bấm "Thử luôn" hoặc "Thiết lập thêm" ở ONB-03 với locale EN/中文. */
+  onSetupAction?: (selectedLocale: Locale) => void;
 };
 
-export default function Onboarding({ initial, onComplete }: Props) {
+export default function Onboarding({ initial, onComplete, onSetupAction }: Props) {
   const [step, setStep] = useState<Step>("welcome");
   const [persona, setPersona] = useState<Persona>(initial.selected_persona);
   const [locale, setLocale] = useState<Locale>(initial.locale);
@@ -43,6 +45,15 @@ export default function Onboarding({ initial, onComplete }: Props) {
   const completedRef = useRef(false);
 
   const t = COPY[locale];
+
+  // Handler chung cho "Thử luôn" và "Thiết lập thêm" ở ONB-03
+  const handleSetupAction = useCallback(() => {
+    if (locale !== "vi" && onSetupAction) {
+      onSetupAction(locale);
+    }
+    // Locale hiệu lực cho các bước sau luôn là vi
+    setLocale("vi");
+  }, [locale, onSetupAction]);
 
   useEffect(() => {
     // Chỉ chuyển focus sau khi đổi bước, để trình đọc màn hình đọc tiêu đề mới.
@@ -164,10 +175,24 @@ export default function Onboarding({ initial, onComplete }: Props) {
 
           {step === "setup" && (
             <>
-              <button type="button" className="secondary" onClick={() => setStep("warmup")}>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  handleSetupAction();
+                  setStep("warmup");
+                }}
+              >
                 {t.tryNow}
               </button>
-              <button type="button" className="primary" onClick={() => setStep("features")}>
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  handleSetupAction();
+                  setStep("features");
+                }}
+              >
                 {t.more}
               </button>
             </>

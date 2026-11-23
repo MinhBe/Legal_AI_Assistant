@@ -6,7 +6,8 @@
      còn lại `DEFAULT_PAGE[persona]`. Đổi vai lưu persona mới + `DEFAULT_PAGE` mới.
    - Với `system_flow` không truyền nội dung: `PreviewShell` tự render fallback
      "chưa tích hợp" đã bản địa hóa (tiêu đề + nhãn theo locale), giữ persona cho UI-004c.
-   - `onReset` sau xác nhận xóa bản ghi onboarding v2, xóa state cục bộ, về Welcome. */
+   - `onReset` sau xác nhận xóa bản ghi onboarding v2, xóa state cục bộ, về Welcome.
+   - Toast "coming soon" khi chọn EN/中文 ở ONB-03 rồi bấm Thử luôn/Thiết lập thêm. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -32,6 +33,41 @@ function defaultPageFor(persona: Persona): PageKey {
   return DEFAULT_PAGE[persona];
 }
 
+// Chuẩn hóa locale từ storage: bản ghi v2 hợp lệ có en/zh ⇒ ép về vi, lưu lại.
+function normalizeLocaleFromStorage(stored: UxPreferences): UxPreferences {
+  if (stored.onboarded && (stored.locale === "en" || stored.locale === "zh")) {
+    const normalized = { ...stored, locale: "vi" as Locale };
+    savePreferences(normalized);
+    return normalized;
+  }
+  return stored;
+}
+
+/** Icon bánh răng của toast — markup như `icon('settings')` trong HTML V5.5
+    (`paths` bên đó không khai báo `settings`; ở đây vẽ đúng hình bánh răng). */
+const SOON_ICON_PATHS = [
+  "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
+  "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z",
+];
+
+/** Toast "coming soon" — copy từ HTML V5.5 (`showSoon`): headline EN/中文 + dòng phụ VI. */
+function showSoonToast(locale: Locale): { headline: string; subline: string } | null {
+  const messages = {
+    en: [
+      "English version is coming soon",
+      "Phiên bản tiếng Anh đang trong quá trình hoàn thiện, tạm hiển thị tiếng Việt",
+    ] as const,
+    zh: [
+      "中文版本即将推出",
+      "Phiên bản tiếng Trung đang trong quá trình hoàn thiện, tạm hiển thị tiếng Việt",
+    ] as const,
+  };
+  const key = locale as "en" | "zh";
+  const m = messages[key];
+  if (!m) return null;
+  return { headline: m[0], subline: m[1] };
+}
+
 export default function UiPreviewPage() {
   const [hydrated, setHydrated] = useState(false);
   const [workspaceState, setWorkspaceState] = useState<WorkspaceState>("onboarding");
@@ -39,21 +75,35 @@ export default function UiPreviewPage() {
   const [prefs, setPrefs] = useState<UxPreferences>(DEFAULT_UX_PREFERENCES);
   const [page, setPage] = useState<PageKey>("chat");
 
+  // Toast state
+  const [toast, setToast] = useState<{ headline: string; subline: string } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const completedRef = useRef(false);
   const resetConfirmedRef = useRef(false);
 
   // Chỉ đọc storage sau khi mount: tránh flash wizard khi đã hoàn tất (và lệch SSR).
   useEffect(() => {
     const stored = readPreferences();
-    setPrefs(stored);
-    if (stored.onboarded) {
+    const normalized = normalizeLocaleFromStorage(stored);
+    setPrefs(normalized);
+    if (normalized.onboarded) {
       setWorkspaceState("workspace");
-      const startPage = hasSystemFlow(stored.features)
+      const startPage = hasSystemFlow(normalized.features)
         ? "system_flow"
-        : defaultPageFor(stored.selected_persona);
+        : defaultPageFor(normalized.selected_persona);
       setPage(startPage);
     }
     setHydrated(true);
+  }, []);
+
+  // Cleanup toast timer on unmount
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
   }, []);
 
   const handleComplete = useCallback((next: UxPreferences) => {
@@ -102,6 +152,12 @@ export default function UiPreviewPage() {
       return;
     }
     resetPreferences();
+    // Reset về Welcome: tắt toast đang hiện và hủy timer, tránh toast sống sang Welcome.
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
     // Reset chỉ xóa bản ghi onboarding v2: giữ theme preview đang dùng (key riêng),
     // để hoàn tất wizard lại không ghi đè theme đã lưu thành sáng.
     setPrefs({ ...DEFAULT_UX_PREFERENCES, features: [], theme: prefs.theme });
@@ -111,33 +167,75 @@ export default function UiPreviewPage() {
     resetConfirmedRef.current = false;
   }, [prefs.theme]);
 
+  // Handler cho ONB-03: khi chọn EN/中文 và bấm Thử luôn/Thiết lập thêm
+  const handleSetupAction = useCallback((selectedLocale: Locale) => {
+    const toastContent = showSoonToast(selectedLocale);
+    if (toastContent) {
+      setToast(toastContent);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setToast(null), 4500);
+    }
+    // Locale hiệu lực luôn là vi cho các bước sau
+    // Onboarding component sẽ xử lý việc set locale = vi trước khi chuyển bước
+  }, []);
+
   if (!hydrated) {
     return <div className="ui-preview-loading" aria-busy="true" />;
   }
 
-  if (workspaceState === "onboarding") {
-    return (
-      <Onboarding
-        initial={{
-          ...prefs,
-          onboarded: false,
-          theme: prefs.theme,
-        }}
-        onComplete={handleComplete}
-      />
-    );
-  }
-
   return (
-    <PreviewShell
-      persona={prefs.selected_persona}
-      locale={prefs.locale}
-      theme={prefs.theme}
-      page={page}
-      onNavigate={handleNavigate}
-      onPersonaChange={handlePersonaChange}
-      onThemeChange={handleThemeChange}
-      onReset={handleReset}
-    />
+    <>
+      {workspaceState === "onboarding" ? (
+        <Onboarding
+          initial={{
+            ...prefs,
+            onboarded: false,
+            theme: prefs.theme,
+          }}
+          onComplete={handleComplete}
+          onSetupAction={handleSetupAction}
+        />
+      ) : (
+        <PreviewShell
+          persona={prefs.selected_persona}
+          locale={prefs.locale}
+          theme={prefs.theme}
+          page={page}
+          onNavigate={handleNavigate}
+          onPersonaChange={handlePersonaChange}
+          onThemeChange={handleThemeChange}
+          onReset={handleReset}
+        />
+      )}
+      {/* Toast đặt một lần ở page (như `#toast` của HTML) nên sống qua chuyển bước và
+          lúc wizard chuyển sang shell. Bọc trong [data-v55-preview] đúng như CSS scope:
+          `.toast` là phần tử con của marker, route khác không mang marker nên không đổi. */}
+      <div data-v55-preview>
+        {toast && (
+          <div className="toast soon" role="status" aria-live="polite">
+            <span className="soon-ic">
+              <svg
+                className="icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.85"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                {SOON_ICON_PATHS.map((d) => (
+                  <path key={d} d={d} />
+                ))}
+              </svg>
+            </span>
+            <span>
+              {toast.headline}
+              <small>{toast.subline}</small>
+            </span>
+          </div>
+        )}
+      </div>
+    </>
   );
 }
