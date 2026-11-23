@@ -13,7 +13,7 @@
 ## Oracle (Reviewer tự chạy)
 1. Các commit của Dev chỉ đổi file trong phạm vi (file harness `.pi/`, `contracts/`, `docs/design/chi-phi.csv` không tính).
 2. Build, lint, typecheck, test của phạm vi: <lệnh>.
-3. Nếu kết quả có dẫn chứng `file:dòng`: `python -X utf8 C:/Users/Admin/Documents/pi-dev/tools/check-citations.py <file> --repo .` phải báo 0 lỗi. **Dev chạy lệnh này trước khi commit.**
+3. Nếu kết quả có dẫn chứng `file:dòng`: `python -X utf8 .pi/bin/check-citations.py <file> --repo .` phải báo 0 lỗi. **Dev chạy lệnh này trước khi commit.**
 4. <kiểm riêng của việc>
 
 ## Ngoài phạm vi
