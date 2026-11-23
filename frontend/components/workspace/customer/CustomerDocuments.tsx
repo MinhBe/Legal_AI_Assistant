@@ -20,6 +20,7 @@ import {
 } from "react";
 
 import {
+  canGenerateFromTemplate,
   generateFromTemplate,
   listLockedTemplates,
   loadLockedTemplate,
@@ -286,6 +287,17 @@ function DraftPane({
   const abortRef = useRef<AbortController | null>(null);
   const busyRef = useRef(false);
 
+  /* Một nguồn quyết định duy nhất cho nút "Soạn từ mẫu": chỉ soạn khi đã mở được mẫu đã
+     khóa và không có lần tải mẫu nào đang chờ. Nút dùng giá trị này cho `disabled`, hàm
+     soạn chặn bằng chính nó — nên trong lúc "Tải lại mẫu" còn chờ thì không có POST,
+     kể cả khi nút bị kích hoạt bằng bàn phím. */
+  const canGenerate = canGenerateFromTemplate({
+    hasTemplate: template !== null,
+    listLoading: listState === "loading",
+    detailLoading: detailState === "loading",
+    generating: genState === "loading",
+  });
+
   /* Rời màn/đổi chế độ: hủy request đang chờ; kết quả muộn bị bỏ qua. */
   useEffect(() => {
     return () => abortRef.current?.abort();
@@ -369,9 +381,14 @@ function DraftPane({
   }, [cancelPending, loadDetail]);
 
   const generate = useCallback(async () => {
-    if (!template || busyRef.current) return; // chặn gửi trùng
+    // Chặn một cửa duy nhất: đang tải mẫu (danh sách/chi tiết), đang soạn, hoặc chưa có
+    // mẫu. Nút cũng disabled theo đúng `canGenerate`, nên không có POST khi "Tải lại
+    // mẫu" còn chờ — kể cả khi kích hoạt bằng bàn phím.
+    if (!template || !canGenerate || busyRef.current) return;
     busyRef.current = true;
-    abortRef.current?.abort();
+    // Không hủy lời gọi tải mẫu nào ở đây: `canGenerate` đã bảo đảm chúng đã xong. Chỉ
+    // `cancelPending` được hủy request, và nó luôn trả cả ba trạng thái về nghỉ nên
+    // không nút nào kẹt ở "Đang…" (lỗi Reviewer nêu ở UI-003b5 vòng 2).
     const controller = new AbortController();
     abortRef.current = controller;
     setGenState("loading");
@@ -397,7 +414,7 @@ function DraftPane({
     onDraftChange(result.data.text);
     setBasis(result.data.basis);
     setGeneratedVersion(result.data.version);
-  }, [onDraftChange, template, values]);
+  }, [canGenerate, onDraftChange, template, values]);
 
   const importFile = useCallback(
     async (file: File) => {
@@ -545,7 +562,7 @@ function DraftPane({
               type="button"
               className="v55-action-button"
               onClick={() => void generate()}
-              disabled={genState === "loading"}
+              disabled={!canGenerate}
             >
               {genState === "loading" ? "Đang soạn…" : "Soạn từ mẫu"}
             </button>

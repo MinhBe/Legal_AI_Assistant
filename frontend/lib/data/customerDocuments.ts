@@ -68,6 +68,23 @@ export type ReviewResult = {
   asOf: string;
 };
 
+/* Quyết định duy nhất cho nút "Soạn từ mẫu": chỉ soạn khi đã mở được một mẫu đã khóa,
+   không có lần tải mẫu nào đang chờ (danh sách hoặc chi tiết) và không có lần soạn nào
+   đang chạy. Component dùng đúng hàm này cho cả `disabled` của nút lẫn cửa chặn trước khi
+   gọi `generateFromTemplate`, nên trong lúc "Tải lại mẫu" còn chờ thì không có POST —
+   kể cả khi nút bị kích hoạt bằng bàn phím. Hàm thuần (không React, không DOM) để test
+   Node khoá được hành vi hồi quy. */
+export function canGenerateFromTemplate(state: {
+  hasTemplate: boolean;
+  listLoading: boolean;
+  detailLoading: boolean;
+  generating: boolean;
+}): boolean {
+  return (
+    state.hasTemplate && !state.listLoading && !state.detailLoading && !state.generating
+  );
+}
+
 export type DocumentsResult<T> =
   | { status: "ok"; data: T }
   | { status: "error"; message: string; retryable: boolean; fieldErrors?: string[] }

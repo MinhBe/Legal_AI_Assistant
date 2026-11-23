@@ -566,6 +566,63 @@ check("rà hợp đồng: phản hồi thiếu verdict/findings coi là lỗi, k
   assert.equal("data" in result, false);
 });
 
+// ------------------------------------------------- hồi quy UI-003b5 vòng 2 (nút soạn)
+
+/* Hồi quy lỗi Reviewer nêu: đang "Tải lại mẫu" mà bấm "Soạn từ mẫu" thì request danh
+   sách bị hủy nhưng nút tải không được trả về nghỉ, kẹt ở "Đang tải mẫu…". Hành vi
+   đúng: trong lúc tải mẫu còn chờ thì nút soạn bị chặn (chuột và bàn phím) và không có
+   POST. Quyết định đó nằm ở `canGenerateFromTemplate` — một hàm thuần mà component dùng
+   cho cả `disabled` lẫn cửa chặn trước khi gọi generate, nên test được ở Node. */
+check("hồi quy: chỉ soạn được khi có mẫu khóa và không lần tải mẫu nào đang chờ", () => {
+  const ready = {
+    hasTemplate: true,
+    listLoading: false,
+    detailLoading: false,
+    generating: false,
+  };
+
+  assert.equal(docs.canGenerateFromTemplate(ready), true);
+  for (const key of ["listLoading", "detailLoading", "generating"]) {
+    assert.equal(
+      docs.canGenerateFromTemplate({ ...ready, [key]: true }),
+      false,
+      `${key} đang chờ thì phải chặn soạn`,
+    );
+  }
+  assert.equal(docs.canGenerateFromTemplate({ ...ready, hasTemplate: false }), false);
+  // Tải lại danh sách + đang mở chi tiết cùng lúc vẫn bị chặn.
+  assert.equal(
+    docs.canGenerateFromTemplate({ ...ready, listLoading: true, detailLoading: true }),
+    false,
+  );
+  // Tải xong (mọi trạng thái về nghỉ) thì nút soạn hoạt động lại.
+  assert.equal(docs.canGenerateFromTemplate({ ...ready }), true);
+});
+
+check("hồi quy: component chặn soạn bằng đúng quyết định của nút, không tự hủy tải mẫu", () => {
+  const source = fs.readFileSync(
+    path.join(ROOT, "components/workspace/customer/CustomerDocuments.tsx"),
+    "utf8",
+  );
+
+  /* Nút dùng `canGenerate` cho `disabled` (chặn cả bàn phím) ... */
+  assert.match(source, /disabled=\{!canGenerate\}/);
+  /* ... và hàm soạn chặn lại bằng cùng giá trị, trước khi gọi máy chủ. */
+  assert.match(source, /if \(!template \|\| !canGenerate \|\| busyRef\.current\) return;/);
+
+  /* Đường gây kẹt cũ: generate tự gọi `abortRef.current?.abort()` nên hủy lời gọi tải
+     danh sách mà không trả `listState` về nghỉ. Chỉ `cancelPending` mới được hủy request. */
+  const start = source.indexOf("const generate = useCallback");
+  const end = source.indexOf("const importFile = useCallback");
+  assert.ok(start > 0 && end > start, "phải tìm thấy thân hàm generate");
+  const generateBody = source.slice(start, end);
+  assert.ok(
+    !/abortRef\.current\?\.abort\(\)/.test(generateBody),
+    "generate không được hủy lời gọi tải mẫu (gây kẹt nút tải)",
+  );
+  assert.match(generateBody, /generateFromTemplate\(/);
+});
+
 // ---------------------------------------------------------------- stub cho Reviewer
 
 const STUB_PORT = 3101;
