@@ -7,6 +7,7 @@ import uuid
 from collections import deque
 from pathlib import Path
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import StreamingResponse
@@ -28,13 +29,17 @@ from app.obs import metrics
 from app.db.base import SessionLocal, get_db
 from app.db.models import LegalDocument, LegalNode, ReviewCase, Thread
 from app.graph.builder import build_graph
-from app.intel import analyze as intel_analyze
+from typing import TYPE_CHECKING
+
 from app.intel import impact as intel_impact
-from app.intel import inbox as intel_inbox
-from app.intel import precedents as intel_precedents
-from app.intel import scheduler as intel_scheduler
 from app.intel import store as intel_store
 from app.intel import watchlist as intel_watchlist
+
+if TYPE_CHECKING:
+    from app.intel import analyze as intel_analyze  # noqa: F401
+    from app.intel import inbox as intel_inbox  # noqa: F401
+    from app.intel import precedents as intel_precedents  # noqa: F401
+    from app.intel import scheduler as intel_scheduler  # noqa: F401
 from app.llm.router import get_router
 from app.pv.library import LAYERS, load_library
 from app.pv.chat import run_pv_chat
@@ -54,6 +59,12 @@ REVIEW = [Depends(auth.require("review"))]
 UPLOAD = [Depends(auth.require("upload"))]
 DEV = [Depends(auth.require("dev"))]
 HISTORY = [Depends(auth.require_history)]
+
+
+def _demo_blocked() -> None:
+    """Trả 501 nếu chạy bản Vercel demo."""
+    if get_settings().vercel_demo:
+        raise HTTPException(status_code=501, detail="Chưa hỗ trợ trên bản online")
 
 
 # ---------- Health ----------
@@ -1069,6 +1080,9 @@ def dev_logs(n: int = 100):
 @router.post("/api/intel/scan", status_code=202, dependencies=REVIEW)
 def intel_scan(background: BackgroundTasks):
     """Chạy một lượt quét tay ở luồng nền; 409 nếu đang có lượt khác."""
+    _demo_blocked()
+    from app.intel import scheduler as intel_scheduler
+
     if intel_scheduler.is_running():
         raise HTTPException(status_code=409, detail="Đang có vòng quét chạy")
     background.add_task(intel_scheduler.run_scan, "manual")
@@ -1078,18 +1092,27 @@ def intel_scan(background: BackgroundTasks):
 @router.get("/api/intel/status", dependencies=REVIEW)
 def intel_status():
     """Chu kỳ quét tự động và mốc quét kế tiếp."""
+    _demo_blocked()
+    from app.intel import scheduler as intel_scheduler
+
     return intel_scheduler.status()
 
 
 @router.get("/api/intel/inbox", dependencies=REVIEW)
 def intel_inbox_status():
     """Thư mục inbox (LI4): tệp đang chờ, lượt quét gần nhất và 50 kết quả cuối."""
+    _demo_blocked()
+    from app.intel import inbox as intel_inbox
+
     return intel_inbox.status(get_settings().inbox_dir)
 
 
 @router.post("/api/intel/inbox/scan", dependencies=REVIEW)
 def intel_inbox_scan(db: Session = Depends(get_db)):
     """Quét thư mục inbox ngay (đồng bộ; mỗi lượt chỉ vài tệp)."""
+    _demo_blocked()
+    from app.intel import inbox as intel_inbox
+
     counts = intel_inbox.scan_inbox(db, get_settings().inbox_dir)
     return {**intel_inbox.status(get_settings().inbox_dir), "counts": counts}
 
@@ -1145,6 +1168,9 @@ def intel_ignore(
 @router.post("/api/intel/items/{item_id}/analyse")
 def intel_analyse(item_id: str, db: Session = Depends(get_db), _=Depends(auth.require("review"))):
     """Phân tích lại một tin (ví dụ sau khi đã có toàn văn)."""
+    _demo_blocked()
+    from app.intel import analyze as intel_analyze
+
     item = _intel_item_or_404(db, item_id)
     ok = intel_analyze.analyse(db, item)
     db.refresh(item)
@@ -1202,14 +1228,15 @@ def intel_digest(days: int = 7, db: Session = Depends(get_db)):
     """Bản tin theo ngày (giờ Việt Nam), ngày mới nhất trước, ảnh hưởng cao trước trong ngày."""
     from datetime import datetime, timedelta
 
-    since = datetime.now(intel_scheduler.TZ) - timedelta(days=max(1, min(days, 90)))
+    _tz = ZoneInfo("Asia/Ho_Chi_Minh")
+    since = datetime.now(_tz) - timedelta(days=max(1, min(days, 90)))
     numbers = intel_watchlist.corpus_numbers(db)
     by_day: dict[str, list[dict]] = {}
     for item in intel_store.items(db, limit=500):
         if item.first_seen is None or item.first_seen < since:
             continue
         analysis = _item_analysis(item)
-        day = item.first_seen.astimezone(intel_scheduler.TZ).date().isoformat()
+        day = item.first_seen.astimezone(_tz).date().isoformat()
         by_day.setdefault(day, []).append(_intel_brief(db, item, analysis, numbers))
     for rows in by_day.values():
         rows.sort(key=lambda row: _IMPACT_RANK.get(str(row["impact"]), 3))
@@ -1220,6 +1247,8 @@ def intel_digest(days: int = 7, db: Session = Depends(get_db)):
 @router.get("/api/intel/precedents", dependencies=REVIEW)
 def intel_precedents_list(limit: int = 500, db: Session = Depends(get_db)):
     """Danh mục án lệ công khai của anle.toaan.gov.vn, kèm trạng thái và tệp toàn văn."""
+    from app.intel import precedents as intel_precedents
+
     return [
         intel_precedents.catalog_dict(row)
         for row in intel_precedents.rows(db, max(1, min(limit, 1000)))
@@ -1229,6 +1258,9 @@ def intel_precedents_list(limit: int = 500, db: Session = Depends(get_db)):
 @router.post("/api/intel/precedents/crawl", status_code=202, dependencies=REVIEW)
 def intel_precedents_crawl(background: BackgroundTasks):
     """Quét lại danh mục án lệ ở luồng nền; 409 nếu đang có lượt khác."""
+    _demo_blocked()
+    from app.intel import scheduler as intel_scheduler
+
     if intel_scheduler.is_running():
         raise HTTPException(status_code=409, detail="Đang có vòng quét chạy")
     background.add_task(intel_scheduler.run_catalog, "catalog-manual")

@@ -22,11 +22,17 @@ from app.auth import accounts
 from app.config import get_settings
 from app.db.base import Base, SessionLocal, engine
 from app.demo_limits import DemoRateLimitMiddleware
-from app.intel import scheduler as intel_scheduler
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    settings = get_settings()
+    # Chế độ Vercel demo: bỏ qua DDL, seed, warm-up, scheduler — chỉ yield.
+    if settings.vercel_demo:
+        logger.info("Khởi động chế độ Vercel demo (bỏ qua DDL/seed/scheduler).")
+        yield
+        return
+
     # pgvector đã bật ở db/init; tạo bảng nếu chưa có.
     with engine.begin() as conn:
         conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
@@ -45,7 +51,9 @@ async def lifespan(app: FastAPI):
     # lần khởi động; nạp sẵn ở luồng nền để API vẫn lên ngay.
     threading.Thread(target=_warm_up, name="warm-up", daemon=True).start()
     # Tin pháp luật mới (LI1): luồng nền quét danh sách văn bản mới mỗi ngày một lượt.
-    if get_settings().intel_enabled:
+    from app.intel import scheduler as intel_scheduler
+
+    if settings.intel_enabled:
         intel_scheduler.start()
     yield
     intel_scheduler.stop()

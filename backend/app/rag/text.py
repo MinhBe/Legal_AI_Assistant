@@ -9,14 +9,21 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from app.config import get_settings
+
 _WS = re.compile(r"\s+")
 
-try:  # underthesea chỉ có khi đã cài requirements-ml.txt
-    from underthesea import word_tokenize as _ut_tokenize  # type: ignore
-
-    _HAS_UT = True
-except Exception:  # noqa: BLE001
+# Vercel demo: không thử import underthesea (không có trong bundle nhẹ).
+# Local: ưu tiên underthesea nếu có, lùi về tách theo khoảng trắng.
+if get_settings().vercel_demo:
     _HAS_UT = False
+else:
+    try:  # underthesea chỉ có khi đã cài requirements-ml.txt
+        from underthesea import word_tokenize as _ut_tokenize  # type: ignore
+
+        _HAS_UT = True
+    except Exception:  # noqa: BLE001
+        _HAS_UT = False
 
 
 def normalize(s: str) -> str:
