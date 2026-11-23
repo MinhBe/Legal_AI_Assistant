@@ -2662,3 +2662,18 @@ a.calc-chip:hover { color: var(--foreground); background: var(--muted); }
     scroll-behavior: auto !important;
   }
 }
+
+/* ================================================================
+   Preview V5.5 — lớp nền/kiểu chữ của root preview (UI-001a-v55)
+   Scope: [data-v55-preview]. Chỉ đọc token khai báo trong tokens.css;
+   route thật không mang marker này nên theme hiện có giữ nguyên.
+   ================================================================ */
+
+[data-v55-preview] {
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  font-family: var(--v55-font-sans);
+  font-size: var(--v55-font-body);
+  line-height: var(--v55-line-body);
+  -webkit-font-smoothing: antialiased;
+}

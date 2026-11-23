@@ -124,3 +124,182 @@
   --appr-actions-border: oklch(0.88 0.06 75);
   /* Approval card inherits neutral tokens */
 }
+
+/* ================================================================
+   Token preview V5.5 — scope gốc [data-v55-preview] (UI-001a-v55)
+   Nguồn: docs/ba/LawVN_UIUX_Demo.html (:root, [data-theme="dark"], .sidebar,
+   .topbar, .onboard-layout, .composer-container và các media query ngay sau
+   CSS khung chính). Mặc định sáng; tối qua [data-v55-preview][data-theme="dark"].
+   Không khai báo gì trên :root: route thật giữ nguyên theme hiện có, và một
+   phần tử preview lồng nhau vẫn đọc đúng bộ token của chính nó.
+
+   Tọa độ breakpoint (các lát cắt sau dùng lại đúng các mốc này, không tạo CSS
+   khung ở đây):
+   - ≤ 840px / ≥ 841px: drawer + top 60px / sidebar trong luồng + top 74px
+   - 841–1180px / ≥ 1181px: sidebar 255px / 302px
+   - ≤ 520px: mobile hẹp (gutter onboarding 38px, composer gutter 26px)
+   - max-height ≤ 690px: compact-height
+   - Composer: 1100px desktop, 800px ở ≤ 840px.
+   ================================================================ */
+
+[data-v55-preview] {
+  color-scheme: light;
+
+  /* Bảng màu monochrome — 10 biến gốc, đúng giá trị :root của HTML */
+  --v55-bg: #fff;
+  --v55-panel: #f8f8f8;
+  --v55-soft: #f4f4f5;
+  --v55-soft2: #ededee;
+  --v55-line: #e5e5e7;
+  --v55-text: #18181b;
+  --v55-muted: #74747c;
+  --v55-strong: #161617;
+  --v55-inverse: #fff;
+  --v55-shadow: 0 14px 48px rgba(0, 0, 0, 0.09);
+
+  /* Tương tác: hover/chọn, focus, disabled, overlay, motion.
+     Không thêm palette trạng thái riêng (Q-05 chưa chốt). */
+  --v55-hover-bg: var(--v55-soft2);
+  --v55-selected-bg: var(--v55-soft2);
+  --v55-selected-border: var(--v55-strong);
+  --v55-selected-border-width: 1.5px;
+  --v55-focus-ring: #8b8b8b;
+  --v55-focus-width: 2px;
+  --v55-focus-offset: 3px;
+  --v55-disabled-opacity: 0.4;
+  --v55-disabled-opacity-strong: 0.48;
+  --v55-overlay: rgba(0, 0, 0, 0.35);
+  --v55-motion-fast: 140ms;
+  --v55-motion-base: 220ms;
+  --v55-motion-slow: 240ms;
+  --v55-motion-ease: ease;
+
+  /* Kích thước khung */
+  --v55-sidebar: 302px;
+  --v55-rail: 74px;
+  --v55-drawer: min(315px, 87vw);
+  --v55-top: 74px;
+  --v55-sidebar-top-min: 76px;
+  --v55-nav-min: 46px;
+  --v55-round-btn: 39px;
+
+  /* Onboarding */
+  --v55-onboard-max: 650px;
+  --v55-onboard-gutter: 40px;
+  --v55-onboard-head: 75px;
+  --v55-onboard-text-max: 560px;
+  --v55-onboard-btn-min: 52px;
+  --v55-onboard-choice-min: 66px;
+  --v55-onboard-mark-gap: 25px;
+
+  /* Bề rộng nội dung/chat (selector hiệu lực trong HTML) */
+  --v55-intro-max: 1100px;
+  --v55-chat-max: 810px;
+  --v55-suggestions-max: 1160px;
+  --v55-composer-max: 1100px;
+  --v55-composer-gutter: 52px;
+  --v55-workspace-max: 1050px;
+  --v55-role-max: 1250px;
+
+  /* Spacing khung */
+  --v55-space-1: 4px;
+  --v55-space-2: 8px;
+  --v55-space-3: 12px;
+  --v55-space-4: 16px;
+  --v55-space-5: 24px;
+  --v55-space-6: 32px;
+  --v55-pad-topbar: 27px;
+  --v55-pad-sidebar: 17px;
+  --v55-pad-sidebar-content: 14px;
+  --v55-intro-pad-top: 26px;
+
+  /* Bo góc */
+  --v55-radius-sm: 9px;
+  --v55-radius-btn: 12px;
+  --v55-radius-md: 13px;
+  --v55-radius-onboard: 14px;
+  --v55-radius-lg: 18px;
+  --v55-radius-xl: 28px;
+  --v55-radius-pill: 999px;
+
+  /* Chữ: font stack Inter/system của HTML, không tải font; mono chỉ cho dữ liệu kỹ thuật */
+  --v55-font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --v55-font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  --v55-font-body: 16px;
+  --v55-font-label: 14px;
+  --v55-font-nav: 15px;
+  --v55-font-title: 19px;
+  --v55-font-h1: clamp(30px, 4.5vw, 43px);
+  --v55-hero-title: clamp(30px, 3.6vw, 49px);
+  --v55-line-body: 1.7;
+  --v55-line-heading: 1.19;
+}
+
+/* Theme tối của preview — không phụ thuộc prefers-color-scheme của hệ điều hành */
+[data-v55-preview][data-theme="dark"] {
+  color-scheme: dark;
+
+  --v55-bg: #202020;
+  --v55-panel: #171717;
+  --v55-soft: #2c2c2c;
+  --v55-soft2: #353535;
+  --v55-line: #3b3b3b;
+  --v55-text: #f3f3f3;
+  --v55-muted: #a9a9aa;
+  --v55-strong: #f4f4f4;
+  --v55-inverse: #171717;
+  --v55-shadow: 0 14px 52px rgba(0, 0, 0, 0.3);
+
+  --v55-focus-ring: #a8a8a8;
+  --v55-overlay: rgba(0, 0, 0, 0.55);
+}
+
+/* 841–1180px: sidebar hẹp 255px */
+@media (min-width: 841px) and (max-width: 1180px) {
+  [data-v55-preview] {
+    --v55-sidebar: 255px;
+  }
+}
+
+/* ≤ 840px: top 60px, drawer, composer 800px */
+@media (max-width: 840px) {
+  [data-v55-preview] {
+    --v55-top: 60px;
+    --v55-composer-max: 800px;
+    --v55-composer-gutter: 26px;
+    --v55-round-btn: 37px;
+    --v55-pad-topbar: 16px;
+  }
+}
+
+/* ≤ 520px: mobile hẹp */
+@media (max-width: 520px) {
+  [data-v55-preview] {
+    --v55-onboard-gutter: 38px;
+    --v55-onboard-head: 54px;
+    --v55-font-h1: 30px;
+    --v55-font-body: 15px;
+    --v55-hero-title: 30px;
+  }
+}
+
+/* max-height ≤ 690px: compact-height (đặt sau ≤520px như thứ tự trong HTML) */
+@media (max-height: 690px) {
+  [data-v55-preview] {
+    --v55-intro-pad-top: 12px;
+    --v55-hero-title: 28px;
+    --v55-onboard-mark-gap: 8px;
+    --v55-onboard-head: 54px;
+  }
+}
+
+/* Giảm chuyển động theo hệ thống */
+@media (prefers-reduced-motion: reduce) {
+  [data-v55-preview] {
+    --v55-motion-fast: 0.01ms;
+    --v55-motion-base: 0.01ms;
+    --v55-motion-slow: 0.01ms;
+    --v55-motion-ease: linear;
+  }
+}
