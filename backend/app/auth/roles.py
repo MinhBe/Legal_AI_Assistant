@@ -11,6 +11,10 @@ ROLES: dict[str, dict] = {
     "guest": {"perms": {"chat", "calc"}, "daily": 20, "history": True, "cloud_first": False},
     "guest_vip": {"perms": {"chat", "calc", "escalate"}, "daily": None, "history": True, "cloud_first": True},
     "user": {"perms": {"chat", "calc", "escalate"}, "daily": 50, "history": True, "cloud_first": False},
+    # Bản demo Vercel (23/11/2026): đủ màn hình công khai (chat, đồ thị, soạn/rà soát,
+    # đọc tin mới) nhưng không tải/sửa kho, không duyệt ghi, không công cụ dev. Không có
+    # trong ACCOUNTS: chỉ bootstrap_vercel_demo.py tạo đúng một tài khoản mang vai trò này.
+    "vercel_demo": {"perms": {"chat", "graph", "review"}, "daily": 20, "history": False, "cloud_first": False},
     # Luật sư (21/11/2026): duyệt hàng đợi chuyên gia, tin luật mới, đề xuất mẫu văn bản, soạn từ
     # mẫu khoá. Không nạp/duyệt văn bản vào kho, không sửa/khoá mẫu (việc của admin).
     "lawyer": {"perms": {"chat", "calc", "escalate", "review"}, "daily": None, "history": True, "cloud_first": False},
