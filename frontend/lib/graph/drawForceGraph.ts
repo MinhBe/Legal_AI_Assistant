@@ -25,11 +25,11 @@ export function drawForceGraph(
   svgEl: SVGSVGElement,
   view: GraphData,
   opts: {
-    groupBy: GroupBy; ontology: Ontology; initialFit: boolean; tooltip: HTMLDivElement | null;
+    groupBy: GroupBy; ontology: Ontology; initialFit: boolean; onFitted?: () => void; tooltip: HTMLDivElement | null;
     onNodeClick: (n: GNode) => void; onNeighbors: (n: GNode) => void; onClear: () => void;
   },
 ): ForceGraph | null {
-  const { groupBy, ontology, initialFit, tooltip, onNodeClick, onNeighbors, onClear } = opts;
+  const { groupBy, ontology, initialFit, onFitted, tooltip, onNodeClick, onNeighbors, onClear } = opts;
   const d3 = window.d3;
   const svg = d3.select(svgEl);
   svg.interrupt().on(".zoom", null).on("click.kg", null).selectAll("*").remove();
@@ -306,12 +306,19 @@ export function drawForceGraph(
     link.attr("d", edgePath);
     node.attr("transform", (d: GNode) => `translate(${d.x ?? 0},${d.y ?? 0})`);
     if (follow) centerNode(follow);
+    // fit khi bố cục vừa toả ra và một lần nữa khi đã ổn định, trừ khi người dùng đã tự kéo/zoom
     if (++ticks === 30 && autoFitPending) {
+      const t = fitTransform(svgEl, g.node());
+      if (t) { svg.call(zoom.transform, t); onFitted?.(); }
+    }
+  }).on("end", () => {
+    running = false; follow = undefined;
+    if (autoFitPending) {
       autoFitPending = false;
       const t = fitTransform(svgEl, g.node());
-      if (t) svg.call(zoom.transform, t);
+      if (t) { moveCamera(350).call(zoom.transform, t); onFitted?.(); }
     }
-  }).on("end", () => { running = false; follow = undefined; });
+  });
 
   return {
     updateHighlight: (highlight, selectedId) => {

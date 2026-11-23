@@ -156,7 +156,7 @@ function GraphPageInner() {
   useEffect(() => {
     if (!d3Ready || !svgRef.current) return;
     const fg = drawForceGraph(svgRef.current, view, {
-      groupBy, ontology, initialFit: fittedData.current !== raw, tooltip: tooltipRef.current,
+      groupBy, ontology, initialFit: fittedData.current !== raw, onFitted: () => { fittedData.current = raw; }, tooltip: tooltipRef.current,
       onNodeClick: (d) => { setSelected(d); setPanel("detail"); },
       onNeighbors: (d) => {
         if (view.edges.some((e) => sid(e) === d.id || tid(e) === d.id)) {
@@ -165,7 +165,6 @@ function GraphPageInner() {
       },
       onClear: () => { setSelected(null); setFocusId(null); },
     });
-    if (fg) fittedData.current = raw;
     graphRef.current = fg;
     return () => fg?.stop();
   }, [view, raw, ontology, groupBy, d3Ready]);
