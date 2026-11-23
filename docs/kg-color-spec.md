@@ -1,6 +1,8 @@
 # LawVN — Knowledge Graph UI/UX Color Specification (Minh, 1.0, 2026-11-23)
 
-> **Minh 23/11, 14:32:** giai đoạn demo KHÔNG giới hạn quyền xem graph: mọi vai và khách công khai đều mở được, không ẩn theo vai, không cổng đăng nhập. Ranh giới nội bộ (Graph chỉ Admin/Developer, xác thực server) để khi scale up mới làm.
+> **Minh 23/11, 14:53:** Graph chỉ hiện trong điều hướng Admin và Developer (Khách/Luật sư không thấy), không cổng đăng nhập trong giai đoạn demo.
+>
+> **Minh 23/11, 14:32 (đã thay):** giai đoạn demo KHÔNG giới hạn quyền xem graph: mọi vai và khách công khai đều mở được, không ẩn theo vai, không cổng đăng nhập. Ranh giới nội bộ (Graph chỉ Admin/Developer, xác thực server) để khi scale up mới làm.
 
 ## 1. Mục tiêu
 - Chỉ thay ngôn ngữ thị giác, theme, phân cấp và hành vi trình bày. KHÔNG đổi tập node, cạnh, thuật toán bố cục, luật nghiệp vụ, số node/edge.
