@@ -1,27 +1,39 @@
 // Đọc SSE từ một POST request bằng fetch + ReadableStream.
 // Mỗi sự kiện: dòng "event: <type>" và "data: <json>", ngăn nhau bằng dòng trống.
 
-import { apiFetch } from "@/lib/api";
+import { apiFetch, type ApiOptions } from "@/lib/api";
 
 export type SSEHandler = (event: string, data: any) => void;
+
+/** Lời gọi chat hỏng trước khi có luồng: giữ mã HTTP để bên gọi phân loại lỗi. */
+export class ChatStreamError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ChatStreamError";
+    this.status = status;
+  }
+}
 
 export async function streamChat(
   apiBase: string,
   body: Record<string, unknown>,
   onEvent: SSEHandler,
   signal?: AbortSignal,
+  opts: ApiOptions = {},
 ): Promise<void> {
   const res = await apiFetch(`${apiBase}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     signal,
-  });
+  }, opts);
   if (!res.ok || !res.body) {
     // 429/401: máy chủ trả {"detail": ...} — chuyển nguyên văn để chat hiện đúng lý do
     let detail = "";
     try { detail = (await res.json()).detail || ""; } catch { /* không phải JSON */ }
-    throw new Error(detail || `Chat request failed: ${res.status}`);
+    throw new ChatStreamError(detail || `Chat request failed: ${res.status}`, res.status);
   }
 
   const reader = res.body.getReader();
