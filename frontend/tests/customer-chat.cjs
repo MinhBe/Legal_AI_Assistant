@@ -64,6 +64,7 @@ globalThis.fetch = (url, init) => {
 };
 const { runCustomerChat } = require(path.join(ROOT, "lib/data/customerChat.ts"));
 const { apiFetch } = require(path.join(ROOT, "lib/api.ts"));
+const { streamChat } = require(path.join(ROOT, "lib/sse.ts"));
 globalThis.fetch = bootFetch;
 
 const CASES = JSON.parse(fs.readFileSync(path.join(ROOT, "lib/demo/cases.json"), "utf8"));
@@ -127,6 +128,20 @@ function jsonResponse(status, payload) {
     status,
     headers: { "Content-Type": "application/json" },
   });
+}
+
+/* Phản hồi lỗi có thân JSON tới muộn: mô phỏng máy chủ chậm trả {"detail"} cho mã 429.
+   Dùng với đồng hồ giả để không phải chờ thật. */
+function delayedJsonResponse(status, payload, delayMs) {
+  const body = new ReadableStream({
+    start(controller) {
+      setTimeout(() => {
+        controller.enqueue(encoder.encode(JSON.stringify(payload)));
+        controller.close();
+      }, delayMs);
+    },
+  });
+  return new Response(body, { status, headers: { "Content-Type": "application/json" } });
 }
 
 /* Gắn fetch giả cho một test; trả mảng lời gọi (url + init) để kiểm đường dẫn và body. */
@@ -524,4 +539,98 @@ test("(e) apiFetch mặc định vẫn mang danh tính đăng nhập; anonymous 
   const stripped = new Headers(calls[2].init.headers);
   assert.equal(stripped.get("authorization"), null);
   assert.equal(stripped.get("x-client-id"), CLIENT_FAKE);
+});
+
+/* --- Hồi quy sau khi Reviewer chặn (review-UI-003b1-2) ------------------------- */
+
+test("hồi quy: token chỉ có khoảng trắng không tính là nội dung, no-LLM vẫn phát lại bản ghi", async (t) => {
+  const calls = useFetch(t, apiAndRecording(() => sseResponse([
+    ["token", { text: "   " }],  // khoảng trắng: không phải nội dung
+    ["token", { text: "Chưa cấu hình nhà cung cấp LLM" }],  // no-LLM: vẫn còn đường lui
+  ])));
+
+  const result = await runCustomerChat({ question: SAMPLE.question });
+
+  assert.equal(result.status, "recording");
+  assert.equal(result.caseId, SAMPLE.id);
+  assert.equal(result.snapshot.source, "recording");
+  assert.equal(result.snapshot.answer, RECORDED_ANSWER);
+  assert.ok(!result.snapshot.answer.includes("Chưa cấu hình"));  // không lộ thông báo nội bộ
+  assert.deepEqual(calls.map((c) => c.url), ["/api/chat", `/demo/${SAMPLE.id}.json`]);
+});
+
+test("hồi quy: bản ghi có token rồi error trả error, không nhận là recording", async (t) => {
+  const brokenRecording = {
+    events: [
+      { event: "token", data: { text: "Câu trả lời tổng hợp." } },
+      { event: "error", data: { message: "loi-noi-bo-tong-hop" } },
+      { event: "done", data: {} },
+    ],
+  };
+  const calls = useFetch(t, (url) => (url.startsWith("/demo/")
+    ? jsonResponse(200, brokenRecording)
+    : jsonResponse(503, { detail: "loi-noi-bo-tong-hop" })));
+
+  const result = await runCustomerChat({ question: SAMPLE.question });
+
+  assert.equal(result.status, "error");
+  assert.equal(result.retryable, true);
+  assert.equal(result.snapshot.answer, "");  // không dùng bản ghi hỏng
+  assert.ok(!JSON.stringify(result).includes("loi-noi-bo-tong-hop"));
+  assert.deepEqual(calls.map((c) => c.url), ["/api/chat", `/demo/${SAMPLE.id}.json`]);
+});
+
+test("hồi quy: bản ghi có token nhưng thiếu done trả error, không nhận là recording", async (t) => {
+  const truncatedRecording = {
+    events: [{ event: "token", data: { text: "Câu trả lời tổng hợp." } }],
+  };
+  useFetch(t, (url) => (url.startsWith("/demo/")
+    ? jsonResponse(200, truncatedRecording)
+    : jsonResponse(503, { detail: "loi-noi-bo-tong-hop" })));
+
+  const result = await runCustomerChat({ question: SAMPLE.question });
+
+  assert.equal(result.status, "error");
+  assert.equal(result.retryable, true);
+  assert.equal(result.snapshot.answer, "");
+});
+
+test("hồi quy: live có token rồi đóng thiếu done trả error, không phát lại, không cấp thread", async (t) => {
+  const calls = useFetch(t, apiAndRecording(() => sseResponse([
+    ["start", { thread_id: "thread-tong-hop-1" }],
+    ["token", { text: "Phần trả lời đã nhận " }],
+  ])));  // luồng đóng bình thường nhưng không có done
+
+  const result = await runCustomerChat({ question: SAMPLE.question });
+
+  assert.equal(result.status, "error");
+  assert.equal(result.retryable, true);
+  assert.equal(result.snapshot.answer, "Phần trả lời đã nhận ");  // giữ phần đã nhận
+  assert.equal("threadId" in result, false);  // lượt tiếp theo không được dùng thread dở
+  assert.deepEqual(calls.map((c) => c.url), ["/api/chat"]);  // không đọc /demo
+});
+
+test("hồi quy: đường mặc định vẫn giữ detail của HTTP 429 tới sau mốc 3 giây của đường khách", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => t.mock.timers.reset());
+  useFetch(t, () => delayedJsonResponse(429, { detail: "chi-tiet-han-muc" }, 3200));
+
+  // đường cũ (người dùng đăng nhập): chờ trọn thân lỗi, detail tới muộn vẫn được giữ
+  const signedIn = streamChat("", { message: "x" }, () => {});
+  await new Promise((r) => setImmediate(r));
+  t.mock.timers.tick(3200);
+  const late = await signedIn.then(() => null, (e) => e);
+  assert.ok(late instanceof Error);
+  assert.equal(late.status, 429);
+  assert.equal(late.message, "chi-tiet-han-muc");
+
+  // cùng phản hồi trên đường khách công khai: quá hạn chờ thì chỉ còn mã HTTP
+  const anonymous = streamChat("", { message: "x" }, () => {}, undefined, { anonymous: true });
+  await new Promise((r) => setImmediate(r));
+  t.mock.timers.tick(3000);
+  const cut = await anonymous.then(() => null, (e) => e);
+  assert.ok(cut instanceof Error);
+  assert.equal(cut.status, 429);
+  assert.match(cut.message, /Chat request failed: 429/);
+  t.mock.timers.tick(400);  // thân lỗi muộn kết thúc, không để treo
 });

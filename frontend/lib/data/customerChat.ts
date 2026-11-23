@@ -123,10 +123,22 @@ async function loadRecording(
   }
 }
 
-function hasContent(events: RecordedEvent[]): boolean {
-  return events.some(
-    (e) => e.event === "token" && typeof e.data?.text === "string" && e.data.text.trim() !== "",
-  );
+/** Bản ghi chỉ dùng được khi có token nội dung (không trắng, không phải thông báo no-LLM)
+    trước `done`, và không có `error` trước `done` — cùng điều kiện thành công với luồng live.
+    Bản ghi có token rồi lỗi, hoặc thiếu `done`, đều là bản ghi hỏng: bên gọi trả lỗi. */
+function isReplayable(events: RecordedEvent[]): boolean {
+  let content = false;
+  let done = false;
+  for (const e of events) {
+    if (e.event === "error" && !done) return false;  // error trước done: bản ghi hỏng
+    if (e.event === "token" && !done) {
+      const text = typeof e.data?.text === "string" ? e.data.text : "";
+      if (text.trim() !== "" && !NO_LLM.test(text)) content = true;
+    } else if (e.event === "done") {
+      done = true;
+    }
+  }
+  return content && done;  // content chỉ tính trước done: done phải tới sau nội dung
 }
 
 /** Gửi một câu hỏi của khách công khai; trả kết quả đã phân loại cho UI. */
@@ -137,6 +149,7 @@ export async function runCustomerChat(opts: RunCustomerChatOptions): Promise<Cus
   let snapshot = emptySnapshot();
   let threadId: string | null = opts.threadId ?? null;
   let gotContent = false;
+  let sawDone = false;
   let noLlm = false;
   let streamError = false;
   let cancelled = false;
@@ -163,7 +176,9 @@ export async function runCustomerChat(opts: RunCustomerChatOptions): Promise<Cus
         noLlm = true;
         return;
       }
-      gotContent = true;
+      // token chỉ có khoảng trắng không phải nội dung: giữ để nối đúng định dạng nhưng
+      // không tắt hạn chờ token đầu và không chặn đường lui bản ghi
+      if (text.trim() !== "") gotContent = true;
       snapshot = { ...snapshot, answer: snapshot.answer + text };
     } else if (event === "citation") {
       if (data && typeof data === "object") {
@@ -172,10 +187,12 @@ export async function runCustomerChat(opts: RunCustomerChatOptions): Promise<Cus
     } else if (event === "timeframe") {
       if (data && typeof data === "object") snapshot = { ...snapshot, timeframe: data as TimeFrame };
     } else if (event === "done") {
+      sawDone = true;
       snapshot = { ...snapshot, step: null };
     } else if (event === "error") {
-      // không hiện nguyên văn lỗi nội bộ; chỉ ghi nhận để chọn nhánh lỗi
-      streamError = true;
+      // không hiện nguyên văn lỗi nội bộ; chỉ ghi nhận để chọn nhánh lỗi.
+      // error sau done không phá kết quả đã hoàn tất.
+      if (!sawDone) streamError = true;
       return;
     }
     emit();
@@ -187,9 +204,10 @@ export async function runCustomerChat(opts: RunCustomerChatOptions): Promise<Cus
     acceptLive = false;  // event muộn của lần gọi thật không được trộn vào bản ghi
     const events = await loadRecording(caseId, opts.signal, timeoutMs);
     if (cancelled || opts.signal?.aborted) return { status: "cancelled" };
-    if (!events || !hasContent(events)) return null;
+    if (!events || !isReplayable(events)) return null;
     snapshot = { ...emptySnapshot(), source: "recording" };
     gotContent = false;
+    sawDone = false;
     streamError = false;
     quiet = false;
     emit();  // snapshot đầu của bản ghi đã mang dấu recording, không còn dở dang của lần thật
@@ -281,7 +299,8 @@ export async function runCustomerChat(opts: RunCustomerChatOptions): Promise<Cus
       return { status: "error", message: MESSAGES.quota, retryable: true, snapshot };
     }
 
-    if (failure || streamError || timedOut) {
+    // luồng đóng mà chưa có `done`: đã có chữ thì đó là câu trả lời bị cắt, không phải kết quả
+    if (failure || streamError || timedOut || (gotContent && !sawDone)) {
       // đã có chữ: giữ phần đã nhận, không trộn bản ghi vào
       if (gotContent) {
         return { status: "error", message: MESSAGES.partial, retryable: true, snapshot };
