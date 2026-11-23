@@ -2,6 +2,10 @@
 
 Âm thanh chỉ đi tới máy chủ của LawVN, không dùng Web Speech API của trình duyệt (cách đó gửi
 âm thanh tới Google). Token đăng nhập đi qua ?token= vì WebSocket không gắn được header.
+
+Chế độ `preview` (opt-in, dùng cho workspace Khách ở /ui-preview): KHÔNG đọc token, không thêm
+query/hash, không giữ bản ghi audio trong trình duyệt; URL lấy từ NEXT_PUBLIC_PREVIEW_STT_URL nếu
+có cấu hình, ngược lại dùng base hiện có (anonymous). Đường mặc định của VoiceIntake không đổi.
 */
 import { API_BASE, getToken } from "@/lib/api";
 
@@ -24,7 +28,28 @@ class Pcm16 extends AudioWorkletProcessor {
 }
 registerProcessor("pcm16", Pcm16);`;
 
-function wsUrl(): string {
+/* URL WebSocket của /api/stt/live.
+   - Mặc định (VoiceIntake): base hiện có, kèm ?token= nếu đã đăng nhập.
+   - preview: không đọc token, không giữ query/hash của URL cấu hình. */
+function wsUrl(preview = false): string {
+  if (preview) {
+    const configured = process.env.NEXT_PUBLIC_PREVIEW_STT_URL;
+    if (configured) {
+      try {
+        const u = new URL(configured);
+        // Cấu hình chỉ là URL đầy đủ của /api/stt/live; bỏ query/hash để không lộ token/mã phiên.
+        u.search = "";
+        u.hash = "";
+        return u.toString();
+      } catch {
+        /* cấu hình hỏng: rơi về base anonymous bên dưới */
+      }
+    }
+    const base = API_BASE || window.location.origin;
+    const u = new URL("/api/stt/live", base);
+    u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
+    return u.toString();
+  }
   const base = API_BASE || window.location.origin;
   const u = new URL("/api/stt/live", base);
   u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
@@ -40,30 +65,83 @@ export class LiveMic {
   private node?: AudioWorkletNode;
   private chunks: Blob[] = [];
   private rec?: MediaRecorder;
+  private preview: boolean;
+  /* Phiên đã đóng/hủy: bỏ mọi callback cũ và giải phóng cả stream về muộn. */
+  private closed = false;
+  private done = false;
+  private onDone?: () => void;
 
-  constructor(private onEvent: (e: SttEvent) => void) {}
+  constructor(private onEvent: (e: SttEvent) => void, preview?: boolean) {
+    this.preview = preview ?? false;
+  }
+
+  /* Mọi sự kiện đi qua đây: phiên đã đóng thì không phát nữa. */
+  private emit(e: SttEvent) {
+    if (this.closed) return;
+    if (e.type === "done") this.finishDone();
+    this.onEvent(e);
+  }
+
+  private finishDone() {
+    if (this.done) return;
+    this.done = true;
+    const cb = this.onDone;
+    this.onDone = undefined;
+    cb?.();
+  }
+
+  /** Chờ server chốt xong (`done`) — hoặc socket đóng, hoặc hết thời gian. */
+  waitForDone(timeoutMs = 6000): Promise<void> {
+    if (this.done) return Promise.resolve();
+    return new Promise<void>((ok) => {
+      const timer = setTimeout(() => {
+        this.onDone = undefined;
+        ok();
+      }, timeoutMs);
+      this.onDone = () => {
+        clearTimeout(timer);
+        ok();
+      };
+    });
+  }
 
   async start(): Promise<void> {
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
-    this.ws = new WebSocket(wsUrl());
-    this.ws.binaryType = "arraybuffer";
-    this.ws.onmessage = (m) => { try { this.onEvent(JSON.parse(m.data)); } catch { /* bỏ tin hỏng */ } };
-    this.ws.onerror = () => this.onEvent({ type: "error", text: "Mất kết nối chép lời" });
-    await new Promise<void>((ok, fail) => { this.ws!.onopen = () => ok(); setTimeout(() => fail(new Error("timeout")), 8000); });
-    this.ctx = new AudioContext();
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    if (this.closed) {
+      // Người dùng đã hủy khi hộp xin quyền còn mở: trả micro lại ngay.
+      stream.getTracks().forEach((t) => t.stop());
+      throw new Error("Đã hủy ghi âm");
+    }
+    this.stream = stream;
+    const ws = new WebSocket(wsUrl(this.preview));
+    this.ws = ws;
+    ws.binaryType = "arraybuffer";
+    ws.onmessage = (m) => { try { this.emit(JSON.parse(m.data) as SttEvent); } catch { /* bỏ tin hỏng */ } };
+    ws.onerror = () => this.emit({ type: "error", text: "Mất kết nối chép lời" });
+    ws.onclose = () => this.finishDone();
+    await new Promise<void>((ok, fail) => {
+      const timer = setTimeout(() => fail(new Error("Máy chủ chép lời không phản hồi")), 8000);
+      ws.onopen = () => { clearTimeout(timer); ok(); };
+    });
+    if (this.closed) throw new Error("Đã hủy ghi âm");
+    const ctx = new AudioContext();
+    this.ctx = ctx;
     const url = URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));
-    await this.ctx.audioWorklet.addModule(url);
+    await ctx.audioWorklet.addModule(url);
     URL.revokeObjectURL(url);
-    const src = this.ctx.createMediaStreamSource(this.stream);
-    this.node = new AudioWorkletNode(this.ctx, "pcm16");
+    if (this.closed) throw new Error("Đã hủy ghi âm");
+    const src = ctx.createMediaStreamSource(stream);
+    this.node = new AudioWorkletNode(ctx, "pcm16");
     this.node.port.onmessage = (m) => { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(m.data); };
     src.connect(this.node);
-    // giữ bản ghi gốc trong trình duyệt để khách nghe lại / đính kèm nếu muốn
-    this.chunks = [];
-    if (typeof MediaRecorder !== "undefined") {
-      this.rec = new MediaRecorder(this.stream);
-      this.rec.ondataavailable = (e) => { if (e.data.size) this.chunks.push(e.data); };
-      this.rec.start(1000);
+    // Preview: không giữ bản ghi audio
+    if (!this.preview) {
+      this.chunks = [];
+      if (typeof MediaRecorder !== "undefined") {
+        this.rec = new MediaRecorder(stream);
+        this.rec.ondataavailable = (e) => { if (e.data.size) this.chunks.push(e.data); };
+        this.rec.start(1000);
+      }
     }
   }
 
@@ -72,6 +150,7 @@ export class LiveMic {
     this.node?.disconnect();
     this.stream?.getTracks().forEach((t) => t.stop());
     await this.ctx?.close().catch(() => undefined);
+    // Lệnh chốt: server trả `final` rồi `done` trên cùng kết nối (chờ bằng waitForDone).
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send("stop");
     const done = new Promise<Blob | null>((ok) => {
       if (!this.rec) return ok(null);
@@ -81,7 +160,23 @@ export class LiveMic {
     return done;
   }
 
+  /** Đóng hẳn: dừng mọi track, đóng audio + socket, bỏ callback của phiên này. */
   close() {
-    try { this.ws?.close(); } catch { /* đã đóng */ }
+    this.closed = true;
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = undefined;
+    if (this.rec && this.rec.state !== "inactive") {
+      try { this.rec.stop(); } catch { /* đã dừng */ }
+    }
+    this.rec = undefined;
+    this.node?.disconnect();
+    this.node = undefined;
+    const ctx = this.ctx;
+    this.ctx = undefined;
+    if (ctx) void ctx.close().catch(() => undefined);
+    const ws = this.ws;
+    this.ws = undefined;
+    try { ws?.close(); } catch { /* đã đóng */ }
+    this.finishDone();
   }
 }

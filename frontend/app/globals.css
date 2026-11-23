@@ -3793,6 +3793,26 @@ a.calc-chip:hover { color: var(--foreground); background: var(--muted); }
 [data-v55-preview] .v55-composer-btn:hover { background: var(--v55-soft); }
 [data-v55-preview] .v55-composer-btn .v55-icon { width: 21px; height: 21px; }
 
+/* Mic đang mở/chốt (UI-003b3): nút sáng nhẹ như trạng thái "đang nghe" của bản chuẩn. */
+[data-v55-preview] .v55-mic-btn.v55-mic-active {
+  background: var(--v55-strong);
+  color: var(--v55-inverse);
+}
+
+[data-v55-preview] .v55-mic-btn.v55-mic-active:hover { background: var(--v55-strong); opacity: 0.9; }
+
+[data-v55-preview] .v55-mic-btn.v55-mic-error {
+  color: #b42318;
+  background: rgba(180, 35, 24, 0.12);
+}
+
+[data-v55-preview] .v55-mic-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+[data-v55-preview] .v55-mic-error-text { color: #b42318; }
+
 [data-v55-preview] .v55-send-btn {
   background: var(--v55-strong);
   color: var(--v55-inverse);

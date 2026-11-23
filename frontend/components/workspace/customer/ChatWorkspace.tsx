@@ -24,6 +24,7 @@ import {
   type CustomerChatTurn,
 } from "@/lib/data/customerChat";
 import demoCases from "@/lib/demo/cases.json";
+import { useCustomerMic } from "@/lib/data/useCustomerMic";
 
 export interface ChatWorkspaceProps {
   mode: "chat" | "research";
@@ -38,6 +39,9 @@ const DEMO_CASES = demoCases as DemoCase[];
 
 const HELP_TEXT =
   "Nhấn Enter để gửi, Shift+Enter để xuống dòng. Đây là demo gọi máy chủ thật — đừng nhập dữ liệu cá nhân.";
+/* Nói rõ khi bật micro: âm thanh đi tới máy chủ và không nên nói thông tin cá nhân. */
+const MIC_PRIVACY_TEXT =
+  " Âm thanh được gửi tới máy chủ LawVN để chép lời; đừng nói thông tin cá nhân.";
 const WAITING_TEXT = "Đang chờ máy chủ";
 
 /* Icon hình học đơn giản: nhận danh sách `path` để giữ markup nhẹ như HTML chuẩn. */
@@ -115,6 +119,12 @@ type FeedMessage =
       retryable?: boolean;
     };
 
+/* Giá trị hiển thị trong ô nhập: bản nháp thật + chữ tạm (nếu đang nghe). */
+function withPartial(draft: string, partial: string): string {
+  if (!partial) return draft;
+  return draft && !/\s$/.test(draft) ? `${draft} ${partial}` : `${draft}${partial}`;
+}
+
 function emptySnapshot(): CustomerChatSnapshot {
   return { source: "live", answer: "", step: null, citations: [], timeframe: null };
 }
@@ -148,6 +158,21 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
     return idRef.current;
   };
 
+  /* Mic đi qua tuyến ASR có sẵn (LiveMic) — không mount wizard VoiceIntake.
+     /ui-preview chạy chế độ preview: không đọc token, không giữ bản ghi audio.
+     `partial` chỉ để hiện tạm trong ô nhập; bản nháp thật chỉ nhận `final`. */
+  const isPreview = typeof window !== "undefined" && window.location.pathname.startsWith("/ui-preview");
+  const {
+    status: micStatus,
+    errorText: micError,
+    partial: micPartial,
+    start: startMic,
+    stop: stopMic,
+    close: closeMic,
+    retry: retryMic,
+    blocksSend: micBlocksSend,
+  } = useCustomerMic({ preview: isPreview, onDraftChange });
+
   /* Cao dần theo nội dung như `resizeInput` của HTML (34 → 165px). */
   const resizeInput = useCallback(() => {
     const el = inputRef.current;
@@ -158,7 +183,7 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
 
   useEffect(() => {
     resizeInput();
-  }, [draft, resizeInput]);
+  }, [draft, micPartial, resizeInput]);
 
   /* Cuộn cuối feed khi có tin mới (chỉ cuộn vùng chat, không cuộn cả trang). */
   useEffect(() => {
@@ -204,8 +229,9 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
     return () => {
       abortRef.current?.abort();
       if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
+      closeMic();
     };
-  }, []);
+  }, [closeMic]);
 
   /* Dừng hẳn cuộn tự động và bỏ mọi hẹn giờ đang chờ. */
   const pauseCarousel = useCallback(() => {
@@ -370,19 +396,36 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
 
   const submit = useCallback(() => {
     const question = draft.trim();
-    if (!question || busyRef.current) return;
+    if (!question || busyRef.current || micBlocksSend) return;
     onDraftChange("");
     void run(question);
     focusInput();
-  }, [draft, focusInput, onDraftChange, run]);
+  }, [draft, focusInput, onDraftChange, run, micBlocksSend]);
 
   const retry = useCallback(
     (message: Extract<FeedMessage, { kind: "assistant" }>) => {
-      if (busyRef.current) return;
+      // Mic đang ghi/chốt cũng chặn "Thử lại" như nút Gửi: không gửi câu hỏi giữa phiên.
+      if (busyRef.current || micBlocksSend) return;
       void run(message.question, message.id);
     },
-    [run],
+    [micBlocksSend, run],
   );
+
+  /* Mic chỉ xin quyền/kết nối sau khi bấm; bấm lần nữa để dừng và chốt câu. */
+  const micListening = micStatus === "listening" || micStatus === "ready";
+  const handleMicClick = useCallback(async () => {
+    if (micStatus === "listening" || micStatus === "ready") {
+      await stopMic();
+      return;
+    }
+    if (micStatus === "error") {
+      await retryMic(draft);
+      return;
+    }
+    if (micStatus === "requesting" || micStatus === "finalizing") return;
+    setNotice(null);
+    await startMic(draft); // giữ nguyên chữ đã có trong ô nhập
+  }, [micStatus, draft, startMic, stopMic, retryMic]);
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -416,7 +459,12 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
             <p>{msg.errorMessage}</p>
             <div className="v55-error-actions">
               {msg.retryable && (
-                <button type="button" className="v55-btn" onClick={() => retry(msg)}>
+                <button
+                  type="button"
+                  className="v55-btn"
+                  onClick={() => retry(msg)}
+                  disabled={busy || micBlocksSend}
+                >
                   <Icon paths={ICONS.refresh} size={16} /> Thử lại
                 </button>
               )}
@@ -560,9 +608,11 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
 
         <div className="v55-composer-container">
           <div className="v55-composer">
+            {/* Chữ tạm của câu đang nói chỉ hiện trong ô nhập, không ghi vào bản nháp:
+                rời màn giữa chừng thì bản nháp vẫn sạch. */}
             <textarea
               ref={inputRef}
-              value={draft}
+              value={withPartial(draft, micPartial)}
               onChange={(e) => onDraftChange(e.target.value)}
               onKeyDown={handleKeyDown}
               onCompositionStart={() => {
@@ -574,6 +624,8 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
               rows={1}
               placeholder={placeholder}
               aria-label="Nội dung câu hỏi"
+              /* Như bản chuẩn: trong lúc ghi âm ô nhập chỉ đọc, tránh đè lên bản chép lời. */
+              readOnly={micStatus === "requesting" || micStatus === "listening" || micStatus === "ready" || micStatus === "finalizing"}
             />
             <div className="v55-composer-footer">
               <div className="v55-composer-actions">
@@ -599,10 +651,12 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
               <div className="v55-composer-actions">
                 <button
                   type="button"
-                  className="v55-composer-btn"
-                  title="Nói để nhập văn bản"
-                  aria-label="Nói để nhập văn bản"
-                  onClick={() => notIntegrated("nhập bằng giọng nói")}
+                  className={`v55-composer-btn v55-mic-btn${micStatus === "listening" || micStatus === "ready" ? " v55-mic-active" : ""}${micStatus === "error" ? " v55-mic-error" : ""}`}
+                  title={micListening ? "Đang nghe, bấm để dừng" : micStatus === "error" ? "Lỗi chép lời, bấm để thử lại" : "Nói để nhập văn bản"}
+                  aria-label={micListening ? "Đang nghe, bấm để dừng" : micStatus === "error" ? "Lỗi chép lời, bấm để thử lại" : "Nói để nhập văn bản"}
+                  aria-pressed={micListening}
+                  onClick={handleMicClick}
+                  disabled={micStatus === "requesting" || micStatus === "finalizing"}
                 >
                   <Icon paths={ICONS.mic} size={21} />
                 </button>
@@ -612,7 +666,7 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
                   title="Gửi"
                   aria-label="Gửi"
                   onClick={submit}
-                  disabled={busy || draft.trim() === ""}
+                  disabled={busy || draft.trim() === "" || micBlocksSend}
                 >
                   <Icon paths={ICONS.arrowUp} size={20} />
                 </button>
@@ -624,6 +678,20 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
             {notice && (
               <span className="v55-composer-notice" role="status">
                 {notice}
+              </span>
+            )}
+            {(micStatus === "requesting" || micStatus === "ready" || micStatus === "listening" || micStatus === "finalizing") && (
+              <span className="v55-composer-notice v55-mic-status" role="status">
+                {micStatus === "requesting" && "Đang kết nối chép lời..."}
+                {micStatus === "ready" && "Sẵn sàng, hãy nói..."}
+                {micStatus === "listening" && "Đang nghe... bấm micro để dừng"}
+                {micStatus === "finalizing" && "Đang chốt văn bản..."}
+                {MIC_PRIVACY_TEXT}
+              </span>
+            )}
+            {micStatus === "error" && (
+              <span className="v55-composer-notice v55-mic-status v55-mic-error-text" role="alert">
+                {micError || "Lỗi chép lời"} — bấm micro để thử lại
               </span>
             )}
           </p>
