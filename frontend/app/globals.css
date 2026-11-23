@@ -3953,3 +3953,341 @@ a.calc-chip:hover { color: var(--foreground); background: var(--muted); }
   [data-v55-preview] .v55-hero-logo { width: 67px; height: 67px; margin-bottom: 11px; }
   [data-v55-preview] .v55-hero-logo svg { width: 40px; height: 40px; }
 }
+
+/* ================================================================
+   Preview V5.5 — Soạn văn bản & Kiểm tra hợp đồng của Khách (UI-003b5)
+   Scope: [data-v55-preview] .v55-doc-content
+   Nguồn: docs/ba/LawVN_UIUX_Demo.html (.workspace-page, .page-head, .doc-layout,
+   .doc-sidebar, .doc-preview, .doc-page, .doc-tabbar, .surface-card, .field,
+   .action-button, .ghost-button, .notice, .result-box, .split-actions).
+   Chỉ dùng token --v55-*; route thật không mang marker nên giữ nguyên.
+   ================================================================ */
+
+/* Vùng nội dung: trang tài liệu tự cuộn như `.workspace-page` của HTML. */
+[data-v55-preview] .app-shell-content:has(> .v55-doc-content) {
+  padding: 0;
+}
+
+[data-v55-preview] .v55-doc-content {
+  padding: 26px 36px 45px;
+}
+
+[data-v55-preview] .v55-doc-wrap {
+  max-width: 1050px;
+  margin: 0 auto;
+}
+
+[data-v55-preview] .v55-doc-page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  margin: 40px 0 24px;
+}
+
+[data-v55-preview] .v55-doc-page-head h1 {
+  font-size: 32px;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  margin: 0 0 8px;
+}
+
+[data-v55-preview] .v55-doc-page-head p {
+  font-size: 15px;
+  color: var(--v55-muted);
+  margin: 0;
+  line-height: 1.6;
+}
+
+[data-v55-preview] .v55-doc-tag {
+  flex: none;
+  padding: 5px 9px;
+  font-size: 12px;
+  border-radius: 9px;
+  background: var(--v55-soft);
+  color: var(--v55-muted);
+  white-space: nowrap;
+}
+
+[data-v55-preview] .v55-doc-tabbar { display: none; }
+
+[data-v55-preview] .v55-doc-layout {
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+[data-v55-preview] .v55-doc-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  min-width: 0;
+}
+
+[data-v55-preview] .v55-doc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border: 1px solid var(--v55-line);
+  border-radius: var(--v55-radius-lg);
+  padding: 22px;
+  background: var(--v55-bg);
+}
+
+[data-v55-preview] .v55-doc-card h2 {
+  font-size: 18px;
+  margin: 0;
+}
+
+[data-v55-preview] .v55-doc-hint,
+[data-v55-preview] .v55-doc-muted {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--v55-muted);
+}
+
+[data-v55-preview] .v55-doc-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #b42318;
+}
+
+[data-v55-preview][data-theme="dark"] .v55-doc-error { color: #ff9b9b; }
+
+[data-v55-preview] .v55-doc-error p { margin: 0; }
+[data-v55-preview] .v55-doc-error-text { color: #b42318; }
+[data-v55-preview][data-theme="dark"] .v55-doc-error-text { color: #ff9b9b; }
+
+[data-v55-preview] .v55-doc-errors {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #b42318;
+}
+
+[data-v55-preview][data-theme="dark"] .v55-doc-errors { color: #ff9b9b; }
+
+[data-v55-preview] .v55-doc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+[data-v55-preview] .v55-doc-field label {
+  font-size: 14px;
+  font-weight: 560;
+}
+
+[data-v55-preview] .v55-doc-field input,
+[data-v55-preview] .v55-doc-field select,
+[data-v55-preview] .v55-doc-field textarea {
+  width: 100%;
+  min-height: 43px;
+  padding: 12px 13px;
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  border: 1px solid var(--v55-line);
+  border-radius: 11px;
+  font: inherit;
+  font-size: 14px;
+}
+
+[data-v55-preview] .v55-doc-field textarea {
+  min-height: 90px;
+  resize: vertical;
+}
+
+[data-v55-preview] .v55-doc-field input:focus-visible,
+[data-v55-preview] .v55-doc-field select:focus-visible,
+[data-v55-preview] .v55-doc-field textarea:focus-visible,
+[data-v55-preview] .v55-doc-editor:focus-visible {
+  outline: var(--v55-focus-width) solid var(--v55-focus-ring);
+  outline-offset: var(--v55-focus-offset);
+}
+
+[data-v55-preview] .v55-doc-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 580px;
+  min-width: 0;
+  padding: 26px 33px;
+  background: var(--v55-bg);
+  border: 1px solid var(--v55-line);
+  border-radius: var(--v55-radius-lg);
+}
+
+[data-v55-preview] .v55-doc-actions {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+[data-v55-preview] .v55-doc-file-input { display: none; }
+
+[data-v55-preview] .v55-doc-editor {
+  width: 100%;
+  min-height: 450px;
+  padding: 29px;
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  border: 1px solid var(--v55-line);
+  border-radius: 9px;
+  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.03);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.9;
+  resize: vertical;
+}
+
+[data-v55-preview] .v55-doc-editor::placeholder { color: var(--v55-muted); }
+
+[data-v55-preview] .v55-action-button {
+  align-self: flex-start;
+  background: var(--v55-strong);
+  color: var(--v55-inverse);
+  border: none;
+  border-radius: var(--v55-radius-btn);
+  padding: 11px 18px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 560;
+  cursor: pointer;
+}
+
+[data-v55-preview] .v55-ghost-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--v55-line);
+  background: transparent;
+  color: var(--v55-text);
+  border-radius: var(--v55-radius-btn);
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+[data-v55-preview] .v55-ghost-button:hover { background: var(--v55-soft); }
+
+[data-v55-preview] .v55-action-button:disabled,
+[data-v55-preview] .v55-ghost-button:disabled {
+  opacity: var(--v55-disabled-opacity-strong);
+  cursor: not-allowed;
+}
+
+[data-v55-preview] .v55-doc-icon { flex: none; }
+
+[data-v55-preview] .v55-doc-notice {
+  padding: 15px;
+  border: 1px solid var(--v55-line);
+  border-radius: var(--v55-radius-md);
+  color: var(--v55-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+[data-v55-preview] .v55-doc-result {
+  background: var(--v55-soft);
+  border-radius: var(--v55-radius-md);
+  padding: 18px;
+  line-height: 1.7;
+  font-size: 14px;
+}
+
+/* Cảnh báo kết quả rà soát thuộc bản văn bản trước (UI-003b5). */
+[data-v55-preview] .v55-doc-stale {
+  padding: 12px 14px;
+  border: 1px solid #f2c37c;
+  border-radius: var(--v55-radius-md);
+  background: #fff8ec;
+  color: #b54708;
+}
+
+[data-v55-preview][data-theme="dark"] .v55-doc-stale {
+  border-color: #6d4a1d;
+  background: #2a2114;
+  color: #ffc17a;
+}
+
+[data-v55-preview] .v55-doc-result h2 {
+  font-size: 18px;
+  margin: 0 0 10px;
+}
+
+[data-v55-preview] .v55-doc-result h3 {
+  font-size: 15px;
+  margin: 12px 0 6px;
+}
+
+[data-v55-preview] .v55-doc-result p { margin: 0 0 10px; }
+
+[data-v55-preview] .v55-doc-result ol {
+  margin: 0 0 10px;
+  padding-left: 20px;
+}
+
+[data-v55-preview] .v55-doc-result li { margin-bottom: 14px; }
+
+[data-v55-preview] .v55-doc-result blockquote {
+  margin: 4px 0;
+  color: var(--v55-muted);
+}
+
+[data-v55-preview] .v55-doc-basis {
+  margin: 0;
+  padding-left: 20px;
+}
+
+[data-v55-preview] .v55-doc-sev { font-weight: 600; }
+[data-v55-preview] .v55-doc-sev.high { color: #b42318; }
+[data-v55-preview] .v55-doc-sev.medium { color: #b54708; }
+[data-v55-preview] .v55-doc-sev.low { color: var(--v55-muted); }
+[data-v55-preview][data-theme="dark"] .v55-doc-sev.high { color: #ff9b9b; }
+[data-v55-preview][data-theme="dark"] .v55-doc-sev.medium { color: #ffc17a; }
+
+/* Màn hẹp: một cột, tab Văn bản/Trợ lý như `.doc-tabbar` của HTML. */
+@media (max-width: 840px) {
+  [data-v55-preview] .v55-doc-content { padding: 18px 16px 35px; }
+  [data-v55-preview] .v55-doc-page-head { margin: 18px 0 21px; }
+  [data-v55-preview] .v55-doc-page-head h1 { font-size: 28px; }
+  [data-v55-preview] .v55-doc-layout { grid-template-columns: 1fr; }
+  [data-v55-preview] .v55-doc-sidebar { display: none; }
+  [data-v55-preview] .v55-doc-sidebar.v55-doc-mobile-visible { display: flex; }
+  [data-v55-preview] .v55-doc-preview.v55-doc-mobile-hidden { display: none; }
+  [data-v55-preview] .v55-doc-tabbar {
+    display: flex;
+    gap: 8px;
+    margin: 0 0 15px;
+  }
+  [data-v55-preview] .v55-doc-tabbar button {
+    flex: 1;
+    justify-content: center;
+  }
+  [data-v55-preview] .v55-doc-tabbar button.active {
+    background: var(--v55-soft);
+    border-color: var(--v55-strong);
+  }
+}
+
+@media (max-width: 520px) {
+  [data-v55-preview] .v55-doc-preview { padding: 18px; }
+  [data-v55-preview] .v55-doc-editor { min-height: 320px; padding: 18px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-v55-preview] .v55-doc-content *,
+  [data-v55-preview] .v55-doc-content *::before,
+  [data-v55-preview] .v55-doc-content *::after {
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -7,6 +7,8 @@
    - Với `system_flow` không truyền nội dung: `PreviewShell` tự render fallback
      "chưa tích hợp" đã bản địa hóa (tiêu đề + nhãn theo locale), giữ persona cho UI-004c.
    - `onReset` sau xác nhận xóa bản ghi onboarding v2, xóa state cục bộ, về Welcome.
+   - Khách có `draft`/`contract` nhận `CustomerDocuments`; hai chế độ giữ bản nháp riêng
+     trong state của trang (không storage), reset của shell xóa cả hai.
    - Toast "coming soon" khi chọn EN/中文 ở ONB-03 rồi bấm Thử luôn/Thiết lập thêm. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -14,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Onboarding from "@/components/Onboarding";
 import PreviewShell, { DEFAULT_PAGE } from "@/components/shell/PreviewShell";
 import ChatWorkspace from "@/components/workspace/customer/ChatWorkspace";
+import CustomerDocuments from "@/components/workspace/customer/CustomerDocuments";
 import {
   DEFAULT_UX_PREFERENCES,
   readPreferences,
@@ -77,8 +80,13 @@ export default function UiPreviewPage() {
   const [page, setPage] = useState<PageKey>("chat");
 
   // Bản nháp của Khách do trang giữ: đổi mục/vai rồi quay lại trong phiên vẫn còn.
-  // Chỉ nằm trong memory, không ghi localStorage.
+  // Chỉ nằm trong memory, không ghi localStorage. Soạn văn bản và kiểm tra hợp đồng
+  // là hai chế độ độc lập nên mỗi chế độ một bản nháp riêng.
   const [customerDraft, setCustomerDraft] = useState("");
+  const [documentDrafts, setDocumentDrafts] = useState({
+    draft: "",
+    contract: "",
+  });
 
   // Toast state
   const [toast, setToast] = useState<{ headline: string; subline: string } | null>(null);
@@ -167,6 +175,7 @@ export default function UiPreviewPage() {
     // để hoàn tất wizard lại không ghi đè theme đã lưu thành sáng.
     setPrefs({ ...DEFAULT_UX_PREFERENCES, features: [], theme: prefs.theme });
     setCustomerDraft("");
+    setDocumentDrafts({ draft: "", contract: "" });
     setPage("chat");
     setWorkspaceState("onboarding");
     completedRef.current = false;
@@ -217,6 +226,15 @@ export default function UiPreviewPage() {
               mode={page}
               draft={customerDraft}
               onDraftChange={setCustomerDraft}
+            />
+          ) : prefs.selected_persona === "customer" &&
+            (page === "draft" || page === "contract") ? (
+            <CustomerDocuments
+              mode={page}
+              draft={documentDrafts[page]}
+              onDraftChange={(next) =>
+                setDocumentDrafts((prev) => ({ ...prev, [page]: next }))
+              }
             />
           ) : undefined}
         </PreviewShell>
