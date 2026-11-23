@@ -209,6 +209,8 @@
   --v55-space-5: 24px;
   --v55-space-6: 32px;
   --v55-pad-topbar: 27px;
+  --v55-pad-topbar-x-start: 26px;
+  --v55-pad-topbar-x-end: 27px;
   --v55-pad-sidebar: 17px;
   --v55-pad-sidebar-content: 14px;
   --v55-intro-pad-top: 26px;
@@ -232,6 +234,7 @@
   --v55-font-title: 19px;
   --v55-font-h1: clamp(30px, 4.5vw, 43px);
   --v55-hero-title: clamp(30px, 3.6vw, 49px);
+  --v55-hero-sub: clamp(15px, 1.4vw, 21px);
   --v55-line-body: 1.7;
   --v55-line-heading: 1.19;
 }
@@ -251,14 +254,17 @@
   --v55-inverse: #171717;
   --v55-shadow: 0 14px 52px rgba(0, 0, 0, 0.3);
 
-  --v55-focus-ring: #a8a8a8;
-  --v55-overlay: rgba(0, 0, 0, 0.55);
+  /* Focus ring #8b8b8b và overlay rgba(0,0,0,.35) dùng chung với theme sáng
+     (HTML khai báo một lần ngoài theme), nên không override ở đây. */
 }
 
-/* 841–1180px: sidebar hẹp 255px */
+/* 841–1180px: sidebar hẹp 255px, chữ nav/hero nhỏ hơn */
 @media (min-width: 841px) and (max-width: 1180px) {
   [data-v55-preview] {
     --v55-sidebar: 255px;
+    --v55-font-nav: 14px;
+    --v55-hero-title: 39px;
+    --v55-hero-sub: 17px;
   }
 }
 
@@ -270,6 +276,11 @@
     --v55-composer-gutter: 26px;
     --v55-round-btn: 37px;
     --v55-pad-topbar: 16px;
+    --v55-pad-topbar-x-start: 16px;
+    --v55-pad-topbar-x-end: 16px;
+    --v55-font-title: 17px;
+    --v55-hero-title: 34px;
+    --v55-hero-sub: 16px;
   }
 }
 
@@ -278,9 +289,13 @@
   [data-v55-preview] {
     --v55-onboard-gutter: 38px;
     --v55-onboard-head: 54px;
+    --v55-onboard-mark-gap: 17px;
+    --v55-pad-topbar-x-start: 11px;
+    --v55-pad-topbar-x-end: 11px;
     --v55-font-h1: 30px;
     --v55-font-body: 15px;
     --v55-hero-title: 30px;
+    --v55-hero-sub: 15px;
   }
 }
 
@@ -289,8 +304,8 @@
   [data-v55-preview] {
     --v55-intro-pad-top: 12px;
     --v55-hero-title: 28px;
+    --v55-hero-sub: 14px;
     --v55-onboard-mark-gap: 8px;
-    --v55-onboard-head: 54px;
   }
 }
 
