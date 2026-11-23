@@ -1,5 +1,7 @@
 # <ID> — <tên việc>
 
+> **Mức duyệt giai đoạn demo (Minh 23/11: miễn dùng được):** Reviewer chỉ trả CHANGES/REJECT khi: lệch hình ảnh hoặc hành vi so với bản chuẩn, chức năng hỏng, typecheck/build lỗi, hoặc chạm file ngoài phạm vi. Lỗi nhỏ về a11y (focus, Escape, aria-label), icon phụ, tinh chỉnh không làm hỏng việc dùng: ghi dưới mục "Ghi chú để sau" và vẫn trả READY.
+
 - **Cỡ:** /sm | /med | /lg · **Vai:** Dev (`pi-role dev`) · **Nhánh:** `ui-upgrade`
 - **Trần:** <n> request, <n> token đầu vào không cache, <n> phút. Chạm trần thì dừng và nộp phần đã có.
 
