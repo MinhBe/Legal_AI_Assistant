@@ -4,7 +4,8 @@
    - Không gọi API, không tạo phiên thật; storage do `lib/data/preferences`.
    - Khi xong onboarding hoặc reload đã hoàn tất: `system_flow` nếu có lựa chọn,
      còn lại `DEFAULT_PAGE[persona]`. Đổi vai lưu persona mới + `DEFAULT_PAGE` mới.
-   - `system_flow` hiển thị đích tạm "Chưa tích hợp", giữ persona cho UI-004c.
+   - Với `system_flow` không truyền nội dung: `PreviewShell` tự render fallback
+     "chưa tích hợp" đã bản địa hóa (tiêu đề + nhãn theo locale), giữ persona cho UI-004c.
    - `onReset` sau xác nhận xóa bản ghi onboarding v2, xóa state cục bộ, về Welcome. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -29,10 +30,6 @@ function hasSystemFlow(features: FeatureId[]): boolean {
 
 function defaultPageFor(persona: Persona): PageKey {
   return DEFAULT_PAGE[persona];
-}
-
-function isSystemFlowPage(page: PageKey): boolean {
-  return page === "system_flow";
 }
 
 export default function UiPreviewPage() {
@@ -114,10 +111,6 @@ export default function UiPreviewPage() {
     resetConfirmedRef.current = false;
   }, [prefs.theme]);
 
-  // Khi page là system_flow nhưng không phải workspaceState === "system-flow",
-  // vẫn render PreviewShell (đích tạm "Chưa tích hợp" do children fallback).
-  // Không dùng iframe hay route thật.
-
   if (!hydrated) {
     return <div className="ui-preview-loading" aria-busy="true" />;
   }
@@ -145,13 +138,6 @@ export default function UiPreviewPage() {
       onPersonaChange={handlePersonaChange}
       onThemeChange={handleThemeChange}
       onReset={handleReset}
-    >
-      {isSystemFlowPage(page) ? (
-        <div className="preview-shell-fallback">
-          <h1 className="preview-shell-fallback-title">Hiểu hệ thống</h1>
-          <p className="preview-shell-fallback-text">Chưa tích hợp</p>
-        </div>
-      ) : null}
-    </PreviewShell>
+    />
   );
 }

@@ -2713,7 +2713,11 @@ a.calc-chip:hover { color: var(--foreground); background: var(--muted); }
   }
   [data-v55-preview][data-onboarding] .role-choice-list,
   [data-v55-preview][data-onboarding] .feature-choice-list { max-height: 57dvh; }
-  /* V5.5 giữ hai nút cuối cạnh nhau ở màn hẹp */
+  /* V5.5 giữ hai nút cuối cạnh nhau ở màn hẹp (một hàng, mỗi nút `flex: 1`),
+     chỉ siết padding dưới như HTML chuẩn để cả hai CTA còn trong tầm mắt. */
+  [data-v55-preview][data-onboarding] .onboard-footer {
+    padding-bottom: max(17px, env(safe-area-inset-bottom));
+  }
 }
 @media (max-height: 690px) {
   [data-v55-preview][data-onboarding] .onboard-head { height: 56px; }
