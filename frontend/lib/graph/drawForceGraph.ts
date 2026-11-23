@@ -19,7 +19,7 @@ export type ForceGraph = {
 };
 
 const spoke = (e: GEdge) => e.type === "contains" || e.type === "sibling";
-const restingEdgeOpacity = (e: GEdge) => e.type === "contains" ? 0.28 : e.type === "sibling" ? 0.16 : 0.24;
+const restingEdgeOpacity = (_e: GEdge) => 0.17; // spec KG 23/11: cạnh thường mờ .16–.17
 
 export function drawForceGraph(
   svgEl: SVGSVGElement,
@@ -173,9 +173,14 @@ export function drawForceGraph(
       return nearHover || nearSelected || trace ? 0.2 : 1;
     });
     halo.attr("opacity", (d: GNode) => d.id === selected ? 1 : d.id === hovered ? 0.65 : 0);
+    // cạnh đang truy vết/chọn lấy màu accent của theme; còn lại giữ màu xám
+    const accent = getComputedStyle(svgEl).getPropertyValue("--kg-accent-strong").trim() || "#367658";
+    const traced = (e: GEdge) => { const a = sid(e), b = tid(e);
+      return a === selected || b === selected || !!(trace && edgeMatches(ontology, e, trace)); };
+    link.attr("stroke", (e: GEdge) => traced(e) ? accent : (EDGE_COLOR[e.type] || "#8A8A91"));
     link.attr("opacity", (e: GEdge) => {
       const a = sid(e), b = tid(e);
-      if (a === selected || b === selected || (trace && edgeMatches(ontology, e, trace))) return 0.95;
+      if (traced(e)) return 0.92;
       if (a === hovered || b === hovered) return 0.85;
       return nearHover || nearSelected || trace ? 0.05 : restingEdgeOpacity(e);
     });

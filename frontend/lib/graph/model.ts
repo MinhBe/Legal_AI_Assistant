@@ -3,16 +3,18 @@
 
 /* ── palette & vocabulary ────────────────────────────────────────────────── */
 export const TYPE_COLOR: Record<string, string> = {
-  document: "#BBC8BE", chapter: "#A8A0BD", article: "#82A9C4",
-  clause: "#65B79A", point: "#D2AD73",
+  // Spec KG 23/11: 5 cấp xám trung tính (đọc được trên #FFFFFF và #202020); chỉ node chọn có halo accent
+  document: "#5E5E66", chapter: "#76767E", article: "#8E8E96",
+  clause: "#A6A6AD", point: "#BDBDC3",
   // chế độ ẩn /pv: bộ câu hỏi phỏng vấn
-  group: "#A8A0BD", item: "#82A9C4", layer: "#BBC8BE", tag: "#65B79A",
+  group: "#76767E", item: "#8E8E96", layer: "#5E5E66", tag: "#A6A6AD",
 };
 export const LAW_TYPES = ["document", "chapter", "article", "clause", "point"];
 export const EDGE_COLOR: Record<string, string> = {
-  contains: "#708077", sibling: "#93A09A", reworded: "#D0A365",
-  tightened: "#D0A365", replaces: "#AC9ABC", superseded_by: "#AC9ABC",
-  references: "#62B998", in_layer: "#AC9ABC", tagged: "#62B998",
+  // monochrome; cạnh đang truy vết lấy màu accent trong drawForceGraph
+  contains: "#8A8A91", sibling: "#8A8A91", reworded: "#8A8A91",
+  tightened: "#8A8A91", replaces: "#8A8A91", superseded_by: "#8A8A91",
+  references: "#8A8A91", in_layer: "#8A8A91", tagged: "#8A8A91",
 };
 export const dashedEdge = (type: string) => type === "replaces" || type === "superseded_by";
 export const arrowEdge = (type: string) => type === "reworded" || type === "tightened";

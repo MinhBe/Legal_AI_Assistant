@@ -601,15 +601,15 @@ html, body {
    ================================================================ */
 .kg[data-theme] {
   color-scheme: dark;
-  --kg-bg: #121815;
-  --kg-panel: #1B241F;
-  --kg-panel-hover: #27342C;
-  --kg-border: #344239;
-  --kg-text: #F0F3F0;
-  --kg-muted: #A3AEA6;
-  --kg-accent: #5CB88A;
-  --kg-accent-strong: #79D7A5;
-  --kg-grid: #718477;
+  --kg-bg: #202020;
+  --kg-panel: #262626;
+  --kg-panel-hover: #2C2C2C;
+  --kg-border: #3B3B3B;
+  --kg-text: #F3F3F3;
+  --kg-muted: #A9A9AA;
+  --kg-accent: #88BEA0;
+  --kg-accent-strong: #88BEA0;
+  --kg-grid: #9A9AA0;
   --kg-warning: #D2A464;
   --kg-error: #CB8177;
   /* Adapt the existing graph controls without changing global app tokens. */
@@ -623,15 +623,15 @@ html, body {
 }
 .kg[data-theme="light"] {
   color-scheme: light;
-  --kg-bg: #F7F9F7;
-  --kg-panel: #FFFFFF;
-  --kg-panel-hover: #EBF2ED;
-  --kg-border: #D9E3DC;
-  --kg-text: #18221C;
-  --kg-muted: #637269;
-  --kg-accent: #2F6B53;
-  --kg-accent-strong: #23543F;
-  --kg-grid: #83978A;
+  --kg-bg: #FFFFFF;
+  --kg-panel: #F8F8F8;
+  --kg-panel-hover: #F4F4F5;
+  --kg-border: #E5E5E7;
+  --kg-text: #18181B;
+  --kg-muted: #74747C;
+  --kg-accent: #367658;
+  --kg-accent-strong: #367658;
+  --kg-grid: #73737A;
   --kg-warning: #9D7033;
   --kg-error: #A14D47;
 }
@@ -2023,3 +2023,7 @@ a.calc-chip:hover { color: var(--foreground); background: var(--muted); }
 .dg-field { display: flex; flex-direction: column; gap: 4px; }
 .dg-out { display: flex; flex-direction: column; gap: 8px; }
 @media (max-width: 860px) { .dg-layout { grid-template-columns: 1fr; } }
+
+/* Spec KG 23/11 (monochrome LawVN): nhúng trong workspace V5.5 thì không viền, không bo, lấp đầy khung */
+.kg[data-embed="1"] { border: 0; border-radius: 0; }
+.kg[data-embed="1"] .kgv-topbar { min-height: 40px; padding-top: 6px; padding-bottom: 6px; }

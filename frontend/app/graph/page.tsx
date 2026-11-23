@@ -58,6 +58,7 @@ function GraphPageInner() {
   const [selected, setSelected] = useState<GNode | null>(null);
   const [cameraTarget, setCameraTarget] = useState<{ id: string } | null>(null);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [embed, setEmbed] = useState(false);
   const [role, setRole] = useState<InspectorRole>("Admin");
 
   /* ontology-driven state, mirroring the yFiles demo */
@@ -80,8 +81,21 @@ function GraphPageInner() {
     const w = loadNumber("kgv_sideW");
     if (w) setSideW(w);
     setMode(currentMode());
-    try { if (localStorage.getItem("kg-theme") === "light") setTheme("light"); }
-    catch { /* Storage may be unavailable; use the default. */ }
+    // Nhúng trong LawVN V5.5 (?embed=1&theme=light|dark): theo đúng theme của app, không có toggle riêng
+    const q = new URLSearchParams(window.location.search);
+    setEmbed(q.get("embed") === "1");
+    const t = q.get("theme");
+    if (t === "light" || t === "dark") setTheme(t);
+    else {
+      try { if (localStorage.getItem("kg-theme") === "light") setTheme("light"); }
+      catch { /* Storage may be unavailable; use the default. */ }
+    }
+    const onMsg = (e: MessageEvent) => {
+      const d = e.data as { type?: string; theme?: string } | null;
+      if (d?.type === "lawvn-theme" && (d.theme === "light" || d.theme === "dark")) setTheme(d.theme);
+    };
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
   }, []);
 
   const toggleTheme = () => {
@@ -197,10 +211,10 @@ function GraphPageInner() {
       <Script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"
         strategy="afterInteractive" onReady={() => setD3Ready(true)} onError={() => setScriptError(true)} />
 
-      <div className="kg kgv-shell" data-theme={theme} data-error={failed}>
+      <div className="kg kgv-shell" data-theme={theme} data-error={failed} data-embed={embed ? "1" : undefined}>
         <header className="kgv-topbar">
-          <Link href="/" className="kgv-back">← Chat</Link>
-          <h1 className="kgv-title">Đồ thị tri thức</h1>
+          {!embed && <Link href="/" className="kgv-back">← Chat</Link>}
+          {!embed && <h1 className="kgv-title">Đồ thị tri thức</h1>}
           <label className="kgv-domain">Lĩnh vực <select>
             {lawDomain ? <option value="law">Lao động</option> : <option value="pv">Phỏng vấn</option>}
           </select></label>
@@ -208,9 +222,9 @@ function GraphPageInner() {
             <b>{view.nodes.length}</b>/{raw.nodes.length} nodes · <b>{view.edges.length}</b>/{raw.edges.length} edges
           </span>}
           {STATIC_DEMO && <span className="kgv-demo">Dữ liệu demo (bản chụp)</span>}
-          <button type="button" className="kgv-control" onClick={toggleTheme}>
+          {!embed && <button type="button" className="kgv-control" onClick={toggleTheme}>
             {theme === "dark" ? "Giao diện sáng" : "Giao diện tối"}
-          </button>
+          </button>}
         </header>
 
         {docId && (
