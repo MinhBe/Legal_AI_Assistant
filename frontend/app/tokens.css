@@ -163,6 +163,11 @@
   --v55-selected-bg: var(--v55-soft2);
   --v55-selected-border: var(--v55-strong);
   --v55-selected-border-width: 1.5px;
+  /* Lựa chọn onboarding (.role-choice/.feature-choice/.language-choice): HTML
+     hardcode ngoài theme nên hiệu lực ở cả hai chế độ — không dùng soft2/strong. */
+  --v55-choice-hover-bg: #f7f7f7;
+  --v55-choice-selected-bg: #f9f9f9;
+  --v55-choice-selected-border: #202020;
   --v55-focus-ring: #8b8b8b;
   --v55-focus-width: 2px;
   --v55-focus-offset: 3px;
@@ -190,6 +195,8 @@
   --v55-onboard-text-max: 560px;
   --v55-onboard-btn-min: 52px;
   --v55-onboard-choice-min: 66px;
+  --v55-onboard-choice-pad-y: 13px;
+  --v55-onboard-choice-pad-x: 17px;
   --v55-onboard-mark-gap: 25px;
 
   /* Bề rộng nội dung/chat (selector hiệu lực trong HTML) */
@@ -214,6 +221,7 @@
   --v55-pad-sidebar: 17px;
   --v55-pad-sidebar-content: 14px;
   --v55-intro-pad-top: 26px;
+  --v55-intro-pad-bottom: 50px;
 
   /* Bo góc */
   --v55-radius-sm: 9px;
@@ -281,6 +289,8 @@
     --v55-font-title: 17px;
     --v55-hero-title: 34px;
     --v55-hero-sub: 16px;
+    --v55-intro-pad-top: 25px;
+    --v55-intro-pad-bottom: 28px;
   }
 }
 
@@ -290,6 +300,11 @@
     --v55-onboard-gutter: 38px;
     --v55-onboard-head: 54px;
     --v55-onboard-mark-gap: 17px;
+    --v55-onboard-choice-min: 55px;
+    --v55-onboard-choice-pad-y: 9px;
+    --v55-onboard-choice-pad-x: 13px;
+    --v55-intro-pad-top: 20px;
+    --v55-intro-pad-bottom: 25px;
     --v55-pad-topbar-x-start: 11px;
     --v55-pad-topbar-x-end: 11px;
     --v55-font-h1: 30px;
@@ -303,6 +318,7 @@
 @media (max-height: 690px) {
   [data-v55-preview] {
     --v55-intro-pad-top: 12px;
+    --v55-intro-pad-bottom: 0;
     --v55-hero-title: 28px;
     --v55-hero-sub: 14px;
     --v55-onboard-mark-gap: 8px;
