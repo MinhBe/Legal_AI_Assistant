@@ -4,7 +4,11 @@ Mọi lời gọi API của giao diện đi qua apiFetch, kể cả luồng chat
 để máy chủ luôn biết ai đang hỏi. Bật/tắt kiểm tra quyền là ở máy chủ (AUTH_REQUIRED).
 */
 
-export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "";
+/* Bản online (VERCEL_DEMO): web và API cùng origin qua rewrite /api/:path* của Next,
+   nên mọi lời gọi dùng đường dẫn tương đối. Cờ bật thì bỏ qua cả base cũ trong môi trường. */
+export const VERCEL_DEMO = process.env.NEXT_PUBLIC_VERCEL_DEMO === "true";
+
+export const API_BASE = VERCEL_DEMO ? "" : process.env.NEXT_PUBLIC_API_BASE_URL || "";
 
 const TOKEN_KEY = "lawvn_token";
 const CLIENT_KEY = "lawvn_client_id";
