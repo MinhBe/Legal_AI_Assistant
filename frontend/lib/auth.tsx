@@ -90,6 +90,8 @@ export function useAuth(): AuthValue {
 /** Cửa giao diện cho trang chỉ dành cho admin/dev; API vẫn từ chối nếu thiếu quyền. */
 export function RequirePerm({ perm, children }: { perm: string; children: React.ReactNode }) {
   const { user, ready, can } = useAuth();
+  // Bản demo tĩnh không có backend: chỉ xem dữ liệu công khai đã chụp sẵn, nên mở cửa giao diện.
+  if (process.env.NEXT_PUBLIC_STATIC_DEMO === "1") return <>{children}</>;
   if (!ready) return null;
   if (can(perm)) return <>{children}</>;
   return (
