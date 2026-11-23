@@ -349,14 +349,16 @@ export default function LawyerWorkspace({
                   <div className="role-list">
                     <div className="role-list-item">
                       <div className="role-title">Phương án 1 — Thương lượng trước</div>
-                      <div className="role-muted">{deskCase.detail.summary}</div>
+                      <div className="role-muted">
+                        Chuẩn bị văn bản yêu cầu làm rõ căn cứ chấm dứt và các khoản quyền lợi.
+                      </div>
                     </div>
                     <div className="role-list-item">
                       <div className="role-title">
                         Phương án 2 — Khiếu nại / yêu cầu xử lý
                       </div>
                       <div className="role-muted">
-                        Chỉ xem xét sau khi bổ sung hồ sơ: {deskCase.detail.missing_info}
+                        Chỉ xem xét sau khi bổ sung hồ sơ, làm rõ sự kiện và căn cứ pháp lý.
                       </div>
                     </div>
                   </div>

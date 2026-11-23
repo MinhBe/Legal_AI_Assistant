@@ -5,7 +5,8 @@
  * Chỉ gồm phần nhỏ, thuần trình bày cho danh sách, badge, tóm tắt và nguồn:
  * không state, không đọc/ghi store, không quyết định nghiệp vụ. Nội dung lấy
  * nguyên từ `Case` của snapshot dùng chung; tham chiếu chưa kiểm chứng luôn
- * giữ nhãn `[cần đối chiếu]` của dữ liệu mẫu. */
+ * giữ nhãn `[cần đối chiếu]` của dữ liệu mẫu, kèm cảnh báo phải kiểm tra bản gốc và ngày
+ * hiệu lực như V5.5. */
 
 import type { Case, RiskLevel } from "@/lib/data/types";
 
@@ -72,18 +73,23 @@ export function CaseQueueItem({
   );
 }
 
-/** Danh sách văn bản/nguồn tham chiếu; giữ nguyên cờ chưa kiểm chứng. */
+/** Danh sách văn bản/nguồn tham chiếu; giữ nguyên cờ chưa kiểm chứng và
+ * cảnh báo của V5.5 rằng phải kiểm tra bản gốc cùng ngày hiệu lực. */
 export function SourceRefs({ refs }: { refs: string[] }) {
-  if (refs.length === 0) {
-    return <div className="role-hint">Chưa có văn bản tham chiếu [cần đối chiếu].</div>;
-  }
   return (
-    <ul className="role-sources">
-      {refs.map((ref) => (
-        <li key={ref}>
-          {ref.includes("[cần đối chiếu]") ? ref : `${ref} · [cần đối chiếu]`}
-        </li>
-      ))}
-    </ul>
+    <>
+      {refs.length === 0 ? (
+        <div className="role-hint">Chưa có văn bản tham chiếu [cần đối chiếu].</div>
+      ) : (
+        <ul className="role-sources">
+          {refs.map((ref) => (
+            <li key={ref}>
+              {ref.includes("[cần đối chiếu]") ? ref : `${ref} · [cần đối chiếu]`}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="role-hint">Cần đối chiếu bản gốc và ngày hiệu lực.</div>
+    </>
   );
 }
