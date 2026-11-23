@@ -20,8 +20,13 @@ import { ChatStreamError, streamChat } from "@/lib/sse";
 /** Chờ tối đa ngần này tới token nội dung đầu tiên trước khi coi là máy chủ không trả lời. */
 export const FIRST_TOKEN_TIMEOUT_MS = 8000;
 
+/** Sau khi đóng luồng thật, chờ thêm ngần này để luồng kịp báo lỗi mang mã HTTP. */
+const ABORT_GRACE_MS = 250;
+
 /** Câu trả lời đang dựng, báo dần cho UI qua onSnapshot. */
 export type CustomerChatSnapshot = {
+  /* Nguồn của nội dung: 'live' từ máy chủ, 'recording' từ bản ghi câu mẫu. */
+  source: "live" | "recording";
   answer: string;
   step: string | null;
   citations: Citation[];
@@ -71,7 +76,7 @@ type DemoSample = { id: string; question: string };
 type RecordedEvent = { event: string; data: any };
 
 function emptySnapshot(): CustomerChatSnapshot {
-  return { answer: "", step: null, citations: [], timeframe: null };
+  return { source: "live", answer: "", step: null, citations: [], timeframe: null };
 }
 
 /** Câu mẫu khớp chính xác (sau trim) với lib/demo/cases.json — điều kiện duy nhất để phát lại. */
@@ -85,15 +90,36 @@ async function matchSample(question: string): Promise<DemoSample | null> {
   }
 }
 
-/** Bản ghi là tệp tĩnh trong /public nên không đi qua API_BASE của backend. */
-async function loadRecording(caseId: string): Promise<RecordedEvent[] | null> {
+/** Chỉ giữ event đúng dạng {event: string, data}; phần tử hỏng/xuống dòng lạc bị loại. */
+function normalizeEvents(raw: unknown): RecordedEvent[] | null {
+  if (!Array.isArray(raw)) return null;
+  return raw.filter(
+    (e): e is RecordedEvent =>
+      !!e && typeof e === "object" && typeof (e as RecordedEvent).event === "string",
+  );
+}
+
+/** Bản ghi là tệp tĩnh trong /public nên không đi qua API_BASE của backend.
+    Tải có signal + hạn chờ: hủy giữa chừng hay tệp treo đều trả null, không treo bên gọi. */
+async function loadRecording(
+  caseId: string,
+  signal?: AbortSignal,
+  timeoutMs = FIRST_TOKEN_TIMEOUT_MS,
+): Promise<RecordedEvent[] | null> {
+  if (signal?.aborted) return null;
+  const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(`/demo/${caseId}.json`, { credentials: "omit" });
+    const res = await fetch(`/demo/${caseId}.json`, { credentials: "omit", signal: ctrl.signal });
     if (!res.ok) return null;
-    const data = await res.json();
-    return Array.isArray(data?.events) ? (data.events as RecordedEvent[]) : null;
+    return normalizeEvents((await res.json())?.events);
   } catch {
-    return null;
+    return null;  // thiếu/hỏng/bị hủy/quá hạn: bên gọi trả lỗi tiếng Việt, không treo
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
   }
 }
 
@@ -115,7 +141,8 @@ export async function runCustomerChat(opts: RunCustomerChatOptions): Promise<Cus
   let streamError = false;
   let cancelled = false;
   let timedOut = false;
-  let quiet = false;  // true khi đã ngừng đẩy snapshot (xong, hoặc đã hủy)
+  let quiet = false;  // true khi không đẩy snapshot nữa (đang chờ xử lý, đã hủy, đã xong)
+  let acceptLive = true;  // false khi đã bỏ lần gọi thật: không nhận event muộn nữa
 
   const emit = () => {
     if (quiet || cancelled) return;
@@ -139,9 +166,11 @@ export async function runCustomerChat(opts: RunCustomerChatOptions): Promise<Cus
       gotContent = true;
       snapshot = { ...snapshot, answer: snapshot.answer + text };
     } else if (event === "citation") {
-      snapshot = { ...snapshot, citations: [...snapshot.citations, data as Citation] };
+      if (data && typeof data === "object") {
+        snapshot = { ...snapshot, citations: [...snapshot.citations, data as Citation] };
+      }
     } else if (event === "timeframe") {
-      snapshot = { ...snapshot, timeframe: data as TimeFrame };
+      if (data && typeof data === "object") snapshot = { ...snapshot, timeframe: data as TimeFrame };
     } else if (event === "done") {
       snapshot = { ...snapshot, step: null };
     } else if (event === "error") {
@@ -152,17 +181,22 @@ export async function runCustomerChat(opts: RunCustomerChatOptions): Promise<Cus
     emit();
   };
 
-  /* Phát lại bản ghi: bỏ snapshot dở của lần gọi thật, đánh dấu recording từ đầu.
+  /* Phát lại bản ghi: bỏ snapshot dở của lần gọi thật, đánh dấu recording ngay snapshot đầu.
      Bản ghi thiếu/hỏng thì trả null để bên gọi trả lỗi, không treo. */
   async function replay(caseId: string): Promise<CustomerChatResult | null> {
-    const events = await loadRecording(caseId);
+    acceptLive = false;  // event muộn của lần gọi thật không được trộn vào bản ghi
+    const events = await loadRecording(caseId, opts.signal, timeoutMs);
+    if (cancelled || opts.signal?.aborted) return { status: "cancelled" };
     if (!events || !hasContent(events)) return null;
-    snapshot = emptySnapshot();
+    snapshot = { ...emptySnapshot(), source: "recording" };
     gotContent = false;
     streamError = false;
     quiet = false;
-    emit();  // UI thấy ngay câu trả lời trống của bản ghi, không còn dở dang của lần thật
-    for (const ev of events) consume(ev.event, ev.data);
+    emit();  // snapshot đầu của bản ghi đã mang dấu recording, không còn dở dang của lần thật
+    for (const ev of events) {
+      if (cancelled || opts.signal?.aborted) return { status: "cancelled" };
+      consume(ev.event, ev.data);
+    }
     quiet = true;
     return { status: "recording", caseId, snapshot };
   }
@@ -185,26 +219,33 @@ export async function runCustomerChat(opts: RunCustomerChatOptions): Promise<Cus
 
   const ctrl = new AbortController();
   let timer: ReturnType<typeof setTimeout> | null = null;
-  let rejectRace: ((reason: unknown) => void) | null = null;
+  let graceTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const race = new Promise<never>((_, reject) => {
-    rejectRace = reject;
+  /* Hết hạn chờ token đầu: đóng luồng thật. Luồng không tự đóng trong một nhịp ngắn
+     (máy chủ treo hẳn) thì coi như mất phản hồi — nhưng luồng nào kịp báo lỗi mang mã
+     HTTP thì mã đó vẫn được giữ, nên 401/403/429 không bị biến thành "quá lâu". */
+  const timeout = new Promise<"timeout">((resolve) => {
     timer = setTimeout(() => {
       timedOut = true;
-      ctrl.abort();  // đóng luồng thật để không đọc tiếp
-      reject(new Error("first-token-timeout"));
+      ctrl.abort();
+      graceTimer = setTimeout(() => resolve("timeout"), ABORT_GRACE_MS);
     }, timeoutMs);
   });
+
+  let settleAborted: (() => void) | null = null;
+  const aborted = new Promise<"aborted">((resolve) => { settleAborted = () => resolve("aborted"); });
 
   const onAbort = () => {
     cancelled = true;
     quiet = true;  // hủy thì không đẩy snapshot nữa
+    acceptLive = false;
     ctrl.abort();
-    rejectRace?.(new Error("cancelled"));
+    settleAborted?.();  // trả cancelled ngay, không chờ hết hạn chờ token đầu
   };
   opts.signal?.addEventListener("abort", onAbort, { once: true });
 
   const stream = streamChat(API_BASE, body, (event, data) => {
+    if (!acceptLive) return;  // hủy trước / đã chuyển sang bản ghi
     consume(event, data);
     if (gotContent && timer) {
       clearTimeout(timer);  // đã có chữ: hết hạn chờ token đầu
@@ -219,46 +260,54 @@ export async function runCustomerChat(opts: RunCustomerChatOptions): Promise<Cus
 
   let failure: unknown = null;
   try {
-    await Promise.race([stream, race]);
-  } catch (e) {
-    failure = e;
+    try {
+      await Promise.race([stream, timeout, aborted]);
+    } catch (e) {
+      failure = e;
+    } finally {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      quiet = true;  // chỉ bản ghi (nếu có) mới đẩy snapshot tiếp
+    }
+
+    if (cancelled) return { status: "cancelled" };
+
+    const status = failure instanceof ChatStreamError ? failure.status : 0;
+    // từ chối / hạn mức: không bao giờ phát lại bản ghi
+    if (status === 401 || status === 403) {
+      return { status: "error", message: MESSAGES.denied, retryable: true, snapshot };
+    }
+    if (status === 429) {
+      return { status: "error", message: MESSAGES.quota, retryable: true, snapshot };
+    }
+
+    if (failure || streamError || timedOut) {
+      // đã có chữ: giữ phần đã nhận, không trộn bản ghi vào
+      if (gotContent) {
+        return { status: "error", message: MESSAGES.partial, retryable: true, snapshot };
+      }
+      // Chỉ lỗi đủ điều kiện mới phát lại: không có phản hồi HTTP (offline), 5xx, quá chậm,
+      // no-LLM. 4xx khác (400/422…) và event error của máy chủ thì không.
+      const replayable = !streamError && (status === 0 || status >= 500);
+      if (replayable && sample) {
+        const replayed = await replay(sample.id);
+        if (replayed) return replayed;
+        return { status: "error", message: MESSAGES.recording, retryable: true, snapshot };
+      }
+      return {
+        status: "error",
+        message: timedOut ? MESSAGES.timeout : MESSAGES.server,
+        retryable: true,
+        snapshot,
+      };
+    }
+    if (!gotContent) {
+      return { status: "error", message: MESSAGES.noContent, retryable: true, snapshot };
+    }
+    return { status: "live", threadId, snapshot };
   } finally {
     if (timer) clearTimeout(timer);
-    timer = null;
+    if (graceTimer) clearTimeout(graceTimer);
     opts.signal?.removeEventListener("abort", onAbort);
-    quiet = true;
   }
-
-  if (cancelled) return { status: "cancelled" };
-
-  const status = failure instanceof ChatStreamError ? failure.status : 0;
-  // từ chối / hạn mức: không bao giờ phát lại bản ghi
-  if (status === 401 || status === 403) {
-    return { status: "error", message: MESSAGES.denied, retryable: true, snapshot };
-  }
-  if (status === 429) {
-    return { status: "error", message: MESSAGES.quota, retryable: true, snapshot };
-  }
-  if (failure || streamError) {
-    // đã có chữ: giữ phần đã nhận, không trộn bản ghi vào
-    if (gotContent) {
-      return { status: "error", message: MESSAGES.partial, retryable: true, snapshot };
-    }
-    // offline / 5xx / quá chậm / no-LLM trước khi có chữ: chỉ phát lại câu mẫu khớp chính xác
-    if (sample) {
-      const replayed = await replay(sample.id);
-      if (replayed) return replayed;
-      return { status: "error", message: MESSAGES.recording, retryable: true, snapshot };
-    }
-    return {
-      status: "error",
-      message: timedOut ? MESSAGES.timeout : MESSAGES.server,
-      retryable: true,
-      snapshot,
-    };
-  }
-  if (!gotContent) {
-    return { status: "error", message: MESSAGES.noContent, retryable: true, snapshot };
-  }
-  return { status: "live", threadId, snapshot };
 }

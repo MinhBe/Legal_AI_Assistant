@@ -75,7 +75,9 @@ export function apiFetch(
     if (!headers.has(name)) headers.set(name, value);
   }
   if (opts.anonymous) {
-    // credentials: 'omit' thắng cả khi init có credentials riêng — không gửi cookie phiên
+    // credentials: 'omit' thắng cả khi init có credentials riêng — không gửi cookie phiên.
+    // Bỏ Authorization do bên gọi tự đặt: khách công khai không bao giờ mang token đăng nhập.
+    headers.delete("Authorization");
     return fetch(url, { ...init, headers, credentials: "omit" });
   }
   return fetch(url, { ...init, headers });

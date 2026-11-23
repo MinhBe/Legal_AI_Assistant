@@ -218,6 +218,7 @@ test("(a) live: token, trích dẫn, khung thời gian, thread ID; không mang d
   // kết quả live mang đủ nội dung và thread ID cho lượt sau
   assert.equal(result.status, "live");
   assert.equal(result.threadId, "thread-tong-hop-1");
+  assert.equal(result.snapshot.source, "live");  // nội dung từ máy chủ, không phải bản ghi
   assert.equal(result.snapshot.answer, "Trả lời tổng hợp.");
   assert.deepEqual(result.snapshot.citations, [citation]);
   assert.deepEqual(result.snapshot.timeframe, timeframe);
@@ -270,6 +271,25 @@ test("(b) 5xx với câu mẫu: phát lại bản ghi, đánh dấu recording", 
 
   // không lộ lỗi nội bộ ở bất kỳ snapshot nào
   assert.ok(snaps.every((s) => !s.answer.includes("stack-loi-noi-bo")));
+
+  // snapshot ĐẦU của bản ghi đã mang dấu recording (bên gọi không phải chờ hết nội dung)
+  assert.equal(snaps[0].source, "recording");
+  assert.equal(snaps[0].answer, "");
+  assert.ok(snaps.length > 1);
+  assert.equal(result.snapshot.source, "recording");
+});
+
+test("(b) 400 với câu mẫu: không phát lại bản ghi", async (t) => {
+  const calls = useFetch(t, apiAndRecording(() => jsonResponse(400, {
+    detail: "du-lieu-khong-hop-le-tong-hop",
+  })));
+
+  const result = await runCustomerChat({ question: SAMPLE.question });
+
+  assert.equal(result.status, "error");
+  assert.equal(result.snapshot.source, "live");
+  assert.equal(result.snapshot.answer, "");
+  assert.deepEqual(calls.map((c) => c.url), ["/api/chat"]);  // không đọc /demo
 });
 
 test("(b) 5xx với câu tự nhập: không mượn bản ghi, lỗi tiếng Việt thử lại được", async (t) => {
@@ -302,8 +322,16 @@ test("(b) rơi mạng trước khi có chữ, câu mẫu: phát lại và bỏ s
   // lần gọi thật đã báo bước, rồi bản ghi thay hẳn bằng snapshot trống (bỏ phần dở)
   assert.equal(snaps[0].step, "Đang tra cứu văn bản");
   assert.equal(snaps[0].answer, "");
-  assert.deepEqual(snaps[1], { answer: "", step: null, citations: [], timeframe: null });
+  assert.equal(snaps[1].source, "recording");  // dấu bản ghi có ngay từ snapshot đầu
+  assert.deepEqual(snaps[1], {
+    source: "recording",
+    answer: "",
+    step: null,
+    citations: [],
+    timeframe: null,
+  });
   assert.equal(result.snapshot.step, null);
+  assert.equal(result.snapshot.source, "recording");
 });
 
 test("(b) chờ quá lâu với câu mẫu: phát lại bản ghi, không treo", async (t) => {
@@ -346,6 +374,25 @@ test("(c) 429 không phát lại bản ghi", async (t) => {
   assert.deepEqual(calls.map((c) => c.url), ["/api/chat"]);  // không đọc /demo
 });
 
+test("(c) 429 có body chưa đọc xong lúc quá hạn: vẫn là hạn mức, không phát lại", async (t) => {
+  // thân lỗi không bao giờ xong: quá hạn chờ token đầu không được che mất mã 429
+  const calls = useFetch(t, apiAndRecording(() => new Response(new ReadableStream({}), {
+    status: 429,
+    headers: { "Content-Type": "application/json" },
+  })));
+
+  const started = Date.now();
+  const result = await runCustomerChat({
+    question: SAMPLE.question,
+    firstTokenTimeoutMs: 30,
+  });
+
+  assert.equal(result.status, "error");
+  assert.match(result.message, /lượt hỏi/);
+  assert.deepEqual(calls.map((c) => c.url), ["/api/chat"]);  // không đọc /demo
+  assert.ok(Date.now() - started < 2000);
+});
+
 test("(c) 401 và 403 không phát lại bản ghi", async (t) => {
   let status = 401;
   const calls = useFetch(t, () => jsonResponse(status, { detail: "khong-duoc-phep" }));
@@ -381,6 +428,50 @@ test("(c) hủy chủ động: cancelled, không phát lại, không đẩy snap
   const already = await runCustomerChat({ question: SAMPLE.question, signal: AbortSignal.abort() });
   assert.equal(already.status, "cancelled");
   assert.equal(calls.length, 1);
+});
+
+test("(c) hủy khi đang tải bản ghi: cancelled, không đẩy snapshot bản ghi", async (t) => {
+  const snaps = [];
+  let landRecording;
+  const recordingPending = new Promise((resolve) => { landRecording = resolve; });
+  const calls = useFetch(t, (url) => {
+    if (url.startsWith("/demo/")) return recordingPending;  // bản ghi về muộn
+    return hangingResponse();
+  });
+  const controller = new AbortController();
+
+  const pending = runCustomerChat({
+    question: SAMPLE.question,
+    signal: controller.signal,
+    firstTokenTimeoutMs: 20,
+    onSnapshot: (s) => snaps.push(s),
+  });
+  // chờ adapter rơi vào lượt tải bản ghi rồi mới hủy
+  const deadline = Date.now() + 2000;
+  while (!calls.some((c) => c.url.startsWith("/demo/")) && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  assert.ok(calls.some((c) => c.url.startsWith("/demo/")));
+  controller.abort();
+  landRecording(new Response(JSON.stringify(SAMPLE_RECORDING), { status: 200 }));
+  const result = await pending;
+
+  assert.equal(result.status, "cancelled");
+  assert.equal(snaps.length, 0);  // không đẩy 13-14 snapshot của bản ghi sau khi hủy
+});
+
+test("bản ghi hỏng ({events:[null]}) trả lỗi tiếng Việt, không ném TypeError", async (t) => {
+  useFetch(t, (url) => {
+    if (url.startsWith("/demo/")) return jsonResponse(200, { events: [null] });
+    return jsonResponse(503, { detail: "loi-noi-bo-tong-hop" });
+  });
+
+  const result = await runCustomerChat({ question: SAMPLE.question });
+
+  assert.equal(result.status, "error");
+  assert.equal(result.retryable, true);
+  assert.match(result.message, /Bạn thử lại/);
+  assert.equal(result.snapshot.answer, "");
 });
 
 test("(d) lỗi sau khi đã có chữ: giữ phần đã nhận, không trộn bản ghi", async (t) => {
@@ -423,4 +514,14 @@ test("(e) apiFetch mặc định vẫn mang danh tính đăng nhập; anonymous 
   assert.equal(anonymous.get("authorization"), null);
   assert.equal(anonymous.get("x-client-id"), CLIENT_FAKE);
   assert.equal(calls[1].init.credentials, "omit");
+
+  // bên gọi tự truyền Authorization cũng bị bỏ: khách công khai không mang token
+  await apiFetch(
+    "/api/echo",
+    { headers: { Authorization: `Bearer ${TOKEN_FAKE}`, "X-Client-Id": CLIENT_FAKE } },
+    { anonymous: true },
+  );
+  const stripped = new Headers(calls[2].init.headers);
+  assert.equal(stripped.get("authorization"), null);
+  assert.equal(stripped.get("x-client-id"), CLIENT_FAKE);
 });

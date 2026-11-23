@@ -16,6 +16,32 @@ export class ChatStreamError extends Error {
   }
 }
 
+/** Chờ tối đa ngần này để đọc {"detail": ...} của phản hồi lỗi trước khi bỏ qua phần thân. */
+const ERROR_BODY_GRACE_MS = 3000;
+
+/** Đọc `detail` của phản hồi lỗi; body chậm/hỏng/abort thì trả "" để không mất mã HTTP. */
+function readErrorDetail(res: Response, signal?: AbortSignal): Promise<string> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve("");
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let done = false;
+    const finish = (detail: string) => {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      resolve(detail);
+    };
+    const onAbort = () => finish("");
+    timer = setTimeout(() => finish(""), ERROR_BODY_GRACE_MS);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    res.json().then(
+      (json: any) => finish(typeof json?.detail === "string" ? json.detail : ""),
+      () => finish(""),
+    );
+  });
+}
+
 export async function streamChat(
   apiBase: string,
   body: Record<string, unknown>,
@@ -30,9 +56,9 @@ export async function streamChat(
     signal,
   }, opts);
   if (!res.ok || !res.body) {
-    // 429/401: máy chủ trả {"detail": ...} — chuyển nguyên văn để chat hiện đúng lý do
-    let detail = "";
-    try { detail = (await res.json()).detail || ""; } catch { /* không phải JSON */ }
+    // 429/401: máy chủ trả {"detail": ...} — chuyển nguyên văn để chat hiện đúng lý do.
+    // Không để việc chờ thân lỗi che mất mã HTTP đã nhận: hết thời gian chờ thì vẫn ném lỗi mang status.
+    const detail = await readErrorDetail(res, signal);
     throw new ChatStreamError(detail || `Chat request failed: ${res.status}`, res.status);
   }
 
