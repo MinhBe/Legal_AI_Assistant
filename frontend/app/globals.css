@@ -176,7 +176,7 @@ html, body {
   padding: 7px 0 4px; max-height: 160px; min-height: 24px; width: 100%;
 }
 .send {
-  width: var(--target-touch); height: var(--target-touch); border-radius: 10px; border: none; cursor: pointer;
+  width: 36px; height: 36px; border-radius: 10px; border: none; cursor: pointer;
   background: var(--primary); color: var(--primary-foreground);
   display: grid; place-items: center; flex-shrink: 0;
 }
@@ -1628,7 +1628,7 @@ a.calc-chip:hover { color: var(--foreground); background: var(--muted); }
 /* ---- voice intake: ghi âm, kéo thả, duyệt làm mờ ---- */
 .composer-tools { display: flex; gap: 6px; align-items: flex-end; }
 .tool-btn {
-  width: var(--target-touch); height: var(--target-touch); border-radius: var(--radius); border: 1px solid var(--border);
+  width: 40px; height: 40px; border-radius: var(--radius); border: 1px solid var(--border);
   background: var(--card); color: var(--foreground); cursor: pointer; font-size: 16px;
 }
 .tool-btn:hover { background: var(--muted); }
@@ -1726,7 +1726,7 @@ a.calc-chip:hover { color: var(--foreground); background: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .coach-spot { animation: none; } }
 
 /* ---- đọc bằng giọng nói trong ô hỏi ---- */
-.mic-btn { width: var(--target-touch); height: var(--target-touch); border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--foreground); cursor: pointer; flex-shrink: 0; font-size: 16px; }
+.mic-btn { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--foreground); cursor: pointer; flex-shrink: 0; font-size: 16px; }
 .mic-btn:hover { background: var(--muted); }
 .mic-btn.on { background: var(--destructive); border-color: var(--destructive); color: #fff; animation: mic-pulse 1.2s ease-in-out infinite; }
 @keyframes mic-pulse { 50% { box-shadow: 0 0 0 6px oklch(0.577 0.245 27.325 / 25%); } }
@@ -1830,59 +1830,364 @@ a.calc-chip:hover { color: var(--foreground); background: var(--muted); }
    Scope: [data-app-shell]
    Tokens: --shell-sidebar (288px), --shell-rail (72px), --shell-header (60px),
            --shell-chat-max (920px), --target-touch (44px)
+   < 1200px: sidebar là drawer phủ, đóng mặc định, mở bằng hamburger.
+   >= 1200px: sidebar 288px hoặc rail 72px trong luồng trang.
+   >= 1440px: vùng chat/composer rộng tối đa --shell-chat-max, căn giữa.
    ================================================================ */
 
 [data-app-shell] {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: var(--app-bg);
 }
 
-/* ---- Sidebar / Rail ---- */
+/* Hiển thị của sidebar/rail do CSS quyết định (data-state / data-collapsed),
+   không dựa vào JS đo màn hình, để lần vẽ đầu tiên đã đúng bên. */
+
+/* ---- Sidebar: drawer phủ ở < 1200px, đóng mặc định ---- */
 [data-app-shell] .app-shell-sidebar {
-  width: var(--shell-sidebar);
-  flex-shrink: 0;
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 60;
+  width: min(var(--shell-sidebar), 100vw);
+  display: none;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-16) var(--space-12);
   background: var(--background);
   border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  padding: var(--space-16) var(--space-12);
-  gap: var(--space-16);
-  overflow-y: auto;
-  height: 100%;
-  position: sticky;
-  top: 0;
+  box-shadow: 0 12px 32px oklch(0 0 0 / 18%);
+  overflow: hidden;
 }
 
-[data-app-shell] .app-shell-rail-toggle {
+[data-app-shell] .app-shell-sidebar[data-state="drawer-open"] { display: flex; }
+
+/* ---- Sidebar: cột trong luồng ở >= 1200px ---- */
+@media (min-width: 1200px) {
+  [data-app-shell] .app-shell-sidebar {
+    position: static;
+    width: var(--shell-sidebar);
+    height: auto;
+    z-index: auto;
+    box-shadow: none;
+    display: flex;
+  }
+
+  [data-app-shell] .app-shell-sidebar[data-collapsed="true"] { display: none; }
+}
+
+[data-app-shell] .app-shell-drawer-header {
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: var(--shell-rail);
-  height: 100%;
-  min-height: 100vh;
-  background: var(--background);
-  border-right: 1px solid var(--border);
-  cursor: pointer;
-  color: var(--muted-foreground);
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding-bottom: var(--space-12);
+  border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
 
-[data-app-shell] .app-shell-rail-toggle:hover {
+[data-app-shell] .app-shell-drawer-title {
+  font-weight: 600;
+  font-size: var(--font-label);
+  color: var(--foreground);
+}
+
+[data-app-shell] .app-shell-drawer-close,
+[data-app-shell] .app-shell-sidebar-close {
+  width: var(--target-touch);
+  height: var(--target-touch);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: var(--radius);
+  border: none;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+[data-app-shell] .app-shell-drawer-close:hover,
+[data-app-shell] .app-shell-sidebar-close:hover {
   background: var(--muted);
   color: var(--foreground);
 }
 
-[data-app-shell] .app-shell-rail {
+/* Nút thu gọn chỉ có nghĩa ở desktop; dưới 1200px đã ẩn bằng display:none. */
+[data-app-shell] .app-shell-sidebar-close { display: none; }
+
+@media (min-width: 1200px) {
+  [data-app-shell] .app-shell-drawer-header { display: none; }
+
+  [data-app-shell] .app-shell-sidebar-close {
+    display: grid;
+    margin-top: auto;
+    align-self: center;
+  }
+}
+
+/* Vùng cuộn duy nhất của sidebar (không lồng cuộn với danh sách thread). */
+[data-app-shell] .app-shell-sidebar-body {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  width: var(--shell-rail);
-  min-height: 100vh;
+  gap: var(--space-12);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+[data-app-shell] .app-shell-sidebar-body > * { flex-shrink: 0; }
+
+/* ---- Nội dung sidebar (brand, tài khoản, link, thread) ---- */
+[data-app-shell] .sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-4) 0;
+}
+
+[data-app-shell] .sidebar-logo {
+  width: var(--space-32);
+  height: var(--space-32);
+  border-radius: var(--space-8);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 15px;
   flex-shrink: 0;
 }
 
-/* ---- Main content area ---- */
+[data-app-shell] .sidebar-name { font-weight: 600; font-size: var(--font-label); line-height: 1.2; }
+[data-app-shell] .sidebar-sub { font-size: 11px; color: var(--muted-foreground); }
+
+[data-app-shell] .sidebar-auth {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-8) 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+[data-app-shell] .sidebar-auth-who {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+[data-app-shell] .sidebar-auth-role { font-weight: 400; color: var(--muted-foreground); }
+
+[data-app-shell] .sidebar-auth-tag {
+  font-size: 9px;
+  letter-spacing: .06em;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+[data-app-shell] .sidebar-auth-tag.vip { background: var(--appr-btn); }
+
+[data-app-shell] .sidebar-auth-logout,
+[data-app-shell] .sidebar-auth-login {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-touch);
+  padding: 0 var(--space-12);
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--muted);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+[data-app-shell] .sidebar-auth-logout:hover,
+[data-app-shell] .sidebar-auth-login:hover { background: var(--accent); }
+
+[data-app-shell] .sidebar-auth-quota,
+[data-app-shell] .sidebar-auth-banner {
+  width: 100%;
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+
+[data-app-shell] .sidebar-auth-banner { font-style: italic; }
+
+[data-app-shell] .sidebar-new-chat {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  width: 100%;
+  min-height: var(--target-touch);
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--font-label);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+[data-app-shell] .sidebar-new-chat:hover { background: var(--muted); }
+
+[data-app-shell] .sidebar-quick-links {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+[data-app-shell] .sidebar-quick-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--target-touch);
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+  font-size: var(--font-label);
+  text-decoration: none;
+}
+
+[data-app-shell] .sidebar-quick-btn:hover { background: var(--muted); color: var(--foreground); }
+
+[data-app-shell] .sidebar-intel-badge {
+  margin-left: auto;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--destructive);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 18px;
+}
+
+[data-app-shell] .sidebar-label {
+  padding: 0 var(--space-4);
+  font-size: 11px;
+  color: var(--muted-foreground);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+[data-app-shell] .sidebar-thread-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: visible;
+}
+
+[data-app-shell] .sidebar-thread-empty {
+  padding: var(--space-8) var(--space-4);
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+
+[data-app-shell] .sidebar-thread-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: var(--target-touch);
+  padding: 0 var(--space-8);
+  border-radius: var(--space-8);
+  font-size: 13.5px;
+  color: var(--muted-foreground);
+}
+
+[data-app-shell] .sidebar-thread-item:hover,
+[data-app-shell] .sidebar-thread-item.active { background: var(--muted); color: var(--foreground); }
+[data-app-shell] .sidebar-thread-item.active { font-weight: 500; }
+
+[data-app-shell] .sidebar-thread-title {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-8) 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+[data-app-shell] .sidebar-thread-del {
+  width: var(--target-touch);
+  height: var(--target-touch);
+  flex-shrink: 0;
+  border: none;
+  border-radius: var(--space-4);
+  background: none;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  letter-spacing: 1px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+[data-app-shell] .sidebar-thread-del:hover { background: var(--border); color: var(--destructive); }
+
+[data-app-shell] .sidebar-foot {
+  margin-top: auto;
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+/* ---- Rail 72px (desktop, sidebar thu gọn) ---- */
+[data-app-shell] .app-shell-rail {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  width: var(--shell-rail);
+  flex-shrink: 0;
+  padding: var(--space-8) 0;
+  background: var(--background);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+@media (min-width: 1200px) {
+  [data-app-shell] .app-shell-rail[data-collapsed="true"] { display: flex; }
+}
+
+[data-app-shell] .app-shell-rail-toggle,
+[data-app-shell] .sidebar-rail-new-chat {
+  width: var(--target-touch);
+  height: var(--target-touch);
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+[data-app-shell] .app-shell-rail-toggle:hover,
+[data-app-shell] .sidebar-rail-new-chat:hover { background: var(--muted); color: var(--foreground); }
+
+/* ---- Vùng nội dung chính ---- */
 [data-app-shell] .app-shell-main {
   flex: 1;
   min-width: 0;
@@ -1905,292 +2210,196 @@ a.calc-chip:hover { color: var(--foreground); background: var(--muted); }
 
 [data-app-shell] .app-shell-content {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: var(--space-24) var(--space-16);
 }
 
-/* ---- Chat content centering (wide screens) ---- */
-[data-app-shell].app-shell--wide .app-shell-content {
+/* ---- Vùng chat: cột dọc, chỉ danh sách tin nhắn cuộn ---- */
+[data-app-shell] .app-shell-content.chat-column {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
 }
 
-[data-app-shell].app-shell--wide .app-shell-content > * {
-  max-width: var(--shell-chat-max);
-  width: 100%;
+[data-app-shell] .app-shell-content.chat-column > * { flex-shrink: 0; }
+
+[data-app-shell] .app-shell-content.chat-column > .messages {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
-/* ---- Drawer (mobile/tablet) ---- */
-.app-shell-drawer-overlay {
+/* ---- Vùng đồ thị: cột dọc, .kgv-body lấp phần chiều cao còn lại ---- */
+[data-app-shell] .app-shell-content.kgv-content {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  min-height: 0;
+}
+
+[data-app-shell] .app-shell-content.kgv-content > * { flex-shrink: 0; }
+
+[data-app-shell] .app-shell-content.kgv-content > .kgv-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+[data-app-shell] .app-shell-header .kgv-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- Drawer overlay ---- */
+[data-app-shell] .app-shell-drawer-overlay {
   position: fixed;
   inset: 0;
-  background: oklch(0 0 0 / 45%);
   z-index: 50;
-  display: flex;
-  animation: drawer-fade-in 0.15s ease-out;
+  background: oklch(0 0 0 / 45%);
+  animation: app-shell-fade-in 0.15s ease-out;
 }
 
-@keyframes drawer-fade-in {
+@keyframes app-shell-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 
-.app-shell-drawer {
-  width: min(320px, 100vw);
-  height: 100%;
-  background: var(--background);
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  animation: drawer-slide-in 0.2s ease-out;
+/* ---- Nút trong header ---- */
+[data-app-shell] .app-shell-menu-btn {
+  width: var(--target-touch);
+  height: var(--target-touch);
   flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius);
+  border: none;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
 }
 
-@keyframes drawer-slide-in {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(0); }
-}
+[data-app-shell] .app-shell-menu-btn:hover { background: var(--muted); color: var(--foreground); }
 
-.app-shell-drawer-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-12) var(--space-16);
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-}
-
-.app-shell-drawer-title {
+[data-app-shell] .app-shell-title {
+  flex: 1;
+  min-width: 0;
   font-weight: 600;
   font-size: var(--font-label);
-  color: var(--foreground);
-}
-
-.app-shell-drawer-close {
-  width: var(--target-touch);
-  height: var(--target-touch);
-  border-radius: var(--radius);
-  border: none;
-  background: transparent;
-  color: var(--muted-foreground);
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-}
-
-.app-shell-drawer-close:hover {
-  background: var(--muted);
-  color: var(--foreground);
-}
-
-.app-shell-drawer-content {
-  flex: 1;
-  overflow-y: auto;
-  padding: var(--space-16);
-}
-
-.app-shell-sidebar-body {
-  flex: 1;
-  overflow-y: auto;
-}
-
-/* ---- Sidebar close button (desktop) ---- */
-.app-shell-sidebar-close {
-  margin-top: auto;
-  width: var(--target-touch);
-  height: var(--target-touch);
-  border-radius: var(--radius);
-  border: none;
-  background: transparent;
-  color: var(--muted-foreground);
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  align-self: center;
-}
-
-.app-shell-sidebar-close:hover {
-  background: var(--muted);
-  color: var(--foreground);
-}
-
-/* ---- Header menu button ---- */
-.app-shell-menu-btn {
-  width: var(--target-touch);
-  height: var(--target-touch);
-  border-radius: var(--radius);
-  border: none;
-  background: transparent;
-  color: var(--muted-foreground);
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-
-.app-shell-menu-btn:hover {
-  background: var(--muted);
-  color: var(--foreground);
-}
-
-.app-shell-title {
-  font-weight: 600;
-  font-size: var(--font-label);
-  flex: 1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.app-shell-demo-badge {
-  font-size: 11px;
+[data-app-shell] .app-shell-demo-badge {
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--primary);
   color: var(--primary-foreground);
+  font-size: 11px;
   white-space: nowrap;
 }
 
-.app-shell-nav-group {
+/* Nhóm action phụ: cuộn ngang trong chính nhóm, vẫn Tab/chạm được. */
+[data-app-shell] .app-shell-nav-group {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  flex-wrap: nowrap;
+  min-width: 0;
   overflow-x: auto;
   padding-bottom: var(--space-4);
   margin-bottom: calc(var(--space-4) * -1);
 }
 
-.app-shell-nav-btn {
+[data-app-shell] .app-shell-nav-btn {
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
+  min-height: var(--target-touch);
   padding: var(--space-8) var(--space-12);
-  border-radius: var(--radius);
   border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: var(--background);
   color: var(--muted-foreground);
-  text-decoration: none;
   font-size: var(--font-label);
+  text-decoration: none;
   white-space: nowrap;
-  min-height: var(--target-touch);
 }
 
-.app-shell-nav-btn:hover {
-  background: var(--muted);
-  color: var(--foreground);
-}
+[data-app-shell] .app-shell-nav-btn:hover { background: var(--muted); color: var(--foreground); }
 
-.app-shell-theme-btn {
-  display: flex;
+[data-app-shell] .app-shell-theme-btn {
+  display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  font-size: var(--font-label);
-  font-weight: 500;
-  cursor: pointer;
+  min-height: var(--target-touch);
   padding: var(--space-8) var(--space-12);
-  border-radius: var(--radius);
   border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: var(--background);
   color: var(--muted-foreground);
+  font: inherit;
+  font-size: var(--font-label);
+  font-weight: 500;
   white-space: nowrap;
-  min-height: var(--target-touch);
+  cursor: pointer;
 }
 
-.app-shell-theme-btn:hover {
-  background: var(--muted);
-  color: var(--foreground);
+[data-app-shell] .app-shell-theme-btn:hover { background: var(--muted); color: var(--foreground); }
+
+/* ---- Composer trong shell: vùng bấm 44px + safe-area ---- */
+[data-app-shell] .send,
+[data-app-shell] .tool-btn,
+[data-app-shell] .mic-btn {
+  width: var(--target-touch);
+  height: var(--target-touch);
+  flex-shrink: 0;
 }
 
-/* ---- Composer safe area ---- */
-.composer-wrap {
-  padding-bottom: calc(var(--space-16) + env(safe-area-inset-bottom));
-}
-
-.composer .box {
-  border-radius: var(--radius-composer);
-}
-
-/* ---- Chat column centering (used by Chat page) ---- */
-.chat-column > * {
-  max-width: var(--shell-chat-max);
-  width: 100%;
-}
+[data-app-shell] .composer-wrap { padding-bottom: env(safe-area-inset-bottom); }
+[data-app-shell] .composer .box { min-width: 0; border-radius: var(--radius-composer); }
+[data-app-shell] .composer-tools { flex-shrink: 0; flex-wrap: wrap; }
 
 /* ================================================================
-   Responsive breakpoints
+   Responsive
    ================================================================ */
 
-/* Mobile: < 375px - reduce touch target gaps */
-@media (max-width: 375px) {
-  [data-app-shell] .app-shell-header {
-    gap: var(--space-8);
-    padding: 0 var(--space-12);
-  }
-  .app-shell-nav-btn,
-  .app-shell-theme-btn {
-    padding: var(--space-6) var(--space-8);
-    font-size: 13px;
-  }
-}
-
-/*** Tablet & Mobile: < 768px - drawer ***/
-@media (max-width: 768px) {
-  [data-app-shell] .app-shell-sidebar {
-    display: none;
-  }
-  [data-app-shell] .app-shell-rail-toggle {
-    display: none;
-  }
-  .app-shell-menu-btn {
-    display: grid;
-  }
-}
-
-/*** Desktop: 768px - 1199px - sidebar as drawer ***/
-@media (min-width: 768px) and (max-width: 1199px) {
-  [data-app-shell] .app-shell-sidebar {
-    display: none;
-  }
-  [data-app-shell] .app-shell-rail-toggle {
-    display: none;
-  }
-  .app-shell-menu-btn {
-    display: grid;
-  }
-}
-
-/*** Desktop: ≥ 1200px - sidebar or rail ***/
+/* Nút hamburger: hiện ở < 1200px, ẩn ở desktop. */
 @media (min-width: 1200px) {
-  .app-shell-menu-btn {
-    display: none;
-  }
-  [data-app-shell] .app-shell-sidebar {
-    display: flex;
-  }
-  [data-app-shell] .app-shell-rail-toggle {
-    display: flex;
-  }
+  [data-app-shell] .app-shell-menu-btn { display: none; }
 }
 
-/*** Wide: ≥ 1440px - center chat max 920px ***/
+/* Tablet 768–1199px: drawer rộng hơn mobile một chút. */
+@media (min-width: 768px) and (max-width: 1199px) {
+  [data-app-shell] .app-shell-sidebar { width: min(320px, 100vw); }
+}
+
+/* Mobile < 768px: header gọn, composer sát mép hơn. */
+@media (max-width: 767px) {
+  [data-app-shell] .app-shell-header { gap: var(--space-8); padding: 0 var(--space-12); }
+  [data-app-shell] .app-shell-header .kgv-counts { display: none; }
+  [data-app-shell] .composer { padding: var(--space-8) var(--space-12) var(--space-12); gap: var(--space-8); }
+}
+
+/* Mobile <= 375px: giảm gap thao tác, không thu vùng bấm dưới 44px. */
+@media (max-width: 375px) {
+  [data-app-shell] .app-shell-header { gap: var(--space-4); padding: 0 var(--space-8); }
+  [data-app-shell] .app-shell-nav-btn,
+  [data-app-shell] .app-shell-theme-btn { padding: var(--space-6) var(--space-8); font-size: 13px; }
+  [data-app-shell] .composer { gap: var(--space-4); padding: var(--space-8); }
+}
+
+/* Wide >= 1440px: vùng chat/composer rộng tối đa 920px, căn giữa. */
 @media (min-width: 1440px) {
-  [data-app-shell].app-shell--wide .app-shell-content > * {
+  [data-app-shell] .app-shell-content.chat-column > * {
+    width: 100%;
     max-width: var(--shell-chat-max);
+    margin-inline: auto;
   }
 }
 
-/*** Focus visible for keyboard navigation ***/
 [data-app-shell] *:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
-/*** Reduced motion ***/
 @media (prefers-reduced-motion: reduce) {
-  .app-shell-drawer,
-  .app-shell-drawer-overlay {
-    animation: none;
-  }
+  [data-app-shell] .app-shell-drawer-overlay { animation: none; }
 }
-

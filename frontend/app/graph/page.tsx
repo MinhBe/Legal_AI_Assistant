@@ -257,6 +257,7 @@ function GraphPageInner() {
       sidebar={undefined} // No sidebar for graph page
       defaultSidebarOpen={false}
       className="kgv-app-shell"
+      contentClassName="kgv-content"
     >
       {graphContent}
     </AppShell>

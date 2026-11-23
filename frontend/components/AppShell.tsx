@@ -18,7 +18,7 @@ import {
   type RefObject,
 } from "react";
 
-import { IconChevron, IconMenu } from "@/components/chat/icons";
+import { IconChevron } from "@/components/chat/icons";
 
 export type SidebarSlot = {
   /** Nội dung sidebar khi mở rộng (desktop) và trong drawer (mobile/tablet) */
@@ -65,7 +65,6 @@ type AppShellProps = {
 };
 
 const SIDEBAR_BREAKPOINT = 1200; // px: dưới đây dùng drawer
-const WIDE_BREAKPOINT = 1440; // px: từ đây căn giữa vùng chat max 920px
 
 function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(false);
@@ -108,7 +107,6 @@ export default function AppShell({
   defaultSidebarOpen = true,
 }: AppShellProps) {
   const isDesktop = useMediaQuery(`(min-width: ${SIDEBAR_BREAKPOINT}px)`);
-  const isWide = useMediaQuery(`(min-width: ${WIDE_BREAKPOINT}px)`);
   const [sidebarExpanded, setSidebarExpanded] = useState(defaultSidebarOpen);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -204,10 +202,7 @@ export default function AppShell({
 
   return (
     <ShellContext.Provider value={contextValue}>
-      <div
-        className={`app-shell ${isWide ? "app-shell--wide" : ""} ${className}`.trim()}
-        data-app-shell
-      >
+      <div className={`app-shell ${className}`.trim()} data-app-shell>
         {sidebar && (
           <>
             {/* Overlay đứng trước panel để panel nằm trên; chỉ render khi drawer mở. */}
@@ -219,54 +214,52 @@ export default function AppShell({
               />
             )}
 
-            {/* Một instance duy nhất cho cả sidebar desktop và drawer. */}
+            {/* Một instance duy nhất cho cả sidebar desktop và drawer. Hiển thị do
+                CSS quyết định qua data-state/data-collapsed để không nháy layout
+                khi hydrate; ẩn bằng display:none nên không vào thứ tự Tab. */}
             <aside
               id="app-shell-sidebar"
               ref={sidebarRef}
               className="app-shell-sidebar"
               data-tour="sidebar"
               data-state={isDesktop ? "desktop" : drawerActive ? "drawer-open" : "drawer-closed"}
+              data-collapsed={sidebarExpanded ? "false" : "true"}
               role={drawerActive ? "dialog" : undefined}
               aria-modal={drawerActive ? true : undefined}
               aria-label={drawerActive ? "Thanh bên" : undefined}
               tabIndex={drawerActive ? -1 : undefined}
-              hidden={isDesktop ? !sidebarExpanded : !drawerOpen}
             >
-              {!isDesktop && (
-                <div className="app-shell-drawer-header">
-                  <span className="app-shell-drawer-title">Menu</span>
-                  <button
-                    ref={closeButtonRef}
-                    className="app-shell-drawer-close"
-                    onClick={closeDrawer}
-                    aria-label="Đóng thanh bên"
-                    type="button"
-                  >
-                    <IconClose />
-                  </button>
-                </div>
-              )}
-              <div className="app-shell-sidebar-body">{sidebar.expanded}</div>
-              {isDesktop && (
+              <div className="app-shell-drawer-header">
+                <span className="app-shell-drawer-title">Menu</span>
                 <button
-                  className="app-shell-sidebar-close"
-                  onClick={() => setSidebarExpanded(false)}
-                  aria-label="Thu gọn thanh bên"
-                  aria-expanded={true}
-                  aria-controls="app-shell-sidebar"
-                  title="Thu gọn thanh bên"
+                  ref={closeButtonRef}
+                  className="app-shell-drawer-close"
+                  onClick={closeDrawer}
+                  aria-label="Đóng thanh bên"
                   type="button"
                 >
-                  <IconChevronLeft />
+                  <IconClose />
                 </button>
-              )}
+              </div>
+              <div className="app-shell-sidebar-body">{sidebar.expanded}</div>
+              <button
+                className="app-shell-sidebar-close"
+                onClick={() => setSidebarExpanded(false)}
+                aria-label="Thu gọn thanh bên"
+                aria-expanded={true}
+                aria-controls="app-shell-sidebar"
+                title="Thu gọn thanh bên"
+                type="button"
+              >
+                <IconChevronLeft />
+              </button>
             </aside>
 
             {/* Rail 72px: nút mở lại sidebar + nội dung rail. */}
             <div
               className="app-shell-rail"
               data-state="rail"
-              hidden={!isDesktop || sidebarExpanded}
+              data-collapsed={sidebarExpanded ? "false" : "true"}
             >
               <button
                 className="app-shell-rail-toggle"
