@@ -25,13 +25,17 @@ export default function Composer({ value, placeholder, onChange, onSubmit, onSen
   const [dropped, setDropped] = useState<File[]>([]);
   const [drag, setDrag] = useState(false);
   const [dictating, setDictating] = useState(false);
+  const [finishing, setFinishing] = useState(false);  // đã bấm dừng, đang chờ đoạn cuối
   const [partial, setPartial] = useState("");
   const [micError, setMicError] = useState("");
+  const [micNotice, setMicNotice] = useState("");
   const [fileNotice, setFileNotice] = useState("");
   const [review, setReview] = useState<{ text: string; spans: Span[] } | null>(null);
   const [checking, setChecking] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
   const mic = useRef<LiveMic | null>(null);
+  const micGen = useRef(0);  // số phiên hiện hành; callback mang số khác thì bị bỏ
+  const finishTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const valueRef = useRef(value);
   valueRef.current = value;
   const cursor = useRef<number | null>(null);
@@ -55,19 +59,31 @@ export default function Composer({ value, placeholder, onChange, onSubmit, onSen
     onChange(next);
   };
 
-  const onEvent = (e: SttEvent) => {
+  /** Chỉ callback của phiên hiện hành mới được đổi nội dung hoặc trạng thái mic. */
+  const onEvent = (gen: number, e: SttEvent) => {
+    if (gen !== micGen.current) return;
     if (e.type === "loading") setPartial("Đang khởi động micro (lần đầu khoảng 30 giây)");
     if (e.type === "ready") setPartial("");
     if (e.type === "partial") setPartial(e.text || "");
     if (e.type === "final") { setPartial(""); insertFinal(e.text || ""); }
-    if (e.type === "done") { setPartial(""); setDictating(false); }
-    if (e.type === "error") { setMicError(e.text || "Lỗi chép lời"); setDictating(false); }
+    if (e.type === "done" || e.type === "error") {
+      // phiên này kết thúc: dọn phiên, mở lại gửi tay; không tự gửi
+      if (finishTimer.current) { clearTimeout(finishTimer.current); finishTimer.current = null; }
+      if (VERCEL_DEMO) mic.current = null;
+      setPartial("");
+      setFinishing(false);
+      setDictating(false);
+      if (e.type === "error") setMicError(e.text || "Lỗi chép lời");
+    }
   };
 
   // rời trang (ví dụ bấm Graph) lúc đang nghe: dọn phiên demo, không để nhận dạng chạy tiếp
   // mà người dùng không còn nút dừng; nhánh micro WebSocket ngoài demo giữ nguyên
   useEffect(() => () => {
     if (!VERCEL_DEMO) return;
+    if (finishTimer.current) clearTimeout(finishTimer.current);
+    finishTimer.current = null;
+    micGen.current += 1;  // callback đến sau khi tháo bị bỏ
     const m = mic.current;
     mic.current = null;
     m?.close();
@@ -75,25 +91,49 @@ export default function Composer({ value, placeholder, onChange, onSubmit, onSen
 
   const toggleMic = async () => {
     setMicError("");
+    setMicNotice("");
+    if (finishing) return;  // đang chờ đoạn cuối: chưa cho bật lại mic
     if (dictating) {
       setDictating(false);
-      // giữ đúng phiên vừa dừng: hẹn giờ chỉ đóng phiên cũ, không đóng phiên bật lại trong 4 giây
       const stopping = mic.current;
-      mic.current = null;
-      await stopping?.stop();
-      setTimeout(() => {
+      if (!VERCEL_DEMO) {
+        mic.current = null;
+        await stopping?.stop();
+        setTimeout(() => {
+          stopping?.close();
+          if (!mic.current) setPartial("");
+        }, 4000);
+        return;
+      }
+      // Bản online: «Đang hoàn tất giọng nói» — vẫn nhận final của phiên này tới end/lỗi
+      setFinishing(true);
+      const gen = micGen.current;
+      if (finishTimer.current) clearTimeout(finishTimer.current);
+      finishTimer.current = setTimeout(() => {
+        finishTimer.current = null;
+        if (gen !== micGen.current) return;
+        // quá 2 giây chưa kết thúc: bỏ phiên, không chèn kết quả đến sau đó
+        micGen.current += 1;
+        mic.current = null;
         stopping?.close();
-        if (!mic.current) setPartial("");
-      }, 4000);
+        setFinishing(false);
+        setPartial("");
+        setMicNotice("Đã dừng micro nhưng chưa nhận hết đoạn cuối — hãy kiểm tra lại câu hỏi, gõ bổ sung nếu thiếu rồi bấm Gửi.");
+      }, 2000);
+      await stopping?.stop();
       return;
     }
     cursor.current = ta.current?.selectionStart ?? valueRef.current.length;
+    const gen = ++micGen.current;
     try {
-      mic.current = new LiveMic(onEvent);
-      await mic.current.start();
+      const m = new LiveMic((e) => onEvent(gen, e));
+      mic.current = m;
+      await m.start();
+      if (gen !== micGen.current) return;  // phiên đã bị bỏ trong lúc chờ
       setDictating(true);
       emit("dictation-started");
     } catch {
+      if (gen === micGen.current) mic.current = null;
       // bản online đã báo lỗi qua SttEvent (chưa hỗ trợ / chưa cho quyền micro)
       if (!VERCEL_DEMO) setMicError("Không mở được micro hoặc máy chủ chép lời");
     }
@@ -101,9 +141,14 @@ export default function Composer({ value, placeholder, onChange, onSubmit, onSen
 
   const submit = async () => {
     const text = value.trim();
-    if (!text || busy || checking) return;
+    // đang hoàn tất giọng nói: chặn gửi (đoạn cuối có thể còn tới), vẫn cho gõ
+    if (!text || busy || checking || finishing) return;
     setFileNotice("");
-    if (dictating) await toggleMic();
+    setMicNotice("");
+    if (dictating) {
+      await toggleMic();
+      if (VERCEL_DEMO) return;  // đợi end/lỗi rồi người dùng bấm Gửi lại, không tự gửi
+    }
     if (VERCEL_DEMO) {
       // bản online không rà soát hồ sơ: chỉ nhận câu hỏi luật công khai/hư cấu
       send(text);
@@ -150,7 +195,7 @@ export default function Composer({ value, placeholder, onChange, onSubmit, onSen
           <textarea
             ref={ta}
             value={value}
-            placeholder={dictating ? "Đang nghe… nói tiếp hoặc bấm micro để dừng và gõ tay" : placeholder}
+            placeholder={finishing ? "Đang hoàn tất giọng nói… hãy gõ nếu muốn bổ sung" : dictating ? "Đang nghe… nói tiếp hoặc bấm micro để dừng và gõ tay" : placeholder}
             onChange={(e) => { onChange(e.target.value); cursor.current = e.target.selectionStart; }}
             onSelect={(e) => { cursor.current = (e.target as HTMLTextAreaElement).selectionStart; }}
             onKeyDown={(e) => {
@@ -161,8 +206,13 @@ export default function Composer({ value, placeholder, onChange, onSubmit, onSen
             }}
             rows={1}
           />
-          {partial && <div className="dictation-partial" aria-live="polite">{partial}…</div>}
+          {(finishing || partial) && (
+            <div className="dictation-partial" aria-live="polite">
+              {finishing ? "Đang hoàn tất giọng nói…" : `${partial}…`}
+            </div>
+          )}
           {micError && <div className="dictation-error">{micError}</div>}
+          {micNotice && <div className="dictation-error">{micNotice}</div>}
           {fileNotice && <div className="dictation-error">{fileNotice}</div>}
           {value.trim().length > 0 && !partial && (
             <div className="token-counter">
@@ -171,11 +221,12 @@ export default function Composer({ value, placeholder, onChange, onSubmit, onSen
           )}
         </div>
         <button className={`mic-btn ${dictating ? "on" : ""}`} data-tour="mic" onClick={toggleMic}
+          disabled={finishing}
           aria-pressed={dictating} aria-label={dictating ? "Dừng đọc" : "Đọc bằng giọng nói"}
-          title={dictating ? "Dừng (bạn có thể gõ tay rồi bấm lại để nói tiếp)" : "Nói, chữ chạy vào ô"}>
+          title={finishing ? "Đang hoàn tất giọng nói" : dictating ? "Dừng (bạn có thể gõ tay rồi bấm lại để nói tiếp)" : "Nói, chữ chạy vào ô"}>
           {dictating ? "■" : "🎙"}
         </button>
-        <button className="send" onClick={() => void submit()} disabled={busy || checking} aria-label="Gửi">
+        <button className="send" onClick={() => void submit()} disabled={busy || checking || finishing} aria-label="Gửi">
           <IconSend />
         </button>
       </div>

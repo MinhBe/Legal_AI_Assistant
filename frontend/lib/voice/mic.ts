@@ -29,6 +29,13 @@ type SpeechRecognitionLike = {
 };
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
+/** Một phiên nhận dạng của trình duyệt; callback của phiên đã đóng bị bỏ qua. */
+type BrowserSession = {
+  recog: SpeechRecognitionLike;
+  seen: Set<number>;  // mỗi đoạn final chỉ chèn một lần
+  live: boolean;      // còn nhận callback (tắt sau end/lỗi/đóng/quá hạn)
+};
+
 /** Nhận dạng có sẵn của trình duyệt (Chrome/Edge/Safari mới); không phải chuẩn bắt buộc. */
 function speechCtor(): SpeechRecognitionCtor | null {
   if (typeof window === "undefined") return null;
@@ -75,7 +82,7 @@ export class LiveMic {
   private node?: AudioWorkletNode;
   private chunks: Blob[] = [];
   private rec?: MediaRecorder;
-  private recog?: SpeechRecognitionLike;
+  private browser?: BrowserSession;
 
   constructor(private onEvent: (e: SttEvent) => void) {}
 
@@ -95,15 +102,23 @@ export class LiveMic {
     recog.lang = "vi-VN";
     recog.continuous = true;
     recog.interimResults = true;
-    const seen = new Set<number>();  // mỗi đoạn final chỉ chèn một lần
+    const session: BrowserSession = { recog, seen: new Set<number>(), live: true };
+    // chỉ callback của phiên hiện hành, còn sống, mới được báo lên giao diện
+    const current = () => this.browser === session && session.live;
+    const finish = () => {
+      session.live = false;
+      if (this.browser === session) this.browser = undefined;
+    };
     recog.onresult = (e) => {
+      if (!current()) return;
       let interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i];
         const text = res?.[0]?.transcript ?? "";
         if (res.isFinal) {
-          if (seen.has(i)) continue;
-          seen.add(i);
+          // sau khi bấm dừng vẫn nhận đoạn cuối của chính phiên này, mỗi đoạn đúng một lần
+          if (session.seen.has(i)) continue;
+          session.seen.add(i);
           if (text.trim()) this.onEvent({ type: "final", text: text.trim() });
         } else {
           interim += text;
@@ -112,20 +127,22 @@ export class LiveMic {
       this.onEvent({ type: "partial", text: interim.trim() });
     };
     recog.onerror = (e) => {
-      this.recog = undefined;
+      if (!current()) return;
+      finish();
       const denied = e.error === "not-allowed" || e.error === "service-not-allowed";
       this.onEvent({ type: "error", text: denied ? DEMO_MIC_DENIED : DEMO_MIC_UNSUPPORTED });
     };
     recog.onend = () => {
-      this.recog = undefined;
+      if (!current()) return;
+      finish();
       this.onEvent({ type: "done" });
     };
-    this.recog = recog;
+    this.browser = session;
     this.onEvent({ type: "ready" });
     try {
       recog.start();
     } catch {
-      this.recog = undefined;
+      finish();
       this.onEvent({ type: "error", text: DEMO_MIC_UNSUPPORTED });
       throw new Error("demo-mic-start-failed");  // giao diện không được hiện "Đang nghe"
     }
@@ -158,8 +175,10 @@ export class LiveMic {
   /** Dừng micro, chốt câu cuối; trả bản ghi (webm) nằm trong trình duyệt. Bản online trả null. */
   async stop(): Promise<Blob | null> {
     if (VERCEL_DEMO) {
-      this.recog?.stop();
-      this.recog = undefined;
+      // dừng nhưng giữ phiên sống: đoạn final cuối thường tới sau stop(), trước end/lỗi
+      const session = this.browser;
+      if (!session || !session.live) return null;
+      try { session.recog.stop(); } catch { /* đã dừng */ }
       return null;
     }
     this.node?.disconnect();
@@ -176,15 +195,16 @@ export class LiveMic {
 
   close() {
     if (VERCEL_DEMO) {
-      // bỏ callback trước khi dừng: giao diện có thể đã tháo (rời trang lúc đang nghe)
-      const recog = this.recog;
-      this.recog = undefined;
-      if (recog) {
-        recog.onresult = null;
-        recog.onerror = null;
-        recog.onend = null;
-        try { recog.abort(); } catch { /* đã đóng */ }
-      }
+      // bỏ phiên trước khi abort: callback đến muộn (rời trang, quá 2 giây) không chèn chữ
+      // hay tắt trạng thái «Đang nghe» của phiên mới
+      const session = this.browser;
+      this.browser = undefined;
+      if (!session) return;
+      session.live = false;
+      session.recog.onresult = null;
+      session.recog.onerror = null;
+      session.recog.onend = null;
+      try { session.recog.abort(); } catch { /* đã đóng */ }
       return;
     }
     try { this.ws?.close(); } catch { /* đã đóng */ }
