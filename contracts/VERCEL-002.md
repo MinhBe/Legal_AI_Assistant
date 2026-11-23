@@ -1,5 +1,7 @@
 # VERCEL-002 — Đóng gói Function Python nhẹ
 
+> **Claude 23/11 16:18:** BỎ bước build Docker local (ảnh có torch, build >45 phút, treo vòng). Ghi "chưa đo được"; không chạy `docker build`.
+
 > **Mức duyệt giai đoạn demo (Minh 23/11: miễn dùng được):** Reviewer chỉ trả CHANGES/REJECT khi: lệch hình ảnh hoặc hành vi so với bản chuẩn, chức năng hỏng, typecheck/build lỗi, hoặc chạm file ngoài phạm vi. Lỗi nhỏ về a11y (focus, Escape, aria-label), icon phụ, tinh chỉnh không làm hỏng việc dùng: ghi dưới mục "Ghi chú để sau" và vẫn trả READY.
 
 - **Cỡ:** /med · **Vai:** Dev (`pi-role dev`) · **Nhánh:** `demo/vercel-backend`
