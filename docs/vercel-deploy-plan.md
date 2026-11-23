@@ -62,3 +62,8 @@ API đã biết nhưng ngoài danh sách trả HTTP 501 `{"detail":"Chưa hỗ t
 5. **Cloud + bề mặt demo** — `backend/app/llm/router.py`, `backend/app/api/routes.py`, `backend/app/main.py`, `backend/app/api/vercel_demo.py`, `backend/tests/test_vercel_demo.py`. Gate: allowlist method/path, auth vẫn chạy, A/B không rời hệ thống, không gọi Ollama, SSE có kết thúc và tính quota, đường tắt quét/upload trả 501 trước khi làm việc.
 6. **Nối web + mic** — `frontend/vercel.json`, `frontend/next.config.ts`, `frontend/lib/api.ts`, `frontend/components/voice/VoiceIntake.tsx`, `frontend/lib/voice/mic.ts`. Gate: same-origin login, SSE và mic/nhập tay; không còn gọi backend STT online.
 7. **Màn hình demo** — `frontend/app/tin-moi/page.tsx`, `frontend/app/theo-doi/page.tsx`, `frontend/app/ra-soat-hop-dong/page.tsx`, `frontend/app/soan-thao/page.tsx`, `frontend/components/chat/Sidebar.tsx`. Gate: tắt thao tác không hỗ trợ. Sau khi Minh duyệt Preview, lưu kết quả smoke: login → chat có trích dẫn mở được → tra cứu/graph → soạn → rà soát văn bản mẫu → đọc snapshot; ghi lại cold start, bundle size, SSE time-to-first-event và thời gian hoàn tất.
+
+## 7. Ghi chú của Claude (23/11)
+- Dump `data/deploy/lawvn_corpus.sql.gz` đã chép vào checkout này (không commit, file dữ liệu lớn).
+- Minh (23/11): demo không cần phân quyền chặt, có gì đâu mà giấu; tài khoản demo được xem đủ màn hình. Phân quyền chặt để khi scale up.
+- Biến môi trường và khoá: Minh tự điền trên Vercel. Dev không đọc .env, không in khoá.
