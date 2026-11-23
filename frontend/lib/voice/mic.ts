@@ -176,8 +176,15 @@ export class LiveMic {
 
   close() {
     if (VERCEL_DEMO) {
-      try { this.recog?.abort(); } catch { /* đã đóng */ }
+      // bỏ callback trước khi dừng: giao diện có thể đã tháo (rời trang lúc đang nghe)
+      const recog = this.recog;
       this.recog = undefined;
+      if (recog) {
+        recog.onresult = null;
+        recog.onerror = null;
+        recog.onend = null;
+        try { recog.abort(); } catch { /* đã đóng */ }
+      }
       return;
     }
     try { this.ws?.close(); } catch { /* đã đóng */ }

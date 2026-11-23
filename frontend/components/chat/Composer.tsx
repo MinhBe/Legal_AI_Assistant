@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import SendReview, { detectSpans, type Span } from "@/components/chat/SendReview";
 import { IconSend } from "@/components/chat/icons";
@@ -63,6 +63,15 @@ export default function Composer({ value, placeholder, onChange, onSubmit, onSen
     if (e.type === "done") { setPartial(""); setDictating(false); }
     if (e.type === "error") { setMicError(e.text || "Lỗi chép lời"); setDictating(false); }
   };
+
+  // rời trang (ví dụ bấm Graph) lúc đang nghe: dọn phiên demo, không để nhận dạng chạy tiếp
+  // mà người dùng không còn nút dừng; nhánh micro WebSocket ngoài demo giữ nguyên
+  useEffect(() => () => {
+    if (!VERCEL_DEMO) return;
+    const m = mic.current;
+    mic.current = null;
+    m?.close();
+  }, []);
 
   const toggleMic = async () => {
     setMicError("");
