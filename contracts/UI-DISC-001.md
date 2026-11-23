@@ -1,4 +1,5 @@
 # UI-DISC-001 — Khám phá: đối chiếu yêu cầu UX với code hiện có
+> **ĐÃ XONG (23/11), chỉ để tham khảo.** Không giao tiếp.
 
 - **Cỡ:** /med · **Vai:** Dev (`pi-role dev`) · **Nhánh:** `ui-upgrade` · **Loại:** chỉ đọc, chỉ ghi 1 file kết quả
 - **Trần:** 60 request, 150.000 token đầu vào không cache, 45 phút. Chạm trần thì dừng và nộp phần đã có, ghi rõ còn thiếu gì.
