@@ -12,6 +12,8 @@ V5.5 đã khoá, hạn chế thay đổi. Chuyển sang React là **chép trung 
 
 - Knowledge Graph (Minh 23/11, 14:53, thay quyết định 14:32): mục "Đồ thị tri thức" CHỈ có trong điều hướng của vai Quản lý (Admin) và Lập trình viên (Developer); Khách và Luật sư không thấy, họ dùng "Hiểu hệ thống" 2.5D. Vẫn không cổng đăng nhập trong giai đoạn demo (đổi persona là thấy). Theme theo spec KG 1.0 (Graphite + Emerald). Phân quyền thật để khi scale up.
 
+- Còn thiếu sau UI-002a-v55 (Claude 23/11 15:45): onboarding React chưa có toast "coming soon" khi chọn EN/中文 và chưa ép giữ tiếng Việt. Lead đưa vào contract kế tiếp (nhỏ, 2–3 file).
+
 ## Ưu tiên demo cho nhà tuyển dụng (Minh 23/11, 13:43) — xếp trước mọi thứ khác
 Mục tiêu: nhà tuyển dụng mở app và **dùng được** các tính năng ghi trong CV của Minh; đúng sai nội dung chưa quan trọng, miễn chạy được và các công nghệ CV ghi là có thật trong hệ thống. Bản V5.5 tĩnh đã ở https://lawvn-demo.vercel.app.
 CV ghi (phải thấy và bấm được trong demo):

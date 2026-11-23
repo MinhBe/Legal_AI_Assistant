@@ -2712,12 +2712,8 @@ a.calc-chip:hover { color: var(--foreground); background: var(--muted); }
     width: calc(100% - var(--v55-onboard-gutter));
   }
   [data-v55-preview][data-onboarding] .role-choice-list,
-  [data-v55-preview][data-onboarding] .feature-choice-list { max-height: none; }
-  [data-v55-preview][data-onboarding] .onboard-footer {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  [data-v55-preview][data-onboarding] .onboard-footer button { flex: none; width: 100%; }
+  [data-v55-preview][data-onboarding] .feature-choice-list { max-height: 57dvh; }
+  /* V5.5 giữ hai nút cuối cạnh nhau ở màn hẹp */
 }
 @media (max-height: 690px) {
   [data-v55-preview][data-onboarding] .onboard-head { height: 56px; }
