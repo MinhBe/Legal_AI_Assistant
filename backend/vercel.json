@@ -4,7 +4,7 @@
   "functions": {
     "api/index.py": {
       "maxDuration": 60,
-      "excludeFiles": "{tests,eval,scripts,data,models,keys}/**,**/__pycache__/**,**/*.pyc,**/.pytest_cache/**,**/.ruff_cache/**,**/.venv/**"
+      "excludeFiles": "{{tests,eval,scripts,data,models,keys}/**,**/*.pyc,**/.pytest_cache/**}"
     }
   },
   "rewrites": [
