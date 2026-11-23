@@ -18,6 +18,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CitationList, TimeFrameBox } from "@/components/chat/AnswerParts";
+import ComposerAttachments, {
+  ATTACHMENTS_NOT_INTEGRATED,
+  ATTACHMENTS_REMOVE_HINT,
+  useComposerAttachments,
+} from "@/components/workspace/customer/ComposerAttachments";
 import {
   runCustomerChat,
   type CustomerChatSnapshot,
@@ -43,6 +48,9 @@ const HELP_TEXT =
 const MIC_PRIVACY_TEXT =
   " Âm thanh được gửi tới máy chủ LawVN để chép lời; đừng nói thông tin cá nhân.";
 const WAITING_TEXT = "Đang chờ máy chủ";
+/* Tệp chỉ nằm cục bộ: adapter chưa gửi tệp, nên chặn lượt thay vì gửi câu hỏi như đã đọc tệp. */
+const ATTACHMENTS_SEND_BLOCKED = `${ATTACHMENTS_NOT_INTEGRATED} ${ATTACHMENTS_REMOVE_HINT}`;
+const ATTACHMENTS_SEND_STOPPED = "Đã chặn gửi vì còn tệp đính kèm.";
 
 /* Icon hình học đơn giản: nhận danh sách `path` để giữ markup nhẹ như HTML chuẩn. */
 const ICONS = {
@@ -125,6 +133,11 @@ function withPartial(draft: string, partial: string): string {
   return draft && !/\s$/.test(draft) ? `${draft} ${partial}` : `${draft}${partial}`;
 }
 
+/* Chỉ coi là kéo tệp khi payload có mục "Files"; kéo chữ vào ô nhập vẫn theo mặc định. */
+function hasFilePayload(dt: DataTransfer | null): boolean {
+  return !!dt && Array.from(dt.types).includes("Files");
+}
+
 function emptySnapshot(): CustomerChatSnapshot {
   return { source: "live", answer: "", step: null, citations: [], timeframe: null };
 }
@@ -172,6 +185,42 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
     retry: retryMic,
     blocksSend: micBlocksSend,
   } = useCustomerMic({ preview: isPreview, onDraftChange });
+
+  /* Tệp đính kèm của composer Khách: chọn qua nút đính kèm và kéo-thả dùng cùng
+     bộ lọc/giới hạn 8 tệp. Tệp chỉ sống trong phiên composer và không đi vào payload. */
+  const {
+    items: attachmentItems,
+    add: addAttachments,
+    remove: removeAttachment,
+    notice: attachmentsNotice,
+    setNotice: setAttachmentsNotice,
+  } = useComposerAttachments();
+  const attachInputRef = useRef<HTMLInputElement | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+
+  /* Kéo tệp vào composer: phải chặn mặc định của trình duyệt, nếu không thả tệp sẽ
+     mở tệp ngoài app. `dragleave` bỏ qua khi con trỏ chỉ đi qua phần tử con. */
+  const handleDragOver = useCallback((event: React.DragEvent<HTMLDivElement>) => {
+    if (!hasFilePayload(event.dataTransfer)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setDragOver(true);
+  }, []);
+
+  const handleDragLeave = useCallback((event: React.DragEvent<HTMLDivElement>) => {
+    const next = event.relatedTarget;
+    if (next instanceof Node && event.currentTarget.contains(next)) return;
+    setDragOver(false);
+  }, []);
+
+  const handleDrop = useCallback(
+    (event: React.DragEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      setDragOver(false);
+      addAttachments(event.dataTransfer?.files ?? null);
+    },
+    [addAttachments],
+  );
 
   /* Cao dần theo nội dung như `resizeInput` của HTML (34 → 165px). */
   const resizeInput = useCallback(() => {
@@ -401,10 +450,23 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
   const submit = useCallback(() => {
     const question = draft.trim();
     if (!question || busyRef.current || micBlocksSend) return;
+    // Đang có tệp: adapter chưa gửi tệp, chặn cả Enter lẫn CTA và nêu cách gỡ.
+    if (attachmentItems.length > 0) {
+      setAttachmentsNotice(ATTACHMENTS_SEND_STOPPED);
+      return;
+    }
     onDraftChange("");
     void run(question);
     focusInput();
-  }, [draft, focusInput, onDraftChange, run, micBlocksSend]);
+  }, [
+    attachmentItems.length,
+    draft,
+    focusInput,
+    micBlocksSend,
+    onDraftChange,
+    run,
+    setAttachmentsNotice,
+  ]);
 
   const retry = useCallback(
     (message: Extract<FeedMessage, { kind: "assistant" }>) => {
@@ -611,7 +673,20 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
         </div>
 
         <div className="v55-composer-container">
-          <div className="v55-composer">
+          <div
+            className={`v55-composer${dragOver ? " v55-dragover" : ""}`}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+          >
+            {/* Tệp đính kèm cục bộ (UI-003b4): pill/tên/icon/xóa + audio phát tại chỗ;
+                không upload, không ASR, không chèn tên tệp vào payload. */}
+            <ComposerAttachments
+              items={attachmentItems}
+              onRemove={removeAttachment}
+              onFiles={addAttachments}
+              inputRef={attachInputRef}
+            />
             {/* Chữ tạm của câu đang nói chỉ hiện trong ô nhập, không ghi vào bản nháp:
                 rời màn giữa chừng thì bản nháp vẫn sạch. */}
             <textarea
@@ -638,7 +713,7 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
                   className="v55-composer-btn"
                   title="Đính kèm tệp"
                   aria-label="Đính kèm tệp"
-                  onClick={() => notIntegrated("đính kèm tệp")}
+                  onClick={() => attachInputRef.current?.click()}
                 >
                   <Icon paths={ICONS.paperclip} size={21} />
                 </button>
@@ -679,6 +754,17 @@ export default function ChatWorkspace({ mode, draft, onDraftChange }: ChatWorksp
           </div>
           <p className="v55-composer-help">
             {HELP_TEXT}
+            {attachmentItems.length > 0 && (
+              <span className="v55-composer-notice v55-attachments-notice" role="status">
+                {ATTACHMENTS_SEND_BLOCKED}
+              </span>
+            )}
+            {/* Lý do tệp bị bỏ/thêm quá giới hạn (dùng chung cho picker và kéo-thả). */}
+            {attachmentsNotice && (
+              <span className="v55-composer-notice v55-attachments-notice" role="status">
+                {attachmentsNotice}
+              </span>
+            )}
             {notice && (
               <span className="v55-composer-notice" role="status">
                 {notice}

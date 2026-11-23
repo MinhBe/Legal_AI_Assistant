@@ -3848,6 +3848,60 @@ a.calc-chip:hover { color: var(--foreground); background: var(--muted); }
   color: var(--v55-text);
 }
 
+/* ---- Tệp đính kèm cục bộ trong composer (UI-003b4) ---- */
+[data-v55-preview] .v55-composer.v55-dragover {
+  outline: 3px dashed #707070;
+  background: var(--v55-soft);
+}
+
+[data-v55-preview] .v55-files-preview {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 0 6px;
+}
+
+[data-v55-preview] .v55-file-pill {
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--v55-soft);
+  border: 1px solid var(--v55-line);
+  padding: 6px 9px;
+  border-radius: 11px;
+  font-size: 12px;
+  color: var(--v55-text);
+}
+
+[data-v55-preview] .v55-file-pill > span {
+  white-space: nowrap;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-v55-preview] .v55-file-pill .v55-icon { flex: none; }
+
+[data-v55-preview] .v55-file-pill button {
+  display: grid;
+  place-items: center;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+[data-v55-preview] .v55-file-pill button .v55-icon { height: 13px; width: 13px; }
+
+[data-v55-preview] .v55-file-player { width: min(100%, 270px); height: 32px; }
+
+/* Như #fileInput.sr-only của HTML: ẩn khỏi mắt nhưng vẫn bấm được bằng JS. */
+[data-v55-preview] .v55-file-input { display: none; }
+
+[data-v55-preview] .v55-attachments-notice { color: var(--v55-text); }
+
 /* Ranh giới focus nhìn thấy được cho mọi nút của workspace. */
 [data-v55-preview] .v55-chat-workspace button:focus-visible {
   outline: var(--v55-focus-width) solid var(--v55-focus-ring);
