@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import deps as auth
+from app.config import get_settings
 from app.db.base import get_db
 from app.db.models import DocTemplate
 from app.docgen import service as dg
@@ -21,6 +22,15 @@ def _get(db: Session, tid: str) -> DocTemplate:
     if t is None:
         raise HTTPException(404, "Không có mẫu này")
     return t
+
+
+def _demo_locked_or_reject(t: DocTemplate, version: int | None) -> int:
+    """Bản online chỉ soạn từ phiên bản đã khoá."""
+    if get_settings().vercel_demo:
+        if t.locked_version is None or (version is not None and version != t.locked_version):
+            raise HTTPException(status_code=422, detail="Bản online chỉ soạn từ mẫu đã khoá")
+        return t.locked_version
+    return version or t.locked_version
 
 
 @router.get("/api/docgen/templates", dependencies=[Depends(auth.require("chat"))])
@@ -80,8 +90,10 @@ def lock(tid: str, db: Session = Depends(get_db), user: dict = Depends(auth.requ
 
 @router.post("/api/docgen/templates/{tid}/generate", dependencies=[Depends(auth.require("chat"))])
 def generate(tid: str, body: dict = Body(...), db: Session = Depends(get_db)) -> dict:
+    t = _get(db, tid)
+    version = _demo_locked_or_reject(t, body.get("version"))
     try:
-        return dg.generate(db, _get(db, tid), dict(body.get("values") or {}), body.get("version"))
+        return dg.generate(db, t, dict(body.get("values") or {}), version)
     except dg.DocgenError as exc:
         raise HTTPException(400, str(exc)) from exc
 

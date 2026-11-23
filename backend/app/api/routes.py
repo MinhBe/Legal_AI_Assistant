@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from collections import deque
 from pathlib import Path
@@ -23,6 +24,7 @@ from app.auth import accounts as auth_accounts
 from app.auth import deps as auth
 from app.auth import quota, tokens
 from app.auth.roles import ROLES
+from app.gateway.classify import gate
 from app.gateway.pii import mask
 from app.config import get_settings
 from app.obs import metrics
@@ -40,7 +42,7 @@ if TYPE_CHECKING:
     from app.intel import inbox as intel_inbox  # noqa: F401
     from app.intel import precedents as intel_precedents  # noqa: F401
     from app.intel import scheduler as intel_scheduler  # noqa: F401
-from app.llm.router import get_router
+from app.llm.router import DEMO_LLM_BUDGET_S, demo_deadline_scope, get_router
 from app.pv.library import LAYERS, load_library
 from app.pv.chat import run_pv_chat
 from app.pv.graph import build_pv_graph
@@ -68,6 +70,16 @@ def _demo_blocked() -> None:
     """Trả 501 nếu chạy bản Vercel demo."""
     if get_settings().vercel_demo:
         raise HTTPException(status_code=501, detail="Chưa hỗ trợ trên bản online")
+
+
+# Thông báo dùng chung cho bản demo; không chứa cấu hình hay lỗi thô của SDK.
+_DEMO_501 = "Chưa hỗ trợ trên bản online"
+_DEMO_PII = (
+    "Bản online chỉ trả lời câu hỏi pháp luật chung, không hỗ trợ câu hỏi có dữ liệu cá nhân. "
+    "Vui lòng bỏ thông tin cá nhân rồi gửi lại."
+)
+_DEMO_NO_CLOUD = "Bản online đang thiếu tuyến mô hình trả lời. Vui lòng thử lại sau."
+_DEMO_LLM_ERROR = "Không nhận được câu trả lời từ mô hình. Vui lòng thử lại."
 
 
 # ---------- Health ----------
@@ -397,37 +409,67 @@ def chat(
     db: Session = Depends(get_db),
 ):
     history = [{"role": m.role, "content": m.content} for m in req.history]
+    settings = get_settings()
+    demo_mode = settings.vercel_demo
+    if demo_mode:
+        # Biến thể chat ngoài demo trả 501 trước khi đọc quota/pipeline/model.
+        if req.mode != "law" or req.use_uploads:
+            raise HTTPException(status_code=501, detail=_DEMO_501)
+        # Mức B (dữ liệu cá nhân) không được gửi lên mây; mức A đã bị chặn qua nhánh uploads.
+        if gate(req.message, history).data_class != "C":
+            raise HTTPException(status_code=422, detail=_DEMO_PII)
+        if settings.cloud_route() is None:
+            raise HTTPException(status_code=503, detail=_DEMO_NO_CLOUD)
     # Hạn mức ngày (AUTH1) tính trước khi mở luồng; quá hạn -> HTTP 429 ngay.
     remaining = quota.check_and_count(db, user)
     cloud_first = ROLES.get(user["role"], ROLES["anonymous"])["cloud_first"]
-    demo = req.demo and req.message.strip() in _demo_questions()
+    demo = not demo_mode and req.demo and req.message.strip() in _demo_questions()
     if demo:
         cloud_first = True  # không nạp mô hình trong máy cho buổi demo
 
     def gen():
         thread_id = req.thread_id or uuid.uuid4().hex
         yield sse("start", {"thread_id": thread_id, "remaining": remaining})
+        # Bản online: một ngân sách thời gian chung cho cả lượt, mỗi bước next() đặt lại
+        # ContextVar để luồng worker (metrics.submit) của router cùng thấy hạn chót.
+        deadline = time.monotonic() + DEMO_LLM_BUDGET_S if demo_mode else None
         ctx = None
         events: list[tuple[str, object]] = []
         failed = False
         try:
             ctx = metrics.start_request(
                 "chat", mode=req.mode, prompt_version=prompts.active_version("qa_answer"),
-                search_mode=get_settings().search_mode, question=req.message,
+                search_mode=settings.search_mode, question=req.message,
             )
-            for event, data in metrics.traced(
+            it = metrics.traced(
                 run_chat(
                     req.message, history, req.mode,
                     cloud_first=cloud_first, no_local=demo,
                     **{"use_uploads": True} if req.use_uploads else {},
                 ),
                 ctx,
-            ):
+            )
+            while True:
+                try:
+                    if deadline is None:
+                        event, data = next(it)
+                    else:
+                        with demo_deadline_scope(deadline):
+                            event, data = next(it)
+                except StopIteration:
+                    break
                 events.append((event, data))
                 yield sse(event, data)
         except Exception as exc:  # noqa: BLE001
             failed = True
-            yield sse("error", {"message": str(exc)})
+            if demo_mode:
+                logger.warning("Chat demo lỗi sau start: {}", exc)
+                yield sse("error", {"message": _DEMO_LLM_ERROR})
+            else:
+                yield sse("error", {"message": str(exc)})
+        # Bản online không tạo hồ sơ/ca duyệt hay phát ID hồ sơ từ chat demo.
+        if demo_mode:
+            return
         # Hồ sơ câu trả lời (T7): ghi sau khi luồng xong, hỏng thì bỏ qua, không làm gãy chat.
         if ctx is None or failed:
             return
@@ -684,6 +726,8 @@ def graph_route(
     """Knowledge graph quanh kết quả tra cứu. Cách dựng: app/graph/builder.py,
     chế độ ẩn pv: app/pv/graph.py. `doc_id`: xem đồ thị của một văn bản tải lên;
     `uploads`: cho phép văn bản đã duyệt lọt vào kết quả tra cứu."""
+    if get_settings().vercel_demo and (mode != "law" or uploads or (doc_id or "").strip()):
+        raise HTTPException(status_code=501, detail=_DEMO_501)
     if mode == "pv":
         return build_pv_graph(db, query, top_k)
     return build_graph(db, query, top_k, doc_id=doc_id, include_uploads=uploads)
