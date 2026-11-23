@@ -31,14 +31,19 @@ export function CaseBadge({ item }: { item: Case }) {
   return <span className="role-badge">{label}</span>;
 }
 
-/** Tóm tắt một dòng của hồ sơ: `HS-xxxx · chủ đề` + tóm tắt AI của chính hồ sơ. */
+/** Thẻ hồ sơ của V5.5: `HS-xxxx · chủ đề` và một dòng ngữ cảnh ngắn theo khách
+ * của chính hồ sơ. Bản tóm tắt AI (`detail.summary`) chỉ hiện ở ô “Tóm tắt AI”
+ * của hàng đợi, không lặp lại ở đây. */
 export function CaseSummary({ item }: { item: Case }) {
   return (
     <div className="role-list-item">
       <div className="role-title">
         {item.case_id} · {item.topic}
       </div>
-      <div className="role-muted">{item.detail.summary}</div>
+      <div className="role-muted">
+        {item.customer_display_name} gửi yêu cầu; AI đã phân tích, đối chiếu điều luật và
+        chuẩn bị phương án.
+      </div>
     </div>
   );
 }

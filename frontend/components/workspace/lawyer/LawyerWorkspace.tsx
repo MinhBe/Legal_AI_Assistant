@@ -127,9 +127,6 @@ export default function LawyerWorkspace({
   const plan = deskCase
     ? snapshot.plans.find((item) => item.case_id === deskCase.case_id) ?? null
     : null;
-  const assignee = deskCase
-    ? snapshot.assignees.find((item) => item.assignee_id === deskCase.assignee_id) ?? null
-    : null;
 
   useEffect(() => {
     if (noticeTimerRef.current) {
@@ -269,12 +266,6 @@ export default function LawyerWorkspace({
                   <div className="role-title">Thông tin còn thiếu</div>
                   <p>{selected.detail.missing_info}</p>
                 </div>
-                {selected.info_request_note && (
-                  <div className="role-preview">
-                    <div className="role-title">Ghi chú yêu cầu bổ sung</div>
-                    <p>{selected.info_request_note}</p>
-                  </div>
-                )}
                 <div className="role-inline role-inline-spaced">
                   <button
                     type="button"
@@ -359,16 +350,6 @@ export default function LawyerWorkspace({
                       <SourceRefs refs={deskCase.detail.legal_basis} />
                     </div>
                   </div>
-                  <div className="role-preview">
-                    <div className="role-title">Thông tin còn thiếu</div>
-                    <p>{deskCase.detail.missing_info}</p>
-                  </div>
-                  {deskCase.info_request_note && (
-                    <div className="role-preview">
-                      <div className="role-title">Ghi chú yêu cầu bổ sung</div>
-                      <p>{deskCase.info_request_note}</p>
-                    </div>
-                  )}
                 </>
               )}
 
@@ -400,15 +381,6 @@ export default function LawyerWorkspace({
                   ) : (
                     <div className="role-hint">Chưa có kế hoạch cho hồ sơ này.</div>
                   )}
-                  {plan?.note ? (
-                    <div className="role-preview">
-                      <div className="role-title">Ghi chú kế hoạch</div>
-                      <p>{plan.note}</p>
-                    </div>
-                  ) : null}
-                  <div className="role-hint role-hint-spaced">
-                    Bản kế hoạch mẫu, chưa thực thi; mọi bước gửi ra ngoài cần được duyệt riêng.
-                  </div>
                 </>
               )}
 
@@ -417,10 +389,6 @@ export default function LawyerWorkspace({
                   <h2>Nhật ký quyết định</h2>
                   <div className="role-list-item">
                     Chưa phát sinh lịch sử thao tác thực tế trong prototype.
-                  </div>
-                  <div className="role-hint role-hint-spaced">
-                    Hồ sơ mẫu · trạng thái {CASE_STATUS_LABELS[deskCase.status]} · cập nhật{" "}
-                    {deskCase.updated_at.replace("T", " ").slice(0, 16)}
                   </div>
                 </>
               )}
@@ -465,12 +433,6 @@ export default function LawyerWorkspace({
                 Duyệt phương án
               </button>
             </div>
-            {assignee && (
-              <div className="role-hint role-hint-spaced">
-                Phụ trách: {assignee.name}
-                {deskCase.trace_id ? ` · Trace ${deskCase.trace_id}` : ""}
-              </div>
-            )}
           </aside>
         </div>
         {noticeNode}
