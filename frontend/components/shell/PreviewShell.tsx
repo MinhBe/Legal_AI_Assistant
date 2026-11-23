@@ -293,7 +293,7 @@ function Topbar({
   onThemeChange: (theme: Theme) => void;
   onToggleFullscreen: () => void;
 }) {
-  const { isDesktop, menuButtonRef, openDrawer } = useShellContext();
+  const { isDesktop, isDrawerOpen, menuButtonRef, openDrawer } = useShellContext();
   const [menuOpen, setMenuOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -308,6 +308,13 @@ function Topbar({
     setMenuOpen(false);
     if (restoreFocus) triggerRef.current?.focus();
   }, []);
+
+  // Mở drawer phải đóng menu chọn trang, kể cả khi mở bằng Enter/Space trên nút
+  // hamburger. Không trả focus: vùng chính (chứa nút mở menu) chuyển sang `inert`.
+  const handleOpenDrawer = () => {
+    closeMenu(false);
+    openDrawer();
+  };
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -353,7 +360,9 @@ function Topbar({
           className="preview-shell-round-btn"
           aria-label={text.openMenu}
           title={text.openMenu}
-          onClick={openDrawer}
+          aria-expanded={isDrawerOpen}
+          aria-controls="app-shell-sidebar"
+          onClick={handleOpenDrawer}
         >
           <Icon paths={ICON_MENU} />
         </button>
@@ -366,7 +375,10 @@ function Topbar({
           className="preview-shell-header-mode"
           aria-expanded={menuOpen}
           aria-controls="preview-shell-mode-menu"
-          aria-label={text.choosePage}
+          // Tên truy cập luôn chứa trang đang mở, kể cả khi trang nằm ngoài 5 mục
+          // đầu của menu (`watch`, `system_flow` của Khách): menu không có mục
+          // active nào để trình đọc màn hình báo trang hiện tại.
+          aria-label={`${text.choosePage} · ${pageLabel(page, locale)}`}
           onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))}
         >
           <PageIcon page={page} />
