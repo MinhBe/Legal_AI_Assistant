@@ -53,6 +53,10 @@ DEMO_ALLOWED: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/api/intel/subscriptions/{sub_id}/feed"),
     ("POST", "/api/auth/login"),
     ("GET", "/api/auth/me"),
+    # Minh 23/11: câu không đủ căn cứ gửi cho Admin/Developer tiếp nhận và duyệt
+    ("POST", "/api/escalate"),
+    ("GET", "/api/review/cases"),
+    ("PATCH", "/api/escalations/{esc_id}"),
 })
 
 DEMO_DETAIL = "Chưa hỗ trợ trên bản online"

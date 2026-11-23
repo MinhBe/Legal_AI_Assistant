@@ -93,7 +93,7 @@
 .workflow-fallback{color:var(--muted);font-size:14px;padding:15px 20px}
 @media(max-width:840px){.workflow-layout{height:100%;min-height:0}.workflow-frame{min-height:0}}
 
-.workspace-page:has(.kg-embed){padding:0;overflow:hidden;display:flex}.workspace-page:has(.kg-embed)>*{max-width:none!important;width:100%;margin:0!important;padding:0!important;flex:1;min-height:0;display:flex;flex-direction:column}.kg-embed{flex:1;min-height:0;display:flex}.kg-embed iframe{flex:1;width:100%;height:100%;border:0;display:block;background:var(--bg)}</style>
+.workspace-page:has(.kg-embed){padding:0;overflow:hidden;display:flex}.workspace-page:has(.kg-embed)>*{max-width:none!important;width:100%;margin:0!important;padding:0!important;flex:1;min-height:0;display:flex;flex-direction:column}.kg-embed{flex:1;min-height:0;display:flex}.kg-embed iframe{flex:1;width:100%;height:100%;border:0;display:block;background:var(--bg)}.chat-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.chat-act{border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:999px;padding:7px 13px;font:inherit;font-size:13px;cursor:pointer}.chat-act:hover{background:var(--soft)}.chat-act.primary{background:var(--text);color:var(--bg);border-color:var(--text)}.chat-act:disabled{opacity:.5;cursor:default}.message{white-space:pre-wrap}</style>
 </head>
 <body>
 <!-- Standalone UX prototype: no account, AI service or audio transcription backend is implied. -->
@@ -176,8 +176,8 @@ const features=[{id:'research',vi:'Tra cứu pháp luật',en:'Legal research',z
 const nav=[{id:'chat',i:'chat',vi:'Chat',en:'Chat',zh:'对话'},{id:'research',i:'search',vi:'Tra cứu pháp luật',en:'Legal research',zh:'法律检索'},{id:'contract',i:'file',vi:'Kiểm tra hợp đồng',en:'Contract review',zh:'合同审查'},{id:'draft',i:'pen',vi:'Soạn văn bản',en:'Draft documents',zh:'起草文件'},{id:'calc',i:'calc',vi:'Công cụ tính',en:'Calculator',zh:'计算工具'},{id:'watch',i:'bell',vi:'Theo dõi văn bản mới',en:'Legal updates',zh:'法规更新'}];
 const rolePages={
  lawyer:[{id:'lawyer_queue',i:'folder',vi:'Hàng đợi duyệt',en:'Review queue',zh:'待审队列'},{id:'lawyer_case',i:'scale',vi:'Duyệt phương án',en:'Case review',zh:'案件审查'},{id:'lawyer_plan',i:'file',vi:'Kế hoạch xử lý',en:'Action plan',zh:'处理计划'}],
- admin:[{id:'admin_template',i:'file',vi:'Biểu mẫu & Template',en:'Templates',zh:'模板管理'},{id:'admin_knowledge',i:'folder',vi:'Kho tri thức',en:'Knowledge base',zh:'知识库'},{id:'admin_graph',i:'globe',vi:'Knowledge Graph',en:'Knowledge Graph',zh:'知识图谱'}],
- dev:[{id:'dev_trace',i:'search',vi:'Truy vết hội thoại',en:'Conversation traces',zh:'对话追踪'},{id:'dev_retrieval',i:'folder',vi:'Dữ liệu & RAG',en:'Data and RAG',zh:'数据与检索'},{id:'dev_eval',i:'code',vi:'Đánh giá chất lượng',en:'Evaluations',zh:'质量评估'},{id:'dev_graph',i:'globe',vi:'Knowledge Graph',en:'Knowledge Graph',zh:'知识图谱'}]
+ admin:[{id:'admin_template',i:'file',vi:'Biểu mẫu & Template',en:'Templates',zh:'模板管理'},{id:'admin_knowledge',i:'folder',vi:'Kho tri thức',en:'Knowledge base',zh:'知识库'},{id:'admin_graph',i:'globe',vi:'Knowledge Graph',en:'Knowledge Graph',zh:'知识图谱'},{id:'esc_queue',i:'bell',vi:'Câu hỏi chờ xử lý',en:'Escalated questions',zh:'待处理问题'}],
+ dev:[{id:'dev_trace',i:'search',vi:'Truy vết hội thoại',en:'Conversation traces',zh:'对话追踪'},{id:'dev_retrieval',i:'folder',vi:'Dữ liệu & RAG',en:'Data and RAG',zh:'数据与检索'},{id:'dev_eval',i:'code',vi:'Đánh giá chất lượng',en:'Evaluations',zh:'质量评估'},{id:'dev_graph',i:'globe',vi:'Knowledge Graph',en:'Knowledge Graph',zh:'知识图谱'},{id:'esc_queue',i:'bell',vi:'Câu hỏi chờ xử lý',en:'Escalated questions',zh:'待处理问题'}]
 };
 nav.push({id:'system_flow',i:'globe',vi:'Hiểu hệ thống',en:'System flow',zh:'系统流程'});
 Object.values(rolePages).forEach(items=>items.push({...{id:'system_flow',i:'globe',vi:'Hiểu hệ thống',en:'System flow',zh:'系统流程'}}));
@@ -230,13 +230,28 @@ async function streamAnswer(question,ans){
     if(ev==='start'&&d.thread_id)chatThreadId=d.thread_id;
     else if(ev==='step'&&!got){ans.text=(d.label||'Đang xử lý')+'…';paint()}
     else if(ev==='token'){if(!got){body='';got=true}body+=d.text||'';ans.text=body;paint()}
-    else if(ev==='section'){if(!got){body='';got=true}const cs=(d.citations||[]).map(c=>c.display).filter(Boolean);body+='\n\n'+(d.title?d.title+'\n':'')+(d.detail||'')+(cs.length?'\nCăn cứ: '+[...new Set(cs)].join('; '):'');ans.text=body;paint()}else if(ev==='suggest_rewrite'&&!got){got=true;body='Chưa tìm thấy căn cứ cho câu này. Bạn thử hỏi: “'+(d.suggested||'')+'”';ans.text=body;paint()}
+    else if(ev==='section'){if(!got){body='';got=true}const cs=(d.citations||[]).map(c=>c.display).filter(Boolean);body+='\n\n'+(d.title?d.title+'\n':'')+(d.detail||'')+(cs.length?'\nCăn cứ: '+[...new Set(cs)].join('; '):'');ans.text=body;paint()}else if(ev==='suggest_rewrite'&&!got){got=true;body='Chưa tìm thấy căn cứ cho câu này. Câu hỏi gợi ý: “'+(d.suggested||'')+'”'+(d.reason?'\n'+d.reason:'');ans.text=body;ans.actions=[{label:'Duyệt câu gợi ý và hỏi',act:'ask',q:d.suggested,primary:true},{label:'Gửi câu gốc cho quản trị viên',act:'escalate',q:question}];paint()}else if(ev==='facts'&&(d.follow_ups||[]).length){ans.followUps=d.follow_ups}
     else if(ev==='error'){throw new Error(d.message||d.detail||'lỗi')}
    }}
-  if(!got){ans.text='Chưa có câu trả lời. Hãy thử hỏi lại.';paint()}
+  if(!got){ans.text='Chưa có câu trả lời. Hãy thử hỏi lại.'}
+  const weak=/Không đủ căn cứ|chưa trả lời chắc chắn|Chưa có câu trả lời/.test(ans.text);
+  if(!ans.actions){ans.actions=[...(ans.followUps||[]).slice(0,3).map(f=>({label:f,act:'ask',q:f})),...(weak?[{label:'Gửi cho quản trị viên / lập trình viên xem xét',act:'escalate',q:question,primary:true}]:[])]}
+  paint()
  }catch(e){ans.text=got?body:'Máy chủ đang khởi động hoặc bận, vui lòng thử lại sau ít giây.';paint()}
 }
-function renderChatMessages(){const feed=$('chatFeed');feed.innerHTML=sessionMessages.map(m=>`<div class="message ${m.who==='user'?'user':'system'}">${m.who==='system'?`<div class="assistant-title">${escapeHTML(tr('title'))}</div>`:''}${escapeHTML(m.text)}</div>`).join('');if(sessionMessages.length)requestAnimationFrame(()=>$('chatView').scrollTop=$('chatView').scrollHeight)}
+async function chatAct(btn){const m=sessionMessages[+btn.dataset.msg];const a=m&&m.actions&&m.actions[+btn.dataset.chatAct];if(!a)return;
+ if(a.act==='ask'){$('messageInput').value=a.q||'';sendMessage();return}
+ if(a.act==='escalate'){btn.disabled=true;try{const r=await fetch('/api/escalate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:a.q,thread_id:chatThreadId})});const d=await r.json();if(!r.ok)throw 0;m.actions=m.actions.filter(x=>x!==a);m.text+='\n\nĐã gửi cho quản trị viên / lập trình viên (mã '+d.id+').';renderChatMessages();showToast('Đã gửi câu hỏi để xem xét')}catch(e){btn.disabled=false;showToast('Chưa gửi được, thử lại sau')}}
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-chat-act]');if(b){e.stopPropagation();chatAct(b)}},true);
+async function loadEscQueue(){const box=$('escQueue');if(!box)return;box.innerHTML='<div class="role-muted">Đang tải…</div>';
+ try{const r=await fetch('/api/review/cases?status=pending');const rows=await r.json();
+  box.innerHTML=rows.length?rows.map(c=>`<div class="role-list-item"><div class="role-row"><div><div class="role-title">${escapeHTML(c.question||'')}</div><div class="role-muted">${escapeHTML(c.source==='user'?'Người dùng gửi':'Tự động (rủi ro)')} · ${escapeHTML(String(c.created_at||'').slice(0,16).replace('T',' '))} · mã ${escapeHTML(c.id)}</div></div></div><div class="role-inline" style="margin-top:10px"><button class="role-btn primary" data-esc="${c.id}" data-esc-st="approved">Duyệt + trả lời</button><button class="role-btn" data-esc="${c.id}" data-esc-st="denied">Từ chối</button></div></div>`).join(''):'<div class="role-muted">Chưa có câu hỏi nào chờ xử lý.</div>'}
+ catch(e){box.innerHTML='<div class="role-muted">Không tải được hàng đợi.</div>'}}
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-esc]');if(!b)return;e.stopPropagation();const st=b.dataset.escSt;
+ const reply=prompt(st==='approved'?'Câu trả lời của chuyên gia:':'Lý do từ chối (tuỳ chọn):')??null;if(reply===null)return;if(st==='approved'&&!reply.trim()){showToast('Cần nhập câu trả lời để duyệt');return}
+ try{const r=await fetch('/api/escalations/'+b.dataset.esc,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:st,reply})});if(!r.ok)throw 0;showToast(st==='approved'?'Đã duyệt':'Đã từ chối');loadEscQueue()}catch(err){showToast('Chưa cập nhật được')}},true);
+function renderChatMessages(){const feed=$('chatFeed');feed.innerHTML=sessionMessages.map(m=>`<div class="message ${m.who==='user'?'user':'system'}">${m.who==='system'?`<div class="assistant-title">${escapeHTML(tr('title'))}</div>`:''}${escapeHTML(m.text)}${(m.actions||[]).length?`<div class="chat-acts">${m.actions.map((a,k)=>`<button class="chat-act${a.primary?' primary':''}" data-chat-act="${k}" data-msg="${sessionMessages.indexOf(m)}">${escapeHTML(a.label)}</button>`).join('')}</div>`:''}</div>`).join('');if(sessionMessages.length)requestAnimationFrame(()=>$('chatView').scrollTop=$('chatView').scrollHeight)}
 function newChat(){sessionMessages=[];attachments.forEach(a=>{if(a.url)URL.revokeObjectURL(a.url)});attachments=[];$('messageInput').value='';renderAttachments();switchPage('chat')}
 function sendMessage(){const input=$('messageInput');const text=input.value.trim();if(!text&&!attachments.length)return;const f=attachments.map(a=>a.file.name);const msg=[text,f.length?'['+f.join(', ')+']':''].filter(Boolean).join('\n');if(!sessionMessages.length)recentChats.unshift({title:(text||f[0]||'Tệp đã tải').slice(0,65),text:msg});sessionMessages.push({who:'user',text:msg});renderRecents();const ans={who:'system',text:'Đang tra cứu văn bản…'};sessionMessages.push(ans);streamAnswer(text,ans);input.value='';resizeInput();attachments.forEach(a=>{if(a.url)URL.revokeObjectURL(a.url)});attachments=[];renderAttachments();renderChatMessages();$('chatIntro').classList.add('hide');$('chatFeed').classList.remove('hide')}
 function resizeInput(){const e=$('messageInput');e.style.height='34px';e.style.height=Math.min(e.scrollHeight,165)+'px'}
@@ -320,10 +335,13 @@ function renderRoleWorkspace(p){
    <div class="role-preview"><div class="role-title">Log minh họa</div><p class="role-mono">[REQUEST] vi-VN → [RAG] sources selected → [LLM] response locale en-US → [CHECK] mismatch</p></div></div>
    <aside class="role-card"><h2>Nhận định nguyên nhân</h2><div class="role-list-item"><div class="role-title">Ngôn ngữ trả lời không khớp</div><div class="role-muted">Kiểm tra locale trong router, prompt version và đầu ra thực tế. Chưa đủ chứng cứ để kết luận nguyên nhân gốc.</div></div><div class="role-inline" style="margin-top:15px">${rb('So sánh lần chạy','compare-trace')}${rb('Tạo ca kiểm thử','make-eval',true)}</div></aside></div>`;
  }
+ if(page==='esc_queue'){html=roleHeader('Câu hỏi chờ xử lý','Câu hỏi chưa đủ căn cứ do người dùng gửi lên hoặc hệ thống tự chuyển. Duyệt kèm câu trả lời, hoặc từ chối.',rb('Tải lại','reload-esc'))+`<div class="role-card"><div class="role-list" id="escQueue"></div></div>`}
  p.innerHTML=`<div class="role-ui">${html}</div>`;
+ if(page==='esc_queue')loadEscQueue();
  const upload=$('templateUpload');if(upload)upload.onchange=e=>{roleState.templateSource=e.target.files[0]?.name||'Chưa tải tệp';$('templateFilename').textContent=roleState.templateSource};
 }
 function handleRoleEvent(action){
+ if(action==='reload-esc'){loadEscQueue();return}
  if(action==='open-case'){roleState.caseTab='proposal';switchPage('lawyer_case')}
  else if(action==='open-queue')switchPage('lawyer_queue');
  else if(action==='open-plan')switchPage('lawyer_plan');
