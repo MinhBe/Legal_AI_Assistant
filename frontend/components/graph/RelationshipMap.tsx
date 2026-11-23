@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
-  EDGE_LABEL, ONTO_EDGE_COLOR, ONTO_LOOP_DIR, ONTO_R, type OntoEdge, type Ontology,
+  arrowEdge, dashedEdge, EDGE_COLOR, EDGE_LABEL, ONTO_LOOP_DIR, ONTO_R, type OntoEdge, type Ontology,
   ontoDimmed, type Point, tripletKey, type Triplet, TYPE_COLOR, TYPE_LABEL,
 } from "@/lib/graph/model";
 import { loadNumber, saveNumber, startDrag } from "@/lib/ui/drag";
@@ -22,7 +22,7 @@ type Props = {
   filterTriplet: Triplet | null;
   highlight: Triplet | null;
   activeFilter: boolean;
-  panelWidth: number;
+  panelWidth?: number;
   onHighlight: (t: Triplet) => void;
   onFilter: (t: Triplet | null) => void;
   onToggleNodeType: (t: string) => void;
@@ -108,7 +108,7 @@ export default function RelationshipMap(props: Props) {
   const openMenu = (ev: React.MouseEvent, m: Omit<Menu, "x" | "y">) => {
     ev.preventDefault();
     const r = (ev.currentTarget as Element).closest(".kgv-onto-block")!.getBoundingClientRect();
-    setMenu({ x: ev.clientX - r.left, y: ev.clientY - r.top, ...m });
+    setMenu({ x: Math.max(0, Math.min(ev.clientX - r.left, r.width - 220)), y: ev.clientY - r.top, ...m });
   };
 
   return (
@@ -132,7 +132,7 @@ export default function RelationshipMap(props: Props) {
 
         <svg className="kgv-onto-svg">
           <defs>
-            {Object.entries(ONTO_EDGE_COLOR).map(([t, c]) => (
+            {Object.entries(EDGE_COLOR).filter(([t]) => arrowEdge(t)).map(([t, c]) => (
               <marker key={t} id={`oar-${t}`} viewBox="0 0 10 10" refX="9" refY="5"
                 markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto">
                 <path d="M0,0 L10,5 L0,10 z" fill={c} />
@@ -185,7 +185,7 @@ export default function RelationshipMap(props: Props) {
         }} />
 
       {menu && (
-        <div className="kgv-ctxmenu" style={{ left: Math.max(8, Math.min(menu.x, panelWidth - 230)), top: menu.y + 6 }}
+        <div className="kgv-ctxmenu" style={{ left: menu.x, top: menu.y + 6 }}
              onPointerDown={(e) => e.stopPropagation()}>
           {menu.kind === "edge" && menu.edge && (() => {
             const oe = menu.edge;
@@ -229,7 +229,7 @@ function MapEdge({ oe, ontology, pos, off, dim, hl, onClick, onContextMenu }: {
   const a = pos[oe.subject], b = pos[oe.object];
   if (!a || !b) return null;
   const R = ONTO_R;
-  const c = ONTO_EDGE_COLOR[oe.predicate] || "#94a3b8";
+  const c = EDGE_COLOR[oe.predicate] || "var(--kg-muted)";
   const cls = `kgv-onto-edge${off ? " off" : ""}${dim ? " dim" : ""}${hl ? " hl" : ""}`;
   const label = EDGE_LABEL[oe.predicate] || oe.predicate;
   const tip = `${TYPE_LABEL[oe.subject] || oe.subject} —${label}→ ${TYPE_LABEL[oe.object] || oe.object} (${oe.count})`;
@@ -274,12 +274,13 @@ function MapEdge({ oe, ontology, pos, off, dim, hl, onClick, onContextMenu }: {
   return (
     <g className={cls} onClick={() => { if (!off) onClick(); }} onContextMenu={onContextMenu}>
       <path d={d} fill="none" stroke={c} strokeWidth={2.2}
-        strokeDasharray={off ? "5,4" : undefined} markerEnd={`url(#oar-${oe.predicate})`} />
+        strokeDasharray={dashedEdge(oe.predicate) ? "5,4" : undefined}
+        markerEnd={arrowEdge(oe.predicate) ? `url(#oar-${oe.predicate})` : undefined} />
       <path d={d} fill="none" stroke="transparent" strokeWidth={14} />
       <rect x={lx - pw / 2} y={ly - ph / 2} width={pw} height={ph} rx={ph / 2}
-        fill="var(--card,#fff)" stroke={c} strokeWidth={1.4} />
+        fill="var(--kg-panel)" stroke={c} strokeWidth={1.4} />
       <text x={lx} y={ly} dy="0.35em" textAnchor="middle" fontSize={fs}
-        fontWeight={500} fill="var(--foreground,#0f172a)">{label}</text>
+        fontWeight={500} fill="var(--kg-text)">{label}</text>
       <title>{tip}</title>
     </g>
   );
@@ -296,14 +297,16 @@ function MapNode({ type: t, p, count: n, off, dim, hl, onClick, onContextMenu }:
   return (
     <g className={`kgv-onto-node${off ? " off" : ""}${dim ? " dim" : ""}${hl ? " hl" : ""}`}
        onClick={() => { if (!off) onClick(); }} onContextMenu={onContextMenu}>
-      <circle cx={p.x} cy={p.y} r={ONTO_R} fill={TYPE_COLOR[t] || "#64748b"}
-        stroke="#fff" strokeWidth={3} strokeDasharray={off ? "6,4" : undefined} />
+      <circle className="kgv-onto-halo" cx={p.x} cy={p.y} r={ONTO_R + 4} fill="none"
+        stroke="var(--kg-accent-strong)" strokeWidth={2} />
+      <circle cx={p.x} cy={p.y} r={ONTO_R} fill="var(--kg-panel)"
+        stroke={TYPE_COLOR[t] || "var(--kg-muted)"} strokeWidth={3} strokeDasharray={off ? "6,4" : undefined} />
       <rect x={p.x - pw / 2} y={p.y - ph / 2} width={pw} height={ph} rx={ph / 2}
-        fill="#fff" fillOpacity={0.94} pointerEvents="none" />
+        fill="var(--kg-panel)" pointerEvents="none" />
       <text x={p.x} y={p.y} dy="0.35em" textAnchor="middle" fontSize={fs}
-        fontWeight={700} fill="#0f172a" pointerEvents="none">{name}</text>
+        fontWeight={700} fill="var(--kg-text)" pointerEvents="none">{name}</text>
       <text x={p.x} y={p.y + ONTO_R + 17} textAnchor="middle" fontSize={13}
-        fill="var(--muted-foreground,#64748b)" pointerEvents="none">{n} node</text>
+        fill="var(--kg-muted)" pointerEvents="none">{n} node</text>
       <title>{`${name} — ${n} node`}</title>
     </g>
   );

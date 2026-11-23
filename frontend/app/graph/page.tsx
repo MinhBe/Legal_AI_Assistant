@@ -11,17 +11,18 @@ import Link from "next/link";
 import FilterChips from "@/components/graph/FilterChips";
 import GraphToolbar from "@/components/graph/GraphToolbar";
 import RelationshipMap from "@/components/graph/RelationshipMap";
-import { DetailPanel, HelpPanel, LookupPanel } from "@/components/graph/SidePanels";
-import { applyHighlight, drawForceGraph, type ForceGraph, zoomBy, zoomFit } from "@/lib/graph/drawForceGraph";
+import { DetailPanel, HelpPanel, LookupPanel, Overview } from "@/components/graph/SidePanels";
+import { drawForceGraph, type ForceGraph } from "@/lib/graph/drawForceGraph";
 import {
-  buildView, type ColorBy, deriveOntology, type GNode, type GraphData, type GroupBy, lookupNodes,
-  ontoPositions, type Panel, type Triplet,
+  buildView, deriveOntology, type GNode, type GraphData, type GroupBy, type InspectorRole, lookupNodes,
+  ontoPositions, type Panel, sid, tid, type Triplet,
 } from "@/lib/graph/model";
 import { apiFetch } from "@/lib/api";
 import { RequirePerm } from "@/lib/auth";
-import { currentMode, type Mode, MODE_TEXT } from "@/lib/mode";
+import { currentMode, type Mode } from "@/lib/mode";
 import { loadNumber, saveNumber, startDrag } from "@/lib/ui/drag";
 
+const STATIC_DEMO = process.env.NEXT_PUBLIC_STATIC_DEMO === "1";
 const DOC_STATUS: Record<string, string> = {
   pending_review: "chờ duyệt", approved: "đã duyệt", rejected: "đã loại", failed: "lỗi",
 };
@@ -42,15 +43,22 @@ export default function GraphPage() {
 
 function GraphPageInner() {
   const svgRef = useRef<SVGSVGElement>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
   const graphRef = useRef<ForceGraph | null>(null);
+  const fittedData = useRef<GraphData | null>(null);
 
   const [raw, setRaw] = useState<GraphData>({ nodes: [], edges: [] });
-  const [query, setQuery] = useState("");
+  const [request, setRequest] = useState({ query: "" });
   const [docId, setDocId] = useState<string | null>(null);
   const [docInfo, setDocInfo] = useState<{ filename: string; status: string } | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [scriptError, setScriptError] = useState(false);
   const [d3Ready, setD3Ready] = useState(false);
   const [selected, setSelected] = useState<GNode | null>(null);
+  const [cameraTarget, setCameraTarget] = useState<{ id: string } | null>(null);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [role, setRole] = useState<InspectorRole>("Admin");
 
   /* ontology-driven state, mirroring the yFiles demo */
   const [hiddenNodeTypes, setHiddenNodeTypes] = useState<Set<string>>(new Set());
@@ -59,13 +67,12 @@ function GraphPageInner() {
   const [highlight, setHighlight] = useState<Triplet | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [groupBy, setGroupBy] = useState<GroupBy>("radial");
-  const [colorBy, setColorBy] = useState<ColorBy>("type");
 
   /* right-hand collapsible panels */
-  const [panel, setPanel] = useState<Panel>("onto");
+  const [panel, setPanel] = useState<Panel>("detail");
   const [lookup, setLookup] = useState("");
   const [lookupType, setLookupType] = useState<string>("");
-  const [sideW, setSideW] = useState(520);
+  const [sideW, setSideW] = useState<number | undefined>();
   // cổng 3001 = chế độ ôn phỏng vấn; fetchGraph đọc thẳng currentMode() nên không phải chờ state này
   const [mode, setMode] = useState<Mode>("law");
 
@@ -73,7 +80,16 @@ function GraphPageInner() {
     const w = loadNumber("kgv_sideW");
     if (w) setSideW(w);
     setMode(currentMode());
+    try { if (localStorage.getItem("kg-theme") === "light") setTheme("light"); }
+    catch { /* Storage may be unavailable; use the default. */ }
   }, []);
+
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    try { localStorage.setItem("kg-theme", next); }
+    catch { /* Keep the current session's choice. */ }
+  };
 
   /* /graph?doc_id=… : đồ thị của một tài liệu tải lên thay cho truy vấn */
   useEffect(() => {
@@ -90,22 +106,33 @@ function GraphPageInner() {
   }, []);
 
   /* ── fetch ──────────────────────────────────────────────────────────────── */
-  const fetchGraph = useCallback(async (q: string) => {
+  const fetchGraph = useCallback(async (q: string, signal: AbortSignal) => {
     setLoading(true);
+    setLoadError(false);
     try {
       const url = docId
         ? `/api/graph?doc_id=${encodeURIComponent(docId)}&uploads=1&top_k=150&mode=law`
         : `/api/graph?query=${encodeURIComponent(q)}&top_k=150&mode=${currentMode()}`;
-      const res = await apiFetch(url);
+      const res = await apiFetch(url, { signal });
+      if (!res.ok) throw new Error(`Graph HTTP ${res.status}`);
       const data = await res.json();
-      setRaw({ nodes: data.nodes || [], edges: data.edges || [] });
+      if (!Array.isArray(data?.nodes) || !Array.isArray(data?.edges)) throw new Error("Invalid graph response");
+      if (signal.aborted) return;
+      setRaw({ nodes: data.nodes, edges: data.edges });
       setHiddenNodeTypes(new Set()); setHiddenEdgeTypes(new Set());
       setFilterTriplet(null); setHighlight(null); setFocusId(null); setSelected(null);
-    } catch (e) { console.error(e); }
-    finally { setLoading(false); }
+      setCameraTarget(null);
+    } catch (e) {
+      if (!signal.aborted) { setLoadError(true); console.error(e); }
+    } finally { if (!signal.aborted) setLoading(false); }
   }, [docId]);
 
-  useEffect(() => { if (d3Ready) fetchGraph(query); }, [d3Ready, query, fetchGraph]);
+  useEffect(() => {
+    if (!d3Ready) return;
+    const controller = new AbortController();
+    void fetchGraph(request.query, controller.signal);
+    return () => controller.abort();
+  }, [d3Ready, request, fetchGraph]);
 
   /* ── derived data ───────────────────────────────────────────────────────── */
   const ontology = useMemo(() => deriveOntology(raw), [raw]);
@@ -120,25 +147,36 @@ function GraphPageInner() {
     [raw, ontology, hiddenNodeTypes, hiddenEdgeTypes, filterTriplet, focusId],
   );
   const lookupHits = useMemo(() => lookupNodes(raw.nodes, lookup, lookupType), [raw.nodes, lookup, lookupType]);
+  const nodeLabels = useMemo(() => new Map(raw.nodes.map((n) => [n.id, n.label])), [raw.nodes]);
+  const adjacent = useMemo(() => selected
+    ? raw.edges.filter((e) => sid(e) === selected.id || tid(e) === selected.id)
+    : [], [raw.edges, selected]);
 
   /* ── main graph ─────────────────────────────────────────────────────────── */
   useEffect(() => {
     if (!d3Ready || !svgRef.current) return;
-    graphRef.current?.stop();
     const fg = drawForceGraph(svgRef.current, view, {
-      groupBy, colorBy,
+      groupBy, ontology, initialFit: fittedData.current !== raw, tooltip: tooltipRef.current,
       onNodeClick: (d) => { setSelected(d); setPanel("detail"); },
+      onNeighbors: (d) => {
+        if (view.edges.some((e) => sid(e) === d.id || tid(e) === d.id)) {
+          setFocusId(d.id); setCameraTarget({ id: d.id });
+        }
+      },
+      onClear: () => { setSelected(null); setFocusId(null); },
     });
+    if (fg) fittedData.current = raw;
     graphRef.current = fg;
     return () => fg?.stop();
-  }, [view, groupBy, colorBy, d3Ready]);
+  }, [view, raw, ontology, groupBy, d3Ready]);
 
-  // Re-apply after every redraw too: drawing builds fresh elements at full
-  // opacity, so a highlight would silently vanish on a Group By / colour change.
-  // Declared after the draw effect, so it always runs on the new elements.
+  // Draw first, then reapply presentation state without restarting the simulation.
   useEffect(() => {
-    applyHighlight(graphRef.current, ontology, view, highlight);
-  }, [highlight, view, ontology, groupBy, colorBy, d3Ready]);
+    graphRef.current?.updateHighlight(highlight, selected?.id ?? null);
+  }, [highlight, selected, view, groupBy, d3Ready]);
+  useEffect(() => {
+    if (cameraTarget) graphRef.current?.focus(cameraTarget.id);
+  }, [cameraTarget]);
 
   /* ── actions ────────────────────────────────────────────────────────────── */
   const activeFilter = !!(hiddenNodeTypes.size || hiddenEdgeTypes.size || filterTriplet || highlight || focusId);
@@ -150,26 +188,34 @@ function GraphPageInner() {
   const toggleEdgeType = (t: string) => setHiddenEdgeTypes((prev) => toggled(prev, t));
   const togglePanel = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
   const focusNode = focusId ? raw.nodes.find((n) => n.id === focusId) : null;
+  const lawDomain = mode === "law" || STATIC_DEMO;
+  const failed = loadError || scriptError;
+  const status = failed ? "Không thể truy xuất dữ liệu"
+    : loading ? "Đang tải đồ thị" : !view.nodes.length ? "Không tìm thấy node" : null;
 
   return (
     <>
       <Script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"
-        strategy="afterInteractive" onLoad={() => setD3Ready(true)} />
+        strategy="afterInteractive" onReady={() => setD3Ready(true)} onError={() => setScriptError(true)} />
 
-      <div className="kgv-shell">
-        <div className="kgv-topbar">
+      <div className="kg kgv-shell" data-theme={theme} data-error={failed}>
+        <header className="kgv-topbar">
           <Link href="/" className="kgv-back">← Chat</Link>
-          <span className="kgv-title">{MODE_TEXT[mode].graphTitle}</span>
-          <span className="kgv-counts">
+          <h1 className="kgv-title">Đồ thị tri thức</h1>
+          <label className="kgv-domain">Lĩnh vực <select>
+            {lawDomain ? <option value="law">Lao động</option> : <option value="pv">Phỏng vấn</option>}
+          </select></label>
+          {!loading && !failed && <span className="kgv-counts">
             <b>{view.nodes.length}</b>/{raw.nodes.length} nodes · <b>{view.edges.length}</b>/{raw.edges.length} edges
-          </span>
-        </div>
+          </span>}
+          {STATIC_DEMO && <span className="kgv-demo">Dữ liệu demo (bản chụp)</span>}
+          <button type="button" className="kgv-control" onClick={toggleTheme}>
+            {theme === "dark" ? "Giao diện sáng" : "Giao diện tối"}
+          </button>
+        </header>
 
         {docId && (
-          <div className="kgv-doc-banner" style={{
-            display: "flex", alignItems: "center", gap: 8, padding: "6px 12px",
-            fontSize: 13, background: "var(--card)", borderBottom: "1px solid var(--border)",
-          }}>
+          <div className="kgv-statbar kgv-doc-banner">
             Đang xem tài liệu tải lên: <b>{docInfo?.filename || docId}</b>
             {docInfo?.status ? ` — ${DOC_STATUS[docInfo.status] ?? docInfo.status}` : ""}
             {/* thẻ a thường: tải lại trang để bỏ hẳn doc_id (Link giữ nguyên state) */}
@@ -189,30 +235,40 @@ function GraphPageInner() {
 
         <div className="kgv-body">
           <div className="kgv-canvas-wrap">
-            {loading && <div className="kgv-loading">Đang tải đồ thị…</div>}
-            {!loading && !view.nodes.length && (
-              <div className="kgv-loading">Không còn node nào — bộ lọc đang quá chặt.</div>
-            )}
-            <svg ref={svgRef} className="kgv-svg" />
+            {status && <div className="kgv-loading" role="status">{status}</div>}
+            <svg ref={svgRef} className="kgv-svg" aria-label="Canvas đồ thị tri thức" />
+            <div ref={tooltipRef} className="kgv-tooltip" hidden />
 
             <GraphToolbar
-              activeFilter={activeFilter} groupBy={groupBy} colorBy={colorBy}
-              onZoom={(k) => zoomBy(graphRef.current, k)}
-              onFit={() => zoomFit(graphRef.current, svgRef.current)}
-              onReset={resetAll} onGroupBy={setGroupBy} onColorBy={setColorBy} onSearch={setQuery} />
+              activeFilter={activeFilter} groupBy={groupBy}
+              onZoom={(k) => graphRef.current?.zoomBy(k)}
+              onFit={() => graphRef.current?.fit()}
+              onReset={resetAll} onGroupBy={setGroupBy}
+              onSearch={(value) => { setLookup(value); setLookupType(""); setPanel("filter"); }} />
           </div>
 
           {panel && (<>
             <div className="kgv-side-resize" title="Kéo để đổi chiều rộng"
               onPointerDown={(e) => {
-                const w0 = sideW;
+                const w0 = e.currentTarget.nextElementSibling?.getBoundingClientRect().width ?? 300;
                 let w = w0;
                 startDrag(e, (dx) => {
-                  w = Math.max(300, Math.min(window.innerWidth - 320, w0 - dx));
+                  w = Math.max(225, Math.min(window.innerWidth * 0.42, w0 - dx));
                   setSideW(w);
                 }, () => saveNumber("kgv_sideW", w));
               }} />
-            <div className="kgv-side" style={{ width: sideW }}>
+            <aside id="kg-inspector" className="kgv-side" aria-label="Inspector" style={{ width: sideW }}>
+              <div className="kgv-inspector-head">
+                <h2 className="kgv-side-title">Inspector</h2>
+                <div className="kgv-role" role="group" aria-label="Góc nhìn inspector">
+                  {(["Admin", "Developer"] as const).map((r) => (
+                    <button type="button" className="kgv-control" aria-pressed={role === r}
+                      key={r} onClick={() => setRole(r)}>{r}</button>
+                  ))}
+                </div>
+                <button type="button" className="kgv-control" aria-label="Thu gọn inspector"
+                  onClick={() => setPanel(null)}>×</button>
+              </div>
               {panel === "onto" && (
                 <RelationshipMap
                   ontology={ontology} positions={ontoPos} typeCounts={typeCounts}
@@ -224,25 +280,35 @@ function GraphPageInner() {
                   onToggleNodeType={toggleNodeType} onToggleEdgeType={toggleEdgeType}
                   onReset={resetAll} />
               )}
-              {panel === "detail" && (
-                <DetailPanel selected={selected} focused={!!selected && focusId === selected.id}
-                  onToggleFocus={() => selected && setFocusId((p) => (p === selected.id ? null : selected.id))} />
-              )}
+              {panel === "detail" && (selected ? (
+                <DetailPanel selected={selected} role={role} adjacent={adjacent} nodeLabels={nodeLabels}
+                  reviewStatus={selected.doc_id === docId && docInfo?.status
+                    ? DOC_STATUS[docInfo.status] ?? docInfo.status : undefined}
+                  focused={focusId === selected.id} onToggleFocus={() => {
+                    setFocusId(focusId === selected.id ? null : selected.id);
+                    if (focusId !== selected.id) setCameraTarget({ id: selected.id });
+                  }} />
+              ) : <Overview types={lawDomain ? undefined : ontology.types} counts={failed || loading ? null : typeCounts}
+                hidden={hiddenNodeTypes} onToggleType={toggleNodeType} />)}
               {panel === "filter" && (
                 <LookupPanel types={ontology.types}
                   query={lookup} onQuery={setLookup} type={lookupType} onType={setLookupType}
-                  hits={lookupHits} onPick={(n) => { setSelected(n); setFocusId(n.id); }} />
+                  hits={lookupHits} status={failed || loading ? status : null}
+                  onCorpusSearch={!docId && !scriptError ? (query) => setRequest({ query }) : undefined}
+                  onPick={(n) => {
+                    if (!view.nodes.some((visible) => visible.id === n.id)) resetAll();
+                    setSelected(n); setPanel("detail"); setCameraTarget({ id: n.id });
+                  }} />
               )}
               {panel === "help" && <HelpPanel relations={ontology.edges} />}
-            </div>
+            </aside>
           </>)}
 
-          <div className="kgv-tabs">
-            <button className={panel === "onto" ? "on" : ""} onClick={() => togglePanel("onto")}>Bản đồ mối quan hệ</button>
-            <button className={panel === "detail" ? "on" : ""} onClick={() => togglePanel("detail")}>Chi tiết</button>
-            <button className={panel === "filter" ? "on" : ""} onClick={() => togglePanel("filter")}>Bộ lọc</button>
-            <button className={panel === "help" ? "on" : ""} onClick={() => togglePanel("help")}>Tương tác</button>
-          </div>
+          <nav className="kgv-tabs" aria-label="Chế độ inspector">
+            {([["detail", "Chi tiết"], ["onto", "Quan hệ"], ["filter", "Tra cứu"], ["help", "Hướng dẫn"]] as const)
+              .map(([id, label]) => <button type="button" key={id} aria-pressed={panel === id}
+                onClick={() => togglePanel(id)}>{label}</button>)}
+          </nav>
         </div>
       </div>
     </>

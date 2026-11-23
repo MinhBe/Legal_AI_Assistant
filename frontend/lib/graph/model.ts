@@ -3,19 +3,19 @@
 
 /* ── palette & vocabulary ────────────────────────────────────────────────── */
 export const TYPE_COLOR: Record<string, string> = {
-  document: "#8b5cf6", chapter: "#ec4899", article: "#3b82f6",
-  clause: "#10b981", point: "#f59e0b",
+  document: "#BBC8BE", chapter: "#A8A0BD", article: "#82A9C4",
+  clause: "#65B79A", point: "#D2AD73",
   // chế độ ẩn /pv: bộ câu hỏi phỏng vấn
-  group: "#ec4899", item: "#3b82f6", layer: "#8b5cf6", tag: "#10b981",
+  group: "#A8A0BD", item: "#82A9C4", layer: "#BBC8BE", tag: "#65B79A",
 };
-export const DOC_COLOR: Record<string, string> = {
-  blld2019: "#3b82f6", blld2012: "#94a3b8", nd145_2020: "#10b981",
-};
+export const LAW_TYPES = ["document", "chapter", "article", "clause", "point"];
 export const EDGE_COLOR: Record<string, string> = {
-  contains: "#cbd5e1", sibling: "#e2e8f0", reworded: "#f59e0b",
-  tightened: "#ef4444", replaces: "#8b5cf6", superseded_by: "#f59e0b",
-  references: "#06b6d4", in_layer: "#a78bfa", tagged: "#06b6d4",
+  contains: "#708077", sibling: "#93A09A", reworded: "#D0A365",
+  tightened: "#D0A365", replaces: "#AC9ABC", superseded_by: "#AC9ABC",
+  references: "#62B998", in_layer: "#AC9ABC", tagged: "#62B998",
 };
+export const dashedEdge = (type: string) => type === "replaces" || type === "superseded_by";
+export const arrowEdge = (type: string) => type === "reworded" || type === "tightened";
 export const TYPE_LABEL: Record<string, string> = {
   document: "Văn bản", chapter: "Chương", article: "Điều",
   clause: "Khoản", point: "Điểm",
@@ -41,8 +41,6 @@ export const HUB_TYPES = new Set(["document", "chapter", "group"]);
 
 /* relationship map: a fixed 2-D arrangement, readable at a glance like the demo */
 export const ONTO_R = 34;
-/* the map sits on a light stage, so the faint structural greys need more weight */
-export const ONTO_EDGE_COLOR: Record<string, string> = { ...EDGE_COLOR, contains: "#64748b", sibling: "#94a3b8" };
 const ONTO_SLOT: Record<string, [number, number]> = {
   document: [100, 90], chapter: [360, 90], article: [360, 280],
   clause: [100, 280], point: [100, 490],
@@ -63,7 +61,14 @@ export type GNode = {
   score: number; ghost?: boolean;
   x?: number; y?: number; fx?: number | null; fy?: number | null;
   degree?: number;
+  effective_from?: string; effective_to?: string;
+  review_status?: string; source?: string; version?: string; metadata_errors?: string[];
+  owner?: string; history?: string;
+  trace_id?: string; rank?: number; timestamp?: string;
+  index_version?: string; model_version?: string; prompt_version?: string;
+  raw_score?: number; reranked_score?: number;
 };
+export type InspectorRole = "Admin" | "Developer";
 /* source/target start as ids; d3's forceLink swaps them for node objects in place */
 export type GEdge = { source: any; target: any; type: string };
 export type GraphData = { nodes: GNode[]; edges: GEdge[] };
@@ -72,7 +77,6 @@ export type OntoEdge = { subject: string; predicate: string; object: string; cou
 export type Ontology = { types: string[]; edges: OntoEdge[]; typeOf: Map<string, string> };
 export type Panel = "onto" | "detail" | "filter" | "help" | null;
 export type GroupBy = "radial" | "doc" | "level" | "organic";
-export type ColorBy = "type" | "doc";
 export type Point = { x: number; y: number };
 
 export const sid = (e: GEdge): string => (typeof e.source === "object" ? e.source.id : e.source);
@@ -190,14 +194,14 @@ export function ontoDimmed(filter: Triplet | null, t: string, p?: string, o?: st
 
 /* ── keyword lookup for the Filter panel ────────────────────────────────── */
 export function lookupNodes(nodes: GNode[], query: string, type: string, limit = 80): GNode[] {
-  const q = query.trim().toLowerCase();
+  const normalize = (value: string) => value.toLowerCase().normalize("NFD")
+    .replace(/\p{M}/gu, "").replace(/đ/g, "d");
+  const q = normalize(query.trim());
   if (!q && !type) return [];
   return nodes
     .filter((n) => !type || n.type === type)
-    .filter((n) => !q ||
-      n.label.toLowerCase().includes(q) ||
-      (n.heading || "").toLowerCase().includes(q) ||
-      (n.text || "").toLowerCase().includes(q))
+    .filter((n) => !q || [n.label, n.heading, n.text, n.doc_id, n.doc_name, n.id]
+      .some((value) => value && normalize(value).includes(q)))
     .slice(0, limit);
 }
 

@@ -22,7 +22,7 @@ export default function FilterChips(p: Props) {
           Lọc: {typeLabel(p.filterTriplet.subject)}
           {" —"}{edgeLabel(p.filterTriplet.predicate)}{"→ "}
           {typeLabel(p.filterTriplet.object)}
-          <button onClick={p.onClearFilter}>✕</button>
+          <button aria-label="Bỏ lọc quan hệ" onClick={p.onClearFilter}>✕</button>
         </span>
       )}
       {p.highlight && (
@@ -30,22 +30,22 @@ export default function FilterChips(p: Props) {
           Làm nổi: {typeLabel(p.highlight.subject)}
           {p.highlight.predicate &&
             ` —${edgeLabel(p.highlight.predicate)}→ ${typeLabel(p.highlight.object)}`}
-          <button onClick={p.onClearHighlight}>✕</button>
+          <button aria-label="Bỏ làm nổi quan hệ" onClick={p.onClearHighlight}>✕</button>
         </span>
       )}
       {[...p.hiddenNodeTypes].map((t) => (
         <span key={t} className="kgv-chip kgv-chip-hidden">
-          Ẩn {TYPE_LABEL[t] || t}<button onClick={() => p.onToggleNodeType(t)}>✕</button>
+          Ẩn {TYPE_LABEL[t] || t}<button aria-label={`Hiện ${TYPE_LABEL[t] || t}`} onClick={() => p.onToggleNodeType(t)}>✕</button>
         </span>
       ))}
       {[...p.hiddenEdgeTypes].map((t) => (
         <span key={t} className="kgv-chip kgv-chip-hidden">
-          Ẩn “{EDGE_LABEL[t] || t}”<button onClick={() => p.onToggleEdgeType(t)}>✕</button>
+          Ẩn “{EDGE_LABEL[t] || t}”<button aria-label={`Hiện quan hệ ${EDGE_LABEL[t] || t}`} onClick={() => p.onToggleEdgeType(t)}>✕</button>
         </span>
       ))}
       {p.focusLabel !== null && (
         <span className="kgv-chip kgv-chip-focus">
-          Ngữ cảnh: {p.focusLabel}<button onClick={p.onClearFocus}>✕</button>
+          Ngữ cảnh: {p.focusLabel}<button aria-label="Bỏ lọc láng giềng" onClick={p.onClearFocus}>✕</button>
         </span>
       )}
     </div>

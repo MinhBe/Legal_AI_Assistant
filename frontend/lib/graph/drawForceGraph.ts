@@ -3,27 +3,38 @@
    Bố cục theo demo yFiles: chỉ hub (Văn bản, Chương) tham gia mô phỏng lực,
    mọi node khác xếp nan quạt quanh cha với bán kính đủ cho cả cây con. */
 import {
-  type ColorBy, DOC_COLOR, EDGE_COLOR, edgeMatches, type GEdge, type GNode, type GraphData,
+  arrowEdge, dashedEdge, EDGE_COLOR, edgeMatches, type GEdge, type GNode, type GraphData,
   type GroupBy, HUB_TYPES, matchSet, NODE_R, type Ontology, sid, tid, type Triplet,
   TYPE_COLOR, TYPE_LABEL, TYPE_RANK,
 } from "@/lib/graph/model";
 
 declare global { interface Window { d3: any } }
 
-export type ForceGraph = { node: any; link: any; zoom: any; svg: any; stop: () => void };
+export type ForceGraph = {
+  updateHighlight: (trace: Triplet | null, selectedId: string | null) => void;
+  focus: (id: string) => void;
+  zoomBy: (factor: number) => void;
+  fit: () => void;
+  stop: () => void;
+};
 
 const spoke = (e: GEdge) => e.type === "contains" || e.type === "sibling";
-const restingEdgeOpacity = (e: GEdge) => (spoke(e) ? 0.35 : 0.7);
+const restingEdgeOpacity = (e: GEdge) => e.type === "contains" ? 0.28 : e.type === "sibling" ? 0.16 : 0.24;
 
 export function drawForceGraph(
   svgEl: SVGSVGElement,
   view: GraphData,
-  opts: { groupBy: GroupBy; colorBy: ColorBy; onNodeClick: (n: GNode) => void },
+  opts: {
+    groupBy: GroupBy; ontology: Ontology; initialFit: boolean; tooltip: HTMLDivElement | null;
+    onNodeClick: (n: GNode) => void; onNeighbors: (n: GNode) => void; onClear: () => void;
+  },
 ): ForceGraph | null {
-  const { groupBy, colorBy, onNodeClick } = opts;
+  const { groupBy, ontology, initialFit, tooltip, onNodeClick, onNeighbors, onClear } = opts;
   const d3 = window.d3;
   const svg = d3.select(svgEl);
-  svg.selectAll("*").remove();
+  svg.interrupt().on(".zoom", null).on("click.kg", null).selectAll("*").remove();
+  if (tooltip) tooltip.hidden = true;
+  if (initialFit) svg.property("__zoom", window.d3.zoomIdentity);
 
   const nodes: GNode[] = view.nodes;
   const edges: GEdge[] = view.edges;
@@ -41,8 +52,9 @@ export function drawForceGraph(
   const radius = (n: GNode) =>
     HUB_TYPES.has(n.type) ? (NODE_R[n.type] || 8) + Math.log1p(n.degree || 0) * 1.3
                           : (NODE_R[n.type] || 3);
-  const color = (n: GNode) =>
-    colorBy === "type" ? (TYPE_COLOR[n.type] || "#64748b") : (DOC_COLOR[n.doc_id] || "#64748b");
+  const color = (n: GNode) => TYPE_COLOR[n.type] || "var(--kg-muted)";
+  const neighbors = new Map(nodes.map((n) => [n.id, new Set([n.id])]));
+  edges.forEach((e) => { neighbors.get(sid(e))?.add(tid(e)); neighbors.get(tid(e))?.add(sid(e)); });
 
   /* star substructure: who fans out around whom, by containment */
   const parentOf = new Map<string, string>();
@@ -93,30 +105,35 @@ export function drawForceGraph(
   const simIds = new Set(simNodes.map((n) => n.id));
   const simEdges = edges.filter((e) => simIds.has(sid(e)) && simIds.has(tid(e)));
 
-  const g = svg.append("g");
-  // a zoom or pan by the user (sourceEvent set) stops the automatic fit below
-  let userMoved = false;
-  const zoom = d3.zoom().scaleExtent([0.05, 8]).on("zoom", (ev: any) => {
-    g.attr("transform", ev.transform);
-    if (ev.sourceEvent) userMoved = true;
-  });
-  svg.call(zoom);
+  const g = svg.append("g").attr("transform", d3.zoomTransform(svgEl));
+  const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let autoFitPending = initialFit;
+  let follow: GNode | undefined;
+  const takeCamera = () => { autoFitPending = false; follow = undefined; };
+  const zoom = d3.zoom().scaleExtent([0.05, 8]).duration(reducedMotion() ? 0 : 250)
+    .on("start", (ev: any) => { if (ev.sourceEvent) takeCamera(); })
+    .on("zoom", (ev: any) => g.attr("transform", ev.transform));
+  svg.call(zoom).on("click.kg", onClear);
 
   const defs = svg.append("defs");
-  Object.entries(EDGE_COLOR).forEach(([t, c]) => {
-    defs.append("marker").attr("id", `ar-${t}`)
-      .attr("markerWidth", 7).attr("markerHeight", 7)
-      .attr("refX", 13).attr("refY", 3.5).attr("orient", "auto")
-      .append("path").attr("d", "M0,0 L0,7 L7,3.5 z").attr("fill", c).attr("opacity", 0.9);
+  Object.entries(EDGE_COLOR).filter(([t]) => arrowEdge(t)).forEach(([t, c]) => {
+    for (const hub of [false, true]) {
+      defs.append("marker").attr("id", `ar-${t}-${hub ? "hub" : "leaf"}`)
+        .attr("markerUnits", "userSpaceOnUse").attr("markerWidth", 7).attr("markerHeight", 7)
+        .attr("refX", hub ? 37 : 13).attr("refY", 3.5).attr("orient", "auto")
+        .append("path").attr("d", "M0,0 L0,7 L7,3.5 z").attr("fill", c);
+    }
   });
 
   const link = g.append("g").attr("fill", "none")
     .selectAll("path").data(edges).enter().append("path")
-    .attr("stroke", (e: GEdge) => EDGE_COLOR[e.type] || "#cbd5e1")
-    .attr("stroke-width", (e: GEdge) => (spoke(e) ? 0.7 : 1.8))
-    .attr("stroke-dasharray", (e: GEdge) => (e.type === "sibling" ? "3,3" : null))
-    .attr("stroke-opacity", restingEdgeOpacity)
-    .attr("marker-end", (e: GEdge) => (spoke(e) ? null : `url(#ar-${e.type})`));
+    .attr("pointer-events", "none")
+    .attr("stroke", (e: GEdge) => EDGE_COLOR[e.type] || "var(--kg-muted)")
+    .attr("stroke-width", (e: GEdge) => (spoke(e) ? 0.7 : 1.25))
+    .attr("stroke-dasharray", (e: GEdge) => dashedEdge(e.type) ? "5,4" : null)
+    .attr("opacity", restingEdgeOpacity)
+    .attr("marker-end", (e: GEdge) => arrowEdge(e.type)
+      ? `url(#ar-${e.type}-${HUB_TYPES.has(byId.get(tid(e))!.type) ? "hub" : "leaf"})` : null);
 
   const ranks = [...new Set(nodes.map((n) => TYPE_RANK[n.type] ?? 9))].sort((a, b) => a - b);
   const tierY = (d: GNode) => H * ((ranks.indexOf(TYPE_RANK[d.type] ?? 9) + 1) / (ranks.length + 1));
@@ -125,7 +142,8 @@ export function drawForceGraph(
   let sim: any;
   const node = g.append("g").selectAll("g").data(nodes).enter().append("g")
     .attr("cursor", "pointer")
-    .on("click", (_: any, d: GNode) => onNodeClick(d))
+    .on("click", (ev: MouseEvent, d: GNode) => { ev.stopPropagation(); onNodeClick(d); })
+    .on("dblclick", (ev: MouseEvent, d: GNode) => { ev.stopPropagation(); onNeighbors(d); })
     .call(d3.drag()
       .on("start", (ev: any, d: GNode) => { if (!ev.active) sim.alphaTarget(0.3).restart(); d.fx = d.x; d.fy = d.y; })
       .on("drag", (ev: any, d: GNode) => { d.fx = ev.x; d.fy = ev.y; })
@@ -135,13 +153,53 @@ export function drawForceGraph(
         d.fy = groupBy === "level" ? tierY(d) : null;   // keep the tier after a drag
       }));
 
-  node.append("circle")
-    .attr("r", radius).attr("fill", color)
-    .attr("fill-opacity", (d: GNode) => (HUB_TYPES.has(d.type) ? 0.92 : 0.8))
-    .attr("stroke", "#fff")
-    .attr("stroke-width", (d: GNode) => (HUB_TYPES.has(d.type) ? 1.8 : 0.5));
+  const halo = node.append("circle").attr("r", (d: GNode) => radius(d) + 2)
+    .attr("fill", "none").attr("stroke", "var(--kg-accent-strong)").attr("stroke-width", 2.5)
+    .attr("vector-effect", "non-scaling-stroke").attr("pointer-events", "none").attr("opacity", 0);
+  node.append("circle").attr("r", radius)
+    .attr("fill", (d: GNode) => `color-mix(in srgb, var(--kg-panel) 85%, ${color(d)})`)
+    .attr("vector-effect", "non-scaling-stroke")
+    .attr("stroke", color).attr("stroke-width", (d: GNode) => HUB_TYPES.has(d.type) ? 1.8 : 1);
 
-  node.append("title").text((d: GNode) => `${TYPE_LABEL[d.type] || d.type} · ${d.heading || d.label}`);
+  let hovered: string | null = null;
+  let selected: string | null = null;
+  let trace: Triplet | null = null;
+  let tracedNodes = new Set<string>();
+  const paint = () => {
+    const nearHover = hovered ? neighbors.get(hovered) : undefined;
+    const nearSelected = selected ? neighbors.get(selected) : undefined;
+    node.attr("opacity", (d: GNode) => {
+      if (nearHover?.has(d.id) || nearSelected?.has(d.id) || (trace && tracedNodes.has(d.id))) return 1;
+      return nearHover || nearSelected || trace ? 0.2 : 1;
+    });
+    halo.attr("opacity", (d: GNode) => d.id === selected ? 1 : d.id === hovered ? 0.65 : 0);
+    link.attr("opacity", (e: GEdge) => {
+      const a = sid(e), b = tid(e);
+      if (a === selected || b === selected || (trace && edgeMatches(ontology, e, trace))) return 0.95;
+      if (a === hovered || b === hovered) return 0.85;
+      return nearHover || nearSelected || trace ? 0.05 : restingEdgeOpacity(e);
+    });
+  };
+  const moveTooltip = (ev: PointerEvent) => {
+    if (!tooltip || tooltip.hidden) return;
+    const [x, y] = d3.pointer(ev, svgEl);
+    tooltip.style.left = `${Math.max(0, Math.min(x + 12, svgEl.clientWidth - tooltip.offsetWidth - 4))}px`;
+    tooltip.style.top = `${Math.max(0, Math.min(y + 12, svgEl.clientHeight - tooltip.offsetHeight - 4))}px`;
+  };
+  node.on("pointerenter", (ev: PointerEvent, d: GNode) => {
+    if (ev.pointerType === "touch") return;
+    hovered = d.id;
+    if (tooltip) {
+      tooltip.textContent = `${TYPE_LABEL[d.type] || d.type} · ${d.heading || d.label}`;
+      tooltip.hidden = false;
+      moveTooltip(ev);
+    }
+    paint();
+  }).on("pointermove", moveTooltip).on("pointerleave", () => {
+    if (tooltip) tooltip.hidden = true;
+    hovered = null;
+    paint();
+  });
 
   /* labels only on hubs — unlabelled satellites are what keeps the demo legible */
   const fewArticles = nodes.filter((n) => n.type === "article").length <= 60;
@@ -150,8 +208,8 @@ export function drawForceGraph(
     .attr("dy", "0.35em").attr("x", (d: GNode) => radius(d) + 5)
     .attr("font-size", (d: GNode) => (d.type === "document" ? "12px" : d.type === "chapter" ? "10px" : "9px"))
     .attr("font-weight", (d: GNode) => (HUB_TYPES.has(d.type) ? "700" : "500"))
-    .attr("fill", "var(--foreground,#1e293b)").attr("pointer-events", "none")
-    .attr("paint-order", "stroke").attr("stroke", "var(--background,#fff)").attr("stroke-width", 3)
+    .attr("fill", "var(--kg-text)").attr("pointer-events", "none")
+    .attr("paint-order", "stroke").attr("stroke", "var(--kg-bg)").attr("stroke-width", 3)
     .text((d: GNode) => {
       const s = d.type === "chapter" ? (d.heading || d.label) : d.label;
       return s.length > 26 ? s.slice(0, 26) + "…" : s;
@@ -221,7 +279,8 @@ export function drawForceGraph(
   };
 
   const edgePath = (e: GEdge) => {
-    const s = e.source as GNode, t = e.target as GNode;
+    // Only simulation links have their endpoints replaced with node objects by d3.
+    const s = byId.get(sid(e))!, t = byId.get(tid(e))!;
     const sx = s.x ?? 0, sy = s.y ?? 0, tx = t.x ?? 0, ty = t.y ?? 0;
     if (spoke(e)) return `M${sx},${sy}L${tx},${ty}`;
     // bundle long cross-links by bending them toward the centre
@@ -229,41 +288,54 @@ export function drawForceGraph(
     return `M${sx},${sy}Q${mx + (CX - mx) * 0.4},${my + (CY - my) * 0.4} ${tx},${ty}`;
   };
 
-  /* The fans of a large graph reach far past the viewport, so without a fit
-     most of it sits off-screen and the canvas looks empty. Fit once the layout
-     has spread out, and again when it settles, unless the user has moved it. */
-  const autoFit = () => {
-    if (userMoved) return;
-    const t = fitTransform(svgEl, g.node());
-    if (t) svg.call(zoom.transform, t);
+  const moveCamera = (duration: number) => {
+    svg.interrupt();
+    return reducedMotion() ? svg : svg.transition().duration(duration);
+  };
+  const centerNode = (n: GNode) => {
+    if (n.x == null || n.y == null) return;
+    const k = Math.max(d3.zoomTransform(svgEl).k, 0.8);
+    const t = d3.zoomIdentity.translate(svgEl.clientWidth / 2, svgEl.clientHeight / 2)
+      .scale(k).translate(-n.x, -n.y);
+    svg.call(zoom.transform, t);
   };
   let ticks = 0;
+  let running = true;
   sim.on("tick", () => {
     if (radialMode) { layoutFans(); placeAnchors(); }
     link.attr("d", edgePath);
     node.attr("transform", (d: GNode) => `translate(${d.x ?? 0},${d.y ?? 0})`);
-    if (++ticks === 30) autoFit();
-  });
-  sim.on("end", autoFit);
+    if (follow) centerNode(follow);
+    if (++ticks === 30 && autoFitPending) {
+      autoFitPending = false;
+      const t = fitTransform(svgEl, g.node());
+      if (t) svg.call(zoom.transform, t);
+    }
+  }).on("end", () => { running = false; follow = undefined; });
 
-  return { node, link, zoom, svg, stop: () => sim.stop() };
-}
-
-/* highlight never re-lays-out, it only dims (yFiles fadeOut) */
-export function applyHighlight(fg: ForceGraph | null, ontology: Ontology, view: GraphData, highlight: Triplet | null) {
-  if (!fg) return;
-  if (!highlight) {
-    fg.node.attr("opacity", 1);
-    fg.link.attr("stroke-opacity", restingEdgeOpacity);
-    return;
-  }
-  const { keepN } = matchSet(ontology, highlight, view.nodes, view.edges);
-  fg.node.attr("opacity", (d: GNode) => (keepN.has(d.id) ? 1 : 0.07));
-  fg.link.attr("stroke-opacity", (e: GEdge) => (edgeMatches(ontology, e, highlight) ? 0.95 : 0.03));
-}
-
-export function zoomBy(fg: ForceGraph | null, k: number) {
-  fg?.svg.transition().duration(220).call(fg.zoom.scaleBy, k);
+  return {
+    updateHighlight: (highlight, selectedId) => {
+      selected = selectedId;
+      trace = highlight;
+      tracedNodes = trace ? matchSet(ontology, trace, nodes, edges).keepN : new Set();
+      paint();
+    },
+    focus: (id) => {
+      const n = byId.get(id);
+      if (!n) return;
+      takeCamera();
+      svg.interrupt();
+      if (running) follow = n;
+      centerNode(n);
+    },
+    zoomBy: (factor) => { takeCamera(); moveCamera(220).call(zoom.scaleBy, factor); },
+    fit: () => {
+      takeCamera();
+      const t = fitTransform(svgEl, g.node());
+      if (t) moveCamera(350).call(zoom.transform, t);
+    },
+    stop: () => { sim.stop(); svg.interrupt(); },
+  };
 }
 
 /* zoom transform that fits everything inside `g` into the svg, or null when empty */
@@ -271,14 +343,8 @@ function fitTransform(svgEl: SVGSVGElement, g: SVGGElement | null) {
   if (!g) return null;
   const b = g.getBBox();
   if (!b.width || !b.height) return null;
-  const k = Math.min(svgEl.clientWidth / b.width, svgEl.clientHeight / b.height) * 0.9;
+  const k = Math.max(0.05, Math.min(8, Math.min(svgEl.clientWidth / b.width, svgEl.clientHeight / b.height) * 0.9));
   const tx = svgEl.clientWidth / 2 - k * (b.x + b.width / 2);
   const ty = svgEl.clientHeight / 2 - k * (b.y + b.height / 2);
   return window.d3.zoomIdentity.translate(tx, ty).scale(k);
-}
-
-export function zoomFit(fg: ForceGraph | null, svgEl: SVGSVGElement | null) {
-  if (!fg || !svgEl) return;
-  const t = fitTransform(svgEl, svgEl.querySelector("g"));
-  if (t) fg.svg.transition().duration(350).call(fg.zoom.transform, t);
 }
