@@ -90,6 +90,8 @@ export function useAuth(): AuthValue {
 /** Cửa giao diện cho trang chỉ dành cho admin/dev; API vẫn từ chối nếu thiếu quyền. */
 export function RequirePerm({ perm, children }: { perm: string; children: React.ReactNode }) {
   const { user, ready, can } = useAuth();
+  // Bản demo Vercel (Minh 23/11: không cần phân quyền chặt): mở mọi trang, backend chạy AUTH_REQUIRED=false
+  if (process.env.NEXT_PUBLIC_VERCEL_DEMO === "1") return <>{children}</>;
   if (!ready) return null;
   if (can(perm)) return <>{children}</>;
   return (
