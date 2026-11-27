@@ -90,33 +90,47 @@ def _flatten(articles: list[dict], revision: str) -> tuple[Provision, ...]:
     return tuple(rows)
 
 
-# Detection only: keep OCR compatibility folding out of provision text and hashes.
-_ARTICLE_LIKE = re.compile(r"^Điều\s+\(?\s*\d")
-_MARKER_SEPARATORS = frozenset("().。·‧∙…−")
+# Full-line grammar on legacy-normalized input, not on the compatibility probe.
+# The parser has no safe Phần boundary and no literal Khoản/Điểm introducers;
+# their allowlist is empty. Its numbered Khoản and lettered Điểm are below.
+_CHAPTER = re.compile(r"Chương\s+(?=[IVXLCDM])M{0,3}(?:CM|CD|D?C{0,3})"
+                      r"(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})")
+_SECTION = re.compile(r"Mục\s+\d+\s*[.．]\s+\S.*")
+_ARTICLE = re.compile(r"Điều\s+(\d+)\s*[.．]\s+\S.*")
+_CLAUSE = re.compile(r"\d{1,2}\s*[.．]\s+\S.*")
+_POINT = re.compile(rf"[{parser.VN_LETTERS}]\)\s*\S.*")
+_HEADINGS = (("chapter", _CHAPTER), ("section", _SECTION), ("article", _ARTICLE),
+             ("clause", _CLAUSE), ("point", _POINT))
+_HEADING_WORD = re.compile(r"phan|chuong|muc|dieu|khoan|diem")
+_ROMAN_PREFIX = re.compile(r"[ivxlcdm]+", re.I | re.ASCII)
+_HEADING_PROBE_WIDTH = 12
 _UNSUPPORTED_LINE_BREAK = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]")
 
 
-def _marker_kind(line: str) -> str | None:
-    if unicodedata.normalize("NFKC", line[:1]) == "(":
-        line = line[1:].lstrip()
-    label = line[:1]
-    end = 1
-    if label.isdigit():
-        kind = "clause"
-        while end < len(line) and line[end].isdigit():
+def _marker_like(line: str) -> bool:
+    # NFKC/case/diacritic folding is only for suspicion, never for acceptance,
+    # provision text, or hashes. Include a word starting at the end of the window.
+    probe = " ".join(unicodedata.normalize("NFKC", line).split())
+    folded = unicodedata.normalize("NFKD", probe.casefold()).replace("đ", "d")
+    folded = "".join(c for c in folded if not unicodedata.category(c).startswith("M"))
+    if (word := _HEADING_WORD.search(folded)) and word.start() < _HEADING_PROBE_WIDTH:
+        return True
+    # A numeric prefix is suspicious even glued to its body. A Roman numeral
+    # or single letter must end before the next letter/mark; no punctuation list.
+    probe = probe.removeprefix("(").lstrip()
+    if not probe:
+        return False
+    if probe[0].isdigit():
+        return True
+
+    def end_of_label(end: int) -> bool:
+        while end < len(probe) and unicodedata.category(probe[end]).startswith("M"):
             end += 1
-    elif label.isalpha():
-        kind = "point"
-        while end < len(line) and unicodedata.category(line[end]).startswith("M"):
-            end += 1
-    else:
-        return None
-    sep = line[end:].lstrip()[:1]
-    if sep and (sep in _MARKER_SEPARATORS
-                or unicodedata.category(sep) == "Pd"
-                or unicodedata.normalize("NFKC", sep) in _MARKER_SEPARATORS):
-        return kind
-    return None
+        return end == len(probe) or not probe[end].isalpha()
+
+    roman = _ROMAN_PREFIX.match(probe)
+    return bool((roman and end_of_label(roman.end()))
+                or (probe[0].isalpha() and end_of_label(1)))
 
 
 def _parse(doc_id: str, text: str, revision: str) -> tuple[Provision, ...]:
@@ -124,27 +138,40 @@ def _parse(doc_id: str, text: str, revision: str) -> tuple[Provision, ...]:
     # clause boundary can be swallowed; leave the stored bytes and extraction intact.
     if _UNSUPPORTED_LINE_BREAK.search(text):
         raise ValueError("unsupported line separator")
-    # Legacy can stop at a repeated Điều or swallow an unsupported marker as
-    # body text. Share its normalized lines, but check marker candidates independently.
     headers = []
-    in_article = in_clause = False
+    in_article = in_clause = chapter_title = past_cutoff = False
     for line in parser._normalize(text):
-        if parser.RE_CLOSING.match(line) or parser.RE_APPENDIX.match(line):
-            break
-        if match := parser.RE_ARTICLE.match(line):
+        kind, match = next(((kind, match) for kind, grammar in _HEADINGS
+                            if (match := grammar.fullmatch(line))), (None, None))
+        if kind is None and _marker_like(line):
+            raise ValueError("unsupported heading")
+        # Check syntax throughout the receipt, but don't count provisions in
+        # signatures or appendices, where legacy deliberately stops parsing.
+        if past_cutoff:
+            continue
+        cutoff = parser.RE_CLOSING.match(line) or parser.RE_APPENDIX.match(line)
+        if chapter_title:
+            # Legacy skips exactly one nonblank chapter title. Never let that
+            # skip consume a heading or the normative-content cutoff.
+            if kind or cutoff:
+                raise ValueError("missing chapter title")
+            chapter_title = False
+        elif cutoff:
+            past_cutoff = True
+        elif kind == "article":
             headers.append(int(match[1]))
             in_article, in_clause = True, False
-        elif _ARTICLE_LIKE.match(unicodedata.normalize("NFKC", line)):
-            raise ValueError("unsupported article heading")
-        elif parser.RE_CHAPTER.match(line) or parser.RE_SECTION.match(line):
+        elif kind in ("chapter", "section"):
             in_article = in_clause = False
-        elif in_article:
-            if parser.RE_CLAUSE.match(line):
-                in_clause = True
-            elif (kind := _marker_kind(line)) == "clause":
-                raise ValueError("unsupported clause heading")
-            elif kind == "point" and not (in_clause and parser.RE_POINT.match(line)):
-                raise ValueError("unsupported or unparented point heading")
+            chapter_title = kind == "chapter"
+        elif kind == "clause":
+            if not in_article:
+                raise ValueError("unparented clause")
+            in_clause = True
+        elif kind == "point" and not in_clause:
+            raise ValueError("unparented point")
+    if chapter_title:
+        raise ValueError("missing chapter title")
     articles = parser.parse_articles(text)
     parser.assign_ids(doc_id, articles)
     if not articles or headers != [a["number"] for a in articles]:

@@ -321,6 +321,94 @@ def test_clause_line_separators_preserve_parent_or_block_publication(separator, 
         assert db.publish().receipts == () and db.as_of(DAY1) == ()
 
 
+@pytest.mark.parametrize('marker,separator', [
+    ('Điều2. Phạm vi', '\n'),
+    ('DIEU2. Phạm vi', '\n'),
+    ('**ĐIỀU2. Phạm vi', '\n'),
+    ('［ĐＩỀＵ２． Phạm vi', '\n'),
+    ('***********ĐIỂM 2', '\n'),  # keyword starts inside the 12-character probe
+    ('* cHuƠNg II', '\n'),
+    ('Chương II: THỬ NGHIỆM', '\n'),
+    ('ChươngII', '\n'),
+    ('Mục 2: THỬ NGHIỆM', '\n'),
+    ('Mục2. THỬ NGHIỆM', '\n'),
+    ('Phần II', '\n'),  # no section boundary for Phần in the shared parser
+    ('Khoản 2. Thử nghiệm', '\n'),
+    ('Điểm a) Thử nghiệm', '\n'),
+    ('Điều 2.Phạm vi', '\n'),
+    ('2: Khoản hai', '\n'),
+    ('2:', '\n'),
+    ('２：Khoản hai', '\n'),
+    ('2）\u00a0Thử nghiệm', '\n'),
+    ('2\u00a0Thử nghiệm', '\n'),
+    ('2 –Thử nghiệm', '\n'),
+    ('2—Thử nghiệm', '\n'),
+    ('2.Thử nghiệm', '\n'),
+    ('2Thử nghiệm', '\n'),
+    ('2', '\n'),
+    ('IV: Thử nghiệm', '\n'),
+    ('Ⅳ\u00a0Thử nghiệm', '\n'),
+    ('đ Thử nghiệm', '\n'),
+    ('a\u0337) Thử nghiệm', '\n'),  # a letter with a combining mark that NFC cannot compose
+    ('2. Khoản hai', '\u2028'),
+])
+def test_allowlist_quarantines_marker_before_approval(marker, separator):
+    raw = ('Điều 1. Phạm vi\n1. Khoản một' + separator
+           + marker + '\na) Thử nghiệm cha của điểm.\n').encode()
+    db = store()
+    row = db.stage(src(raw), raw)
+    assert db.raw(row.raw_hash) == raw
+    assert row.raw_hash == row.extracted_hash == sha256(raw)
+    assert row.errors == ('PARSE_INVALID',) and row.provisions == ()
+    assert db.state(row.receipt_id) == 'QUARANTINED'
+    with pytest.raises(ValueError, match='fixture review not allowed'):
+        approve(db, row)
+    assert db.publish().receipts == () and db.as_of(DAY1) == ()
+
+
+@pytest.mark.parametrize('heading', [
+    '',
+    'Chương II\nQUY ĐỊNH CHUNG\n',
+    'Mục 2. QUY ĐỊNH CHUNG\n',
+    'Chương II\nQUY ĐỊNH CHUNG\nMục 2．\u00a0QUY ĐỊNH CHUNG\n',
+])
+def test_allowlist_controls_publish_with_canonical_parents(heading):
+    raw = ('Điều 1. Phạm vi\n1. Khoản một\n' + heading
+           + 'Điều 2．\u00a0Phạm vi mới\n1. Khoản một\n2．\u00a0Khoản hai\na)Thử nghiệm.\n'
+           + 'Nội dung có điều kiện không nằm ở đầu dòng.\n').encode()
+    db = store()
+    row = db.stage(src(raw), raw)
+    assert db.raw(row.raw_hash) == raw and row.extracted_hash == sha256(raw)
+    assert db.state(row.receipt_id) == 'PENDING_REVIEW' and db.publish().receipts == ()
+    approve(db, row)
+    assert db.publish().receipts == (row.receipt_id,)
+    assert {p.key: p.parent for p, _ in db.as_of(DAY1)} == {
+        'fixture-law-d1': None,
+        'fixture-law-d1-k1': 'fixture-law-d1',
+        'fixture-law-d2': None,
+        'fixture-law-d2-k1': 'fixture-law-d2',
+        'fixture-law-d2-k2': 'fixture-law-d2',
+        'fixture-law-d2-k2-a': 'fixture-law-d2-k2',
+    }
+
+
+@pytest.mark.parametrize('prefix,marker,suffix', [
+    ('', 'DIEU2. Thử nghiệm', 'Điều 1. Phạm vi\n'),  # before the first article
+    ('Chương I\n', 'DIEU2. Thử nghiệm', 'Điều 1. Phạm vi\n'),  # skipped title slot
+    ('Chương I\n', 'Mục 1. THỬ NGHIỆM', 'Điều 1. Phạm vi\n'),  # swallowed section
+    ('Điều 1. Phạm vi\nLuật này được Quốc hội thông qua\n', 'DIEU2. Thử nghiệm', ''),
+])
+def test_allowlist_checks_beyond_active_article(prefix, marker, suffix):
+    raw = (prefix + marker + '\n' + suffix).encode()
+    db = store()
+    row = db.stage(src(raw), raw)
+    assert db.raw(row.raw_hash) == raw and row.errors == ('PARSE_INVALID',)
+    assert db.state(row.receipt_id) == 'QUARANTINED' and row.provisions == ()
+    with pytest.raises(ValueError, match='fixture review not allowed'):
+        approve(db, row)
+    assert db.publish().receipts == () and db.as_of(DAY1) == ()
+
+
 def test_stub_ocr_is_bound_to_raw_hash_and_extraction():
     db = store()
     raw = b'%PDF synthetic fixture, not a real PDF'
