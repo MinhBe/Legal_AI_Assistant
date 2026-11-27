@@ -12,7 +12,7 @@ from typing import Callable
 from app.ingestion import parser
 
 
-PARSER_REVISION = "r01-legacy-parser-adapter-v2"
+PARSER_REVISION = "r01-legacy-parser-adapter-v3"
 
 
 def sha256(raw: bytes) -> str:
@@ -94,8 +94,9 @@ def _flatten(articles: list[dict], revision: str) -> tuple[Provision, ...]:
 # Full-line grammar on legacy-normalized input, not on the compatibility probe.
 # The parser has no safe Phần boundary and no literal Khoản/Điểm introducers;
 # their allowlist is empty. Its numbered Khoản and lettered Điểm are below.
-_CHAPTER = re.compile(r"Chương\s+(?=[IVXLCDM])M{0,3}(?:CM|CD|D?C{0,3})"
-                      r"(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})")
+_ROMAN = (r"(?=[IVXLCDM])M{0,3}(?:CM|CD|D?C{0,3})"
+          r"(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})")
+_CHAPTER = re.compile(rf"Chương\s+({_ROMAN})")
 _SECTION = re.compile(r"Mục\s+\d+\s*[.．]\s+\S.*")
 _ARTICLE = re.compile(r"Điều\s+(\d+)\s*[.．]\s+\S.*")
 _CLAUSE = re.compile(r"(\d{1,2})\s*[.．]\s+\S.*")
@@ -137,11 +138,22 @@ def _check_probe(raw_line: str) -> None:
 
 def _one_edit(left: str, right: str) -> bool:
     if len(left) == len(right):
-        return sum(a != b for a, b in zip(left, right)) <= 1
+        offsets = [i for i, (a, b) in enumerate(zip(left, right)) if a != b]
+        if len(offsets) <= 1:
+            return True
+        if len(offsets) == 2:
+            i, j = offsets
+            return j == i + 1 and left[i] == right[j] and left[j] == right[i]
+        return False
     if len(left) > len(right):
         left, right = right, left
     return len(right) == len(left) + 1 and any(
         left == right[:i] + right[i + 1:] for i in range(len(right)))
+
+
+def _fold(value: str) -> str:
+    decomposed = unicodedata.normalize("NFD", unicodedata.normalize("NFKC", value))
+    return "".join(c for c in decomposed.lower() if not unicodedata.combining(c))
 
 
 def _candidate_levels(raw_line: str) -> frozenset[str]:
@@ -220,7 +232,112 @@ def _physical_lines(text: str) -> list[str]:
     return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
+_STRUCTURAL_NUMBER = re.compile(r"(Chương|Mục)\s+(\d+|[IVXLCDM]+)(?=\W|$)")
+_ROMAN_VALUES = dict(zip("IVXLCDM", (1, 5, 10, 50, 100, 500, 1000)))
+
+
+def _ordinal(label: str) -> int:
+    if label.isdecimal():
+        return int(label)
+    if not re.fullmatch(_ROMAN, label.upper()):
+        raise ValueError("invalid Roman numeral")
+    values = [_ROMAN_VALUES[c] for c in label.upper()]
+    return sum(-a if a < b else a for a, b in zip(values, values[1:] + [0]))
+
+
+def _keyword_pattern(word: str) -> str:
+    # Recognize an adjacent transposition and whitespace/OCR separators,
+    # including a physical newline inside the keyword. No repair is attempted.
+    variants = [word] + [word[:i] + word[i:i + 2][::-1] + word[i + 2:]
+                         for i in range(len(word) - 1)]
+    return r"(?:" + "|".join(r"[\s._·-]*".join(variant).replace("đ", "[dđ]")
+                             for variant in variants) + ")"
+
+
+_KEYWORD_FRAGMENTS = tuple(
+    (level, re.compile(rf"(?<!\w){_keyword_pattern(word)}[\s._·-]*({label}){suffix}"))
+    for level, word, label, suffix in (
+        ("chapter", "chuong", r"\d+|[ivxlcdm]+", r"(?=[ \t]*[.:)]|[ \t]*(?:\n|$))"),
+        ("section", "muc", r"\d+|[ivxlcdm]+", r"[ \t]*[.:)]"),
+        ("article", "đieu", r"\d+", r"[ \t]*[.:)]"),
+        ("clause", "khoan", r"\d+", r"[ \t]*[.:)]"),
+        ("point", "điem", rf"[{parser.VN_LETTERS}]", r"[ \t]*\)"),
+    )
+)
+_EMBEDDED_CLAUSE = re.compile(r"(?<![\w/])(\d+)[ \t]*[.)](?![ \t]*\d)")
+_EMBEDDED_POINT = re.compile(rf"(?<!\w)([{parser.VN_LETTERS}])[ \t]*\)")
+
+
+def _verify_numbering(text: str) -> None:
+    """Source-only continuity preflight; the dual line-map check still owns tree alignment."""
+    counts = dict.fromkeys(("chapter", "section", "article", "clause", "point"), 0)
+    payload: list[str] = []
+    payload_start = 1
+
+    def next_fragment(level: str, label: str) -> bool:
+        if level == "point":
+            return label == parser.VN_LETTERS[counts[level]:counts[level] + 1]
+        return _ordinal(label) == counts[level] + 1
+
+    def verify_payload(next_line: str = "") -> None:
+        joined = unicodedata.normalize("NFKC", "\n".join(payload))
+        folded = _fold(joined)
+        # A split Điều label on its own line could masquerade as a clause.
+        # Do not treat each valid clause/point label as a continuation of
+        # ordinary preceding prose (e.g. text ending in "khoán.").
+        article_view = folded + "\n" + _fold(next_line) if next_line else folded
+        if (any(next_fragment(level, m[1]) for level, pattern in _KEYWORD_FRAGMENTS
+                for m in pattern.finditer(article_view if level == "article" else folded))
+                or (counts["article"] and any(next_fragment("clause", m[1])
+                                              for m in _EMBEDDED_CLAUSE.finditer(joined)))
+                or (counts["clause"] and any(next_fragment("point", m[1])
+                                             for m in _EMBEDDED_POINT.finditer(joined)))):
+            raise ValueError(f"embedded next-number heading fragment in block at source line {payload_start}")
+        payload.clear()
+
+    for line_no, raw_line in enumerate(_physical_lines(text), 1):
+        normalized = parser._normalize(raw_line)
+        if not normalized:
+            continue
+        line = normalized[0]
+        if parser.RE_CLOSING.match(line) or parser.RE_APPENDIX.match(line):
+            break  # r8 independently checks that no later heading is swallowed
+        if match := _STRUCTURAL_NUMBER.match(line):
+            level = "chapter" if match[1] == "Chương" else "section"
+            label, tail = match[2], line[match.end():]
+        elif match := parser.RE_ARTICLE.fullmatch(line):
+            level, label, tail = "article", match[1], match[2]
+        elif match := parser.RE_CLAUSE.fullmatch(line):
+            level, label, tail = "clause", match[1], match[2]
+        elif match := parser.RE_POINT.fullmatch(line):
+            level, label, tail = "point", match[1], match[2]
+        else:
+            if not payload:
+                payload_start = line_no
+            payload.append(line)
+            continue
+        verify_payload(line[:match.start(2)] if level == "clause" else "")
+        # A numbered repeal placeholder (e.g. Điều 2. (được bãi bỏ))
+        # occupies its source position like any other heading. Never infer a
+        # missing number from an unnumbered marker or a reference in prose.
+        if not next_fragment(level, label):
+            raise ValueError(f"{level} numbering is not contiguous at source line {line_no}")
+        counts[level] += 1
+        if level == "chapter":
+            counts["section"] = 0
+        if level in ("chapter", "section", "article"):
+            counts["clause"] = 0
+        if level != "point":
+            counts["point"] = 0
+        payload_start = line_no
+        payload.append(tail)
+    verify_payload()
+    if not counts["article"]:
+        raise ValueError("missing article headings")
+
+
 def _parse(doc_id: str, text: str) -> list[dict]:
+    _verify_numbering(text)
     raw_lines = _physical_lines(text)
     detected = set()
     tagged_lines = []

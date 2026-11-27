@@ -369,14 +369,15 @@ def test_allowlist_quarantines_marker_before_approval(marker, separator):
     assert db.publish().receipts == () and db.as_of(DAY1) == ()
 
 
-@pytest.mark.parametrize('heading', [
-    '',
-    'Chương II\nQUY ĐỊNH CHUNG\n',
-    'Mục 2. QUY ĐỊNH CHUNG\n',
-    'Chương II\nQUY ĐỊNH CHUNG\nMục 2．\u00a0QUY ĐỊNH CHUNG\n',
+@pytest.mark.parametrize('prefix,heading', [
+    ('', ''),
+    ('Chương I\nQUY ĐỊNH\n', 'Chương II\nQUY ĐỊNH CHUNG\n'),
+    ('Mục 1. QUY ĐỊNH\n', 'Mục 2. QUY ĐỊNH CHUNG\n'),
+    ('Chương I\nQUY ĐỊNH\nMục 1. QUY ĐỊNH\n',
+     'Chương II\nQUY ĐỊNH CHUNG\nMục 1. QUY ĐỊNH\nMục 2．\u00a0QUY ĐỊNH CHUNG\n'),
 ])
-def test_allowlist_controls_publish_with_canonical_parents(heading):
-    raw = ('Điều 1. Phạm vi\n1. Khoản một\n' + heading
+def test_allowlist_controls_publish_with_canonical_parents(prefix, heading):
+    raw = (prefix + 'Điều 1. Phạm vi\n1. Khoản một\n' + heading
            + 'Điều 2．\u00a0Phạm vi mới\n1. Khoản một\n2．\u00a0Khoản hai\na)Thử nghiệm.\n'
            + 'Nội dung có điều kiện không nằm ở đầu dòng.\n').encode()
     db = store()
@@ -634,6 +635,9 @@ def test_probe_seeded_fuzz_preserves_canonical_tree_or_quarantines():
 
 @pytest.mark.parametrize('heading,canonical', [
     ('Điều 2. Phạm vi mới', True),
+    pytest.param('Đi\nều 2. Phạm vi mới', False, id='r9-split-article'),
+    pytest.param('Đềiu 2. Phạm vi mới', False, id='r9-transposed-article'),
+    pytest.param('Đi\nều\n2. Phạm vi mới', False, id='r9-split-label-line'),
     ('Dỉều 2. Phạm vi mới', False),  # exact after stripping diacritics
     ('Đỉiều 2. Phạm vi mới', False),  # insertion
     ('Đlều 2. Phạm vi mới', False),  # substitution (OCR l/i)
@@ -727,6 +731,78 @@ def test_reparse_voids_tree_approval_and_fences_published_mirrors(monkeypatch, i
     assert db.as_of(DAY1) == () and db.publish().receipts == ()
     approve(db, first)
     assert db.publish().receipts == (first.receipt_id,)
+
+
+@pytest.mark.parametrize('text', [
+    pytest.param('Điều 2. Mở đầu', id='article-missing-first'),
+    pytest.param('Điều 1. Mở đầu\nĐiều 3. Tiếp theo', id='article-gap'),
+    pytest.param('Điều 1. Mở đầu\nĐiều 1. Lặp', id='article-duplicate'),
+    pytest.param('Điều 1. Mở đầu\nĐiều 2. Tiếp theo\nĐiều 1. Lùi', id='article-reversal'),
+    pytest.param('Điều 1. Mở đầu\n(được bãi bỏ)\nĐiều 3. Tiếp theo', id='unattributed-repeal'),
+    pytest.param('Điều 1. Mở đầu\n2. Thiếu khoản đầu', id='clause-missing-first'),
+    pytest.param('Điều 1. Mở đầu\n1. Một\n3. Ba', id='clause-gap'),
+    pytest.param('Điều 1. Mở đầu\n1. Một\n1. Lặp', id='clause-duplicate'),
+    pytest.param('Điều 1. Mở đầu\n1. Một\n2. Hai\n1. Lùi', id='clause-reversal'),
+    pytest.param('Điều 1. Mở đầu\n1. Một\nb) Thiếu điểm đầu', id='point-missing-first'),
+    pytest.param('Điều 1. Mở đầu\n1. Một\na) Một\nc) Ba', id='point-gap'),
+    pytest.param('Điều 1. Mở đầu\n1. Một\na) Một\na) Lặp', id='point-duplicate'),
+    pytest.param('Điều 1. Mở đầu\n1. Một\na) Một\nb) Hai\na) Lùi', id='point-reversal'),
+    pytest.param('Điều 1. Mở đầu\n1. Một\na) Một\nb) Hai\nc) Ba\nd) Bốn\ne) Thiếu đ', id='point-dd-gap'),
+    pytest.param('Chương II\nQUY ĐỊNH\nĐiều 1. Mở đầu', id='chapter-missing-first'),
+    pytest.param('Chương I\nQUY ĐỊNH\nĐiều 1. Mở đầu\nChương III\nQUY ĐỊNH\nĐiều 2. Sau', id='chapter-gap'),
+    pytest.param('Chương I\nQUY ĐỊNH\nĐiều 1. Mở đầu\nChương I\nQUY ĐỊNH\nĐiều 2. Sau', id='chapter-duplicate'),
+    pytest.param('Chương I\nQUY ĐỊNH\nChương II\nQUY ĐỊNH\nChương I\nQUY ĐỊNH\nĐiều 1. Mở đầu', id='chapter-reversal'),
+    pytest.param('Mục 2. QUY ĐỊNH\nĐiều 1. Mở đầu', id='section-missing-first'),
+    pytest.param('Mục 1. QUY ĐỊNH\nĐiều 1. Mở đầu\nMục 3. QUY ĐỊNH\nĐiều 2. Sau', id='section-gap'),
+    pytest.param('Mục 1. QUY ĐỊNH\nĐiều 1. Mở đầu\nMục 1. QUY ĐỊNH\nĐiều 2. Sau', id='section-duplicate'),
+    pytest.param('Mục 1. QUY ĐỊNH\nMục 2. QUY ĐỊNH\nMục 1. QUY ĐỊNH\nĐiều 1. Mở đầu', id='section-reversal'),
+    pytest.param('Chương 1\nQUY ĐỊNH\nChương 3\nQUY ĐỊNH\nĐiều 1. Mở đầu', id='arabic-chapter-gap'),
+    pytest.param('Mục I. QUY ĐỊNH\nMục III. QUY ĐỊNH\nĐiều 1. Mở đầu', id='roman-section-gap'),
+])
+def test_numbering_invariant_rejects_invalid_sequence(text):
+    with pytest.raises(ValueError, match='numbering is not contiguous'):
+        ingestion._verify_numbering(text)
+    raw = text.encode()
+    db = store()
+    bad = db.stage(src(raw), raw)
+    assert db.raw(bad.raw_hash) == raw
+    _assert_parse_invalid(db, bad)
+
+
+@pytest.mark.parametrize('text', [
+    pytest.param('Điều 1. Quy định Điều 2. Phạm vi mới\n1. Khoản một', id='embedded-article'),
+    pytest.param('Điều 1. Quy định Đềiu 2. Phạm vi mới\n1. Khoản một', id='embedded-transpose'),
+    pytest.param('Điều 1. Quy định Đi\nều 2. Phạm vi mới\n1. Khoản một', id='embedded-split'),
+    pytest.param('Điều 1. Quy định DIEU2． Phạm vi mới\n1. Khoản một', id='embedded-folded'),
+    pytest.param('Điều 1. Quy định\n1. Một 2. Hai\na) Điểm', id='embedded-clause'),
+    pytest.param('Điều 1. Quy định\n1. Một 2.Hai\na) Điểm', id='embedded-tight-clause'),
+    pytest.param('Điều 1. Quy định\n1. Một\na) Một b) Hai', id='embedded-point'),
+    pytest.param('Điều 1. Quy định\n1. Một\na) Một\nb) Hai\nc) Ba\nd) Bốn đ) Năm', id='embedded-point-dd'),
+    pytest.param('Chương I\nQUY ĐỊNH\nĐiều 1. Quy định Chương II\nQUY ĐỊNH', id='embedded-chapter'),
+    pytest.param('Mục 1. QUY ĐỊNH\nĐiều 1. Quy định Mục 2. Quy định riêng', id='embedded-section'),
+])
+def test_numbering_invariant_rejects_embedded_next_heading(text):
+    with pytest.raises(ValueError, match='embedded next-number'):
+        ingestion._verify_numbering(text)
+    raw = text.encode()
+    db = store()
+    bad = db.stage(src(raw), raw)
+    assert db.raw(bad.raw_hash) == raw
+    _assert_parse_invalid(db, bad)
+
+
+def test_numbering_preserves_numbered_repeal_and_prose_citations():
+    raw = ('Điều 1. Mở đầu theo Điều 2 của văn bản thử nghiệm\n'
+           '1. Một\nĐiều 2. (được bãi bỏ)\nĐiều 3. Tiếp theo\n'
+           '1. Khoản mới\n2. Khoản cuối\na) Một\nb) Hai\nc) Ba\nd) Bốn\nđ) Năm\ne) Sáu\n').encode()
+    db = store()
+    row = db.stage(src(raw), raw)
+    assert db.raw(row.raw_hash) == raw and row.errors == ()
+    approve(db, row)
+    assert db.publish().receipts == (row.receipt_id,)
+    rows = {p.key: p for p, _ in db.as_of(DAY1)}
+    assert rows['fixture-law-d2'].heading == '(được bãi bỏ)'
+    assert rows['fixture-law-d3-k2-e'].parent == 'fixture-law-d3-k2'
 
 
 def test_stub_ocr_is_bound_to_raw_hash_and_extraction():
