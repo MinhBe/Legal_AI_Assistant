@@ -139,8 +139,13 @@ class Runtime:
             raise Denied()
 
         def fenced():
+            now = self._clock()
+            # B01 fixture resolver runs under continue_job's authority lock.
+            principal = self._acl._subject(a.session, now)
+            if principal != a.subject or not now < a.expires:
+                raise Denied()
             task = self._task(a.scope, a.task)
-            if (not self._clock() < a.expires or not task or task["assignee"] != a.subject
+            if (not task or task["assignee"] != principal
                     or task["state"] not in {"READY", "IN_PROGRESS"}):
                 raise Denied()
             return effect(task["version"])

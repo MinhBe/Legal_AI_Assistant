@@ -26,19 +26,21 @@ OTHER = Scope("org_b", "matter_a")
 
 
 class Fixture:
-    def __init__(self, root, now=100):
+    def __init__(self, root, now=100, *, resume_subject="B"):
         self.now = now
         self.root = root
         self.clock = lambda: self.now
         write = frozenset({Op.READ, Op.WRITE})
         lawyer = Membership(frozenset({"assigned_lawyer"}))
         self.acl = Authority(
-            sessions={s: Session(s, "b01-fixture", 1000) for s in ("B", "D", "M")},
+            sessions={ref: Session(subject, "b01-fixture", 1000)
+                      for ref, subject in (("B", "B"), ("D", "D"), ("M", "M"), ("resume", resume_subject))},
             members={("org_a", "B"): lawyer, ("org_a", "D"): lawyer, ("org_b", "B"): lawyer,
                      ("org_a", "M"): Membership(frozenset({"org_admin"}),
                                                 permits=frozenset({"matter.assignment.manage"}))},
             matters={s: Matter("OPEN", 1, 1, frozenset({"B", "D"}), 1000) for s in (SCOPE, OTHER)},
-            grants=[Grant("grant_b", SCOPE, "B", write, 1000), Grant("grant_d", SCOPE, "D", write, 1000),
+            grants=[Grant("grant_b", SCOPE, resume_subject, write, 1000),
+                    Grant("grant_d", SCOPE, "D", write, 1000),
                     Grant("grant_other", OTHER, "B", write, 1000)],
             mandates={("M", SCOPE): write}, clock=self.clock,
         )
@@ -274,6 +276,32 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(self.row(store, rid)["status"], "CANCELLED")
             with self.assertRaises(Denied):
                 self.admit(r)
+
+    def test_restart_binds_session_principal_to_pinned_assignee(self):
+        with RunSnapshot(self.f.run_path) as store:
+            r = self.f.runtime(store, self.a)
+            rid = self.admit(r)
+            lease = r.claim("before_restart")
+
+        assignment = replace(self.a, session="resume")
+        restarted = Fixture(self.root, now=101)
+        with RunSnapshot(restarted.run_path) as store:
+            r = restarted.runtime(store, assignment)
+            self.assertEqual(r.read("resume", rid)["status"], "RUNNING")  # new session, same principal
+
+        # Simulate a misbound restart seed. The live same-Matter grant resolves
+        # to the very same opaque ref as the pin, but its principal is now D.
+        restarted = Fixture(self.root, now=101, resume_subject="D")
+        self.assertEqual(restarted.acl.prepare("resume", SCOPE, Op.WRITE).grant_id, assignment.grant)
+        with RunSnapshot(restarted.run_path) as store:
+            r = restarted.runtime(store, assignment)
+            with self.assertRaises(Denied):
+                r.commit_fixture_effect(lease)
+            self.assertIsNone(r.claim("after_restart"))
+            row = self.row(store, rid)
+            self.assertEqual((row["status"], row["history"][-1]["reason"]),
+                             ("CANCELLED", "authorization_lost"))
+            self.assertEqual((row["effect"], row["checkpoint"], row["result"]), (None, None, None))
 
     def killed(self, stage):
         with RunSnapshot(self.f.run_path) as store:
