@@ -9,8 +9,10 @@ from app.legal_b.knowledge import ingestion
 from app.legal_b.knowledge.ingestion import Amendment, FixtureStore, Source, sha256
 
 DAY1, DAY2 = date(2020, 1, 1), date(2021, 1, 1)
+# Keep baseline prose free of intentionally over-quarantined skeletons such
+# as 'nghiệm cho' (iem+c) or 'Phạm vi' (pham+vi). Keep structural markers fixed.
 V1 = ('\ufeffChương I\r\nQUY ĐỊNH\r\nĐiều 1. Ca\u0301ch làm\r\n'
-      '1. Viết  nội dung thử nghiệm cho văn bản tổng hợp.\r\n'
+      '1. Viết  nội dung thử nghiệm riêng trong văn bản tổng hợp.\r\n'
       'a) Chỉ dùng trong fixture.\r\n').encode()
 V2 = V1.replace(b'fixture', b'fixture moi')
 
@@ -179,7 +181,7 @@ def test_near_match_is_flag_not_merge_or_amendment():
 
 @pytest.mark.parametrize('raw', [
     'Nội dung không có Điều'.encode(),
-    'Điều 1. Phạm vi quy định tương đối dài\nĐiều 1. X'.encode(),
+    'Điều 1. Nội dung quy định tương đối dài\nĐiều 1. X'.encode(),
     'Điều 1. Quy định\nĐiều 1a. Bổ sung'.encode(),
     'Điều 1.'.encode(),
 ])
@@ -194,7 +196,7 @@ def test_parser_failure_is_quarantined(raw):
 def test_unrecognized_clause_marker_cannot_publish_wrong_point_parent(marker):
     db = store()
     # Clause 1 has no points, so a wrongly attached a) passes sequence validation.
-    text = V1.decode('utf-8-sig').split('a)')[0] + '{}\r\na) Điểm thuộc khoản hai.\r\n'
+    text = V1.decode('utf-8-sig').split('a)')[0] + '{}\r\na) Nội dung bổ sung.\r\n'
     # Control: the supported marker yields the exact canonical parent chain.
     supported = text.format('2．\u00a0Khoản hai').encode()
     good = db.stage(src(supported), supported)
@@ -232,29 +234,29 @@ def test_unrecognized_clause_marker_cannot_publish_wrong_point_parent(marker):
     pytest.param('clause', '２—Khoản hai', False, id='em-dash-fullwidth-digit'),
     pytest.param('clause', '². Khoản hai', False, id='superscript-digit'),
     pytest.param('clause', '2）', False, id='bare-fullwidth-close'),
-    pytest.param('point', 'a)Điểm thử.', True, id='ascii-point'),
-    pytest.param('point', 'a)\u00a0Điểm thử.', True, id='point-nbsp'),
-    pytest.param('point', 'đ) Điểm thử.', True, id='vietnamese-letter'),
-    pytest.param('point', 'a）Điểm thử.', False, id='fullwidth-point-close'),
-    pytest.param('point', '(a) Điểm thử.', False, id='ascii-point-pair'),
-    pytest.param('point', '（ａ）Điểm thử.', False, id='fullwidth-point-pair'),
-    pytest.param('point', 'a. Điểm thử.', False, id='point-dot'),
-    pytest.param('point', 'a．Điểm thử.', False, id='point-fullwidth-dot'),
-    pytest.param('point', 'a – Điểm thử.', False, id='point-en-dash'),
-    pytest.param('point', 'đ— Điểm thử.', False, id='point-em-dash'),
-    pytest.param('point', 'ａ) Điểm thử.', False, id='fullwidth-letter'),
-    pytest.param('point', 'α) Điểm thử.', False, id='greek-letter'),
-    pytest.param('point', 'a\u0301) Điểm thử.', False, id='decomposed-letter'),
+    pytest.param('point', 'a)Mẫu thử.', True, id='ascii-point'),
+    pytest.param('point', 'a)\u00a0Mẫu thử.', True, id='point-nbsp'),
+    pytest.param('point', 'đ) Mẫu thử.', True, id='vietnamese-letter'),
+    pytest.param('point', 'a）Mẫu thử.', False, id='fullwidth-point-close'),
+    pytest.param('point', '(a) Mẫu thử.', False, id='ascii-point-pair'),
+    pytest.param('point', '（ａ）Mẫu thử.', False, id='fullwidth-point-pair'),
+    pytest.param('point', 'a. Mẫu thử.', False, id='point-dot'),
+    pytest.param('point', 'a．Mẫu thử.', False, id='point-fullwidth-dot'),
+    pytest.param('point', 'a – Mẫu thử.', False, id='point-en-dash'),
+    pytest.param('point', 'đ— Mẫu thử.', False, id='point-em-dash'),
+    pytest.param('point', 'ａ) Mẫu thử.', False, id='fullwidth-letter'),
+    pytest.param('point', 'α) Mẫu thử.', False, id='greek-letter'),
+    pytest.param('point', 'a\u0301) Mẫu thử.', False, id='decomposed-letter'),
     pytest.param('point', 'a)', False, id='bare-point'),
-    pytest.param('article', 'Điều ２．\u00a0Phạm vi', True, id='article-supported-unicode'),
-    pytest.param('article', 'Điều 2）Phạm vi', False, id='article-fullwidth-close'),
-    pytest.param('article', 'Điều （2） Phạm vi', False, id='article-fullwidth-pair'),
-    pytest.param('article', 'Điều ²—Phạm vi', False, id='article-superscript-dash'),
+    pytest.param('article', 'Điều ２．\u00a0Nội dung', True, id='article-supported-unicode'),
+    pytest.param('article', 'Điều 2）Nội dung', False, id='article-fullwidth-close'),
+    pytest.param('article', 'Điều （2） Nội dung', False, id='article-fullwidth-pair'),
+    pytest.param('article', 'Điều ²—Nội dung', False, id='article-superscript-dash'),
 ])
 def test_marker_variants_never_enter_projection_with_wrong_hierarchy(level, marker, supported):
     base = V1.decode('utf-8-sig').split('a)')[0]
     if level == 'clause':
-        text = base + f'{marker}\r\na) Điểm thuộc khoản hai.\r\n'
+        text = base + f'{marker}\r\na) Nội dung bổ sung.\r\n'
         key, parent = 'fixture-law-d1-k2-a', 'fixture-law-d1-k2'
     elif level == 'point':
         # A dropped final point will not trip the legacy point-order validator.
@@ -263,7 +265,7 @@ def test_marker_variants_never_enter_projection_with_wrong_hierarchy(level, mark
         letter = 'đ' if prefix else 'a'
         key, parent = f'fixture-law-d1-k2-{letter}', 'fixture-law-d1-k2'
     else:
-        text = base.split('1. Viết')[0] + f'{marker}\r\n1. Khoản thuộc điều hai.\r\n'
+        text = base.split('1. Viết')[0] + f'{marker}\r\n1. Nội dung ghi ở đây.\r\n'
         key, parent = 'fixture-law-d2-k1', 'fixture-law-d2'
 
     raw = text.encode()
@@ -299,8 +301,8 @@ def test_marker_variants_never_enter_projection_with_wrong_hierarchy(level, mark
 ])
 def test_clause_line_separators_preserve_parent_or_block_publication(separator, supported):
     # Change only the clause boundary; legacy can otherwise attach a) to clause 1.
-    raw = ('Điều 1. Phạm vi\n1. Khoản một' + separator
-           + '2. Khoản hai\na) Điểm thuộc khoản hai.\n').encode()
+    raw = ('Điều 1. Nội dung\n1. Nội dung trước' + separator
+           + '2. Khoản hai\na) Nội dung bổ sung.\n').encode()
     db = store()
     row = db.stage(src(raw), raw)
     assert db.raw(row.raw_hash) == raw
@@ -325,10 +327,10 @@ def test_clause_line_separators_preserve_parent_or_block_publication(separator, 
 
 
 @pytest.mark.parametrize('marker,separator', [
-    ('Điều2. Phạm vi', '\n'),
-    ('DIEU2. Phạm vi', '\n'),
-    ('**ĐIỀU2. Phạm vi', '\n'),
-    ('［ĐＩỀＵ２． Phạm vi', '\n'),
+    ('Điều2. Nội dung', '\n'),
+    ('DIEU2. Nội dung', '\n'),
+    ('**ĐIỀU2. Nội dung', '\n'),
+    ('［ĐＩỀＵ２． Nội dung', '\n'),
     ('***********ĐIỂM 2', '\n'),  # keyword starts inside the 12-character probe
     ('* cHuƠNg II', '\n'),
     ('Chương II: THỬ NGHIỆM', '\n'),
@@ -338,7 +340,7 @@ def test_clause_line_separators_preserve_parent_or_block_publication(separator, 
     ('Phần II', '\n'),  # no section boundary for Phần in the shared parser
     ('Khoản 2. Thử nghiệm', '\n'),
     ('Điểm a) Thử nghiệm', '\n'),
-    ('Điều 2.Phạm vi', '\n'),
+    ('Điều 2.Nội dung', '\n'),
     ('2: Khoản hai', '\n'),
     ('2:', '\n'),
     ('２：Khoản hai', '\n'),
@@ -356,7 +358,7 @@ def test_clause_line_separators_preserve_parent_or_block_publication(separator, 
     ('2. Khoản hai', '\u2028'),
 ])
 def test_allowlist_quarantines_marker_before_approval(marker, separator):
-    raw = ('Điều 1. Phạm vi\n1. Khoản một' + separator
+    raw = ('Điều 1. Nội dung\n1. Nội dung trước' + separator
            + marker + '\na) Thử nghiệm cha của điểm.\n').encode()
     db = store()
     row = db.stage(src(raw), raw)
@@ -377,9 +379,9 @@ def test_allowlist_quarantines_marker_before_approval(marker, separator):
      'Chương II\nQUY ĐỊNH CHUNG\nMục 1. QUY ĐỊNH\nMục 2．\u00a0QUY ĐỊNH CHUNG\n'),
 ])
 def test_allowlist_controls_publish_with_canonical_parents(prefix, heading):
-    raw = (prefix + 'Điều 1. Phạm vi\n1. Khoản một\n' + heading
-           + 'Điều 2．\u00a0Phạm vi mới\n1. Khoản một\n2．\u00a0Khoản hai\na)Thử nghiệm.\n'
-           + 'Nội dung có điều kiện không nằm ở đầu dòng.\n').encode()
+    raw = (prefix + 'Điều 1. Nội dung\n1. Nội dung trước\n' + heading
+           + 'Điều 2．\u00a0Nội dung mới\n1. Nội dung trước\n2．\u00a0Khoản hai\na)Thử nghiệm.\n'
+           + 'Nội dung bổ sung không nằm ở đầu dòng.\n').encode()
     db = store()
     row = db.stage(src(raw), raw)
     assert db.raw(row.raw_hash) == raw and row.extracted_hash == sha256(raw)
@@ -397,10 +399,10 @@ def test_allowlist_controls_publish_with_canonical_parents(prefix, heading):
 
 
 @pytest.mark.parametrize('prefix,marker,suffix', [
-    ('', 'DIEU2. Thử nghiệm', 'Điều 1. Phạm vi\n'),  # before the first article
-    ('Chương I\n', 'DIEU2. Thử nghiệm', 'Điều 1. Phạm vi\n'),  # skipped title slot
-    ('Chương I\n', 'Mục 1. THỬ NGHIỆM', 'Điều 1. Phạm vi\n'),  # swallowed section
-    ('Điều 1. Phạm vi\nLuật này được Quốc hội thông qua\n', 'DIEU2. Thử nghiệm', ''),
+    ('', 'DIEU2. Thử nghiệm', 'Điều 1. Nội dung\n'),  # before the first article
+    ('Chương I\n', 'DIEU2. Thử nghiệm', 'Điều 1. Nội dung\n'),  # skipped title slot
+    ('Chương I\n', 'Mục 1. THỬ NGHIỆM', 'Điều 1. Nội dung\n'),  # swallowed section
+    ('Điều 1. Nội dung\nLuật này được Quốc hội thông qua\n', 'DIEU2. Thử nghiệm', ''),
 ])
 def test_allowlist_checks_beyond_active_article(prefix, marker, suffix):
     raw = (prefix + marker + '\n' + suffix).encode()
@@ -415,8 +417,8 @@ def test_allowlist_checks_beyond_active_article(prefix, marker, suffix):
 
 # Intentionally no point in clause 1: a dropped clause 2 could silently steal a).
 _PROBE_LINES = (
-    'Chương I', 'QUY ĐỊNH CHUNG', 'Mục 1. PHẠM VI',
-    'Điều 1. Phạm vi', '1. Quy định chung', '2. Quy định riêng', 'a) Nội dung thử nghiệm',
+    'Chương I', 'QUY ĐỊNH CHUNG', 'Mục 1. NỘI DUNG',
+    'Điều 1. Nội dung', '1. Quy định chung', '2. Quy định riêng', 'a) Nội dung thử nghiệm',
 )
 _PROBE_REJECTS = {
     'Cf': '\ufeff\u200b\u200d\u202e\u2060\u00ad',
@@ -460,7 +462,7 @@ def test_probe_checks_before_legacy_discards_characters(placement):
     elif placement == 'after-cutoff':
         text += 'Luật này được Quốc hội thông qua\nChữ ký\u200b\n'
     else:
-        text = text.replace('Phạm vi\n', 'Phạm vi\u1680\n')
+        text = text.replace('Nội dung\n', 'Nội dung\u1680\n')
     raw = text.encode()
     db = store()
     row = db.stage(src(raw), raw)
@@ -474,9 +476,9 @@ def test_probe_checks_before_legacy_discards_characters(placement):
     (5, 'Kho\u200bản 2. Quy định riêng'),
     (5, 'Kho-ản 2. Quy định riêng'),
     (5, '*' * 18 + 'Kho ản 2. Quy định riêng'),  # keyword ends at skeleton-window edge
-    (3, 'Đi ều 1. Phạm vi'),
+    (3, 'Đi ều 1. Nội dung'),
     (0, 'Ch ương I'),
-    (2, 'M ục 1. PHẠM VI'),
+    (2, 'M ục 1. NỘI DUNG'),
     (2, 'Ph ần I'),
     (6, 'Đi ểm a) Nội dung thử nghiệm'),
     (5, '2： Quy định riêng'),
@@ -535,8 +537,8 @@ def test_probe_seeded_fuzz_preserves_canonical_tree_or_quarantines():
     # Legacy has no literal Phần/Khoản/Điểm introducers. Exercise them as extra
     # lines in a valid document, and exercise real clause/point enumerators too.
     markers = (
-        (2, 'Phần I', '', True), (0, 'Chương I', '', False), (2, 'Mục 1.', ' PHẠM VI', False),
-        (3, 'Điều 1.', ' Phạm vi', False), (5, 'Khoản 2.', ' Quy định riêng', True),
+        (2, 'Phần I', '', True), (0, 'Chương I', '', False), (2, 'Mục 1.', ' NỘI DUNG', False),
+        (3, 'Điều 1.', ' Nội dung', False), (5, 'Khoản 2.', ' Quy định riêng', True),
         (6, 'Điểm a)', ' Nội dung thử nghiệm', True), (5, '2.', ' Quy định riêng', False),
         (6, 'a)', ' Nội dung thử nghiệm', False),
     )
@@ -634,21 +636,21 @@ def test_probe_seeded_fuzz_preserves_canonical_tree_or_quarantines():
 
 
 @pytest.mark.parametrize('heading,canonical', [
-    ('Điều 2. Phạm vi mới', True),
-    pytest.param('Đi\nều 2. Phạm vi mới', False, id='r9-split-article'),
-    pytest.param('Đềiu 2. Phạm vi mới', False, id='r9-transposed-article'),
-    pytest.param('Đi\nều\n2. Phạm vi mới', False, id='r9-split-label-line'),
-    ('Dỉều 2. Phạm vi mới', False),  # exact after stripping diacritics
-    ('Đỉiều 2. Phạm vi mới', False),  # insertion
-    ('Đlều 2. Phạm vi mới', False),  # substitution (OCR l/i)
-    ('Đều 2. Phạm vi mới', False),  # deletion
-    ('Đ i ề u 2. Phạm vi mới', False),
-    ('*' * 40 + 'Đl ều 2. Phạm vi mới', False),
+    ('Điều 2. Nội dung mới', True),
+    pytest.param('Đi\nều 2. Nội dung mới', False, id='r9-split-article'),
+    pytest.param('Đềiu 2. Nội dung mới', False, id='r9-transposed-article'),
+    pytest.param('Đi\nều\n2. Nội dung mới', False, id='r9-split-label-line'),
+    ('Dỉều 2. Nội dung mới', False),  # exact after stripping diacritics
+    ('Đỉiều 2. Nội dung mới', False),  # insertion
+    ('Đlều 2. Nội dung mới', False),  # substitution (OCR l/i)
+    ('Đều 2. Nội dung mới', False),  # deletion
+    ('Đ i ề u 2. Nội dung mới', False),
+    ('*' * 40 + 'Đl ều 2. Nội dung mới', False),
 ])
 def test_dual_segmentation_article_keeps_parent_or_quarantines(heading, canonical):
     # Silently losing this heading leaves consecutively numbered clauses 1, 2
     # under Điều 1, so the legacy numbering validator alone cannot catch it.
-    text = ('Điều 1. Phạm vi\n' + heading
+    text = ('Điều 1. Nội dung\n' + heading
             + '\n1. Quy định chung\n2. Quy định riêng\na) Nội dung thử nghiệm\n')
     raw = b'%PDF synthetic fixture'
     db = store()
@@ -670,7 +672,7 @@ def test_dual_segmentation_article_keeps_parent_or_quarantines(heading, canonica
 
 @pytest.mark.parametrize('heading', ['Khoan 2.', 'Kho an 2.', 'Kboản 2.', 'Khoa 2.'])
 def test_dual_segmentation_flags_extra_clause(heading):
-    raw = (f'Điều 1. Phạm vi\n1. Quy định chung\n{heading} Quy định riêng\n'
+    raw = (f'Điều 1. Nội dung\n1. Quy định chung\n{heading} Quy định riêng\n'
            'a) Nội dung thử nghiệm\n').encode()
     db = store()
     _assert_parse_invalid(db, db.stage(src(raw), raw))
@@ -770,10 +772,10 @@ def test_numbering_invariant_rejects_invalid_sequence(text):
 
 
 @pytest.mark.parametrize('text', [
-    pytest.param('Điều 1. Quy định Điều 2. Phạm vi mới\n1. Khoản một', id='embedded-article'),
-    pytest.param('Điều 1. Quy định Đềiu 2. Phạm vi mới\n1. Khoản một', id='embedded-transpose'),
-    pytest.param('Điều 1. Quy định Đi\nều 2. Phạm vi mới\n1. Khoản một', id='embedded-split'),
-    pytest.param('Điều 1. Quy định DIEU2． Phạm vi mới\n1. Khoản một', id='embedded-folded'),
+    pytest.param('Điều 1. Thông tin Điều 2. Nội dung mới\n1. Nội dung trước', id='embedded-article'),
+    pytest.param('Điều 1. Quy định Đềiu 2. Nội dung mới\n1. Nội dung trước', id='embedded-transpose'),
+    pytest.param('Điều 1. Quy định Đi\nều 2. Nội dung mới\n1. Nội dung trước', id='embedded-split'),
+    pytest.param('Điều 1. Quy định DIEU2． Nội dung mới\n1. Nội dung trước', id='embedded-folded'),
     pytest.param('Điều 1. Quy định\n1. Một 2. Hai\na) Điểm', id='embedded-clause'),
     pytest.param('Điều 1. Quy định\n1. Một 2.Hai\na) Điểm', id='embedded-tight-clause'),
     pytest.param('Điều 1. Quy định\n1. Một\na) Một b) Hai', id='embedded-point'),
@@ -794,7 +796,7 @@ def test_numbering_invariant_rejects_embedded_next_heading(text):
 def test_numbering_preserves_numbered_repeal_and_prose_citations():
     raw = ('Điều 1. Mở đầu theo Điều 2 của văn bản thử nghiệm\n'
            '1. Một\nĐiều 2. (được bãi bỏ)\nĐiều 3. Tiếp theo\n'
-           '1. Khoản mới\n2. Khoản cuối\na) Một\nb) Hai\nc) Ba\nd) Bốn\nđ) Năm\ne) Sáu\n').encode()
+           '1. Nội dung mới\n2. Nội dung sau\na) Một\nb) Hai\nc) Ba\nd) Bốn\nđ) Năm\ne) Sáu\n').encode()
     db = store()
     row = db.stage(src(raw), raw)
     assert db.raw(row.raw_hash) == raw and row.errors == ()
@@ -805,10 +807,10 @@ def test_numbering_preserves_numbered_repeal_and_prose_citations():
     assert rows['fixture-law-d3-k2-e'].parent == 'fixture-law-d3-k2'
 
 
-_R10_CONTROL = ('Điều 1. Phạm vi\n1. Khoản của Điều đầu\nNội dung mở đầu.\n'
-                'Điều 2. Phạm vi mới\n1. Khoản của Điều sau\na) Điểm thử nghiệm\n')
-_R10_LAYOUT = 'Nội dung mở đầu.\nĐiều 2. Phạm vi mới'
-_R10_REPORTED = 'Nội dung mở đầu. Đlều 2. Phạm vi mới'
+_R10_CONTROL = ('Điều 1. Nội dung\n1. Nội dung trước\nNội dung mở đầu.\n'
+                'Điều 2. Nội dung mới\n1. Nội dung sau\na) Mẫu thử nghiệm\n')
+_R10_LAYOUT = 'Nội dung mở đầu.\nĐiều 2. Nội dung mới'
+_R10_REPORTED = 'Nội dung mở đầu. Đlều 2. Nội dung mới'
 
 
 _R10_VARIANTS = [
@@ -817,35 +819,35 @@ _R10_VARIANTS = [
     ('reported-duplicate', _R10_REPORTED, '1.', True),
     ('reported-no-prior-clause', _R10_REPORTED, '1.', False),
     ('reported-renumbered-tail', _R10_REPORTED, '2.', True),
-    ('line-start-l', 'Đlều 2. Phạm vi mới', '1.', False),
-    ('line-start-padded', '*** Đlề u 2. Phạm vi mới', '1.', False),
-    ('line-start-tight', 'Điều2.Phạm vi mới', '1.', False),
-    ('embedded-exact', 'Nội dung mở đầu. Điều 2. Phạm vi mới', '1.', False),
-    ('embedded-semicolon', 'Nội dung mở đầu; Dlều 2. Phạm vi mới', '1.', False),
-    ('embedded-colon', 'Nội dung mở đầu: D1ều 2. Phạm vi mới', '1.', False),
-    ('embedded-bang', 'Nội dung mở đầu! Díêu 2. Phạm vi mới', '1.', False),
-    ('embedded-question', 'Nội dung mở đầu? Đlều 2. Phạm vi mới', '1.', False),
-    ('embedded-transpose', 'Nội dung mở đầu. Đềiu 2. Phạm vi mới', '1.', False),
-    ('embedded-delete', 'Nội dung mở đầu. Đều 2. Phạm vi mới', '1.', False),
-    ('embedded-insert', 'Nội dung mở đầu. Đixều 2. Phạm vi mới', '1.', False),
-    ('embedded-substitute', 'Nội dung mở đầu. D1xù 2. Phạm vi mới', '1.', False),
-    ('embedded-confusable-plus-edit', 'Nội dung mở đầu. D1èuX 2. Phạm vi mới', '1.', False),
-    ('embedded-no-space', 'Nội dung mở đầu.Đlều2.Phạm vi mới', '1.', False),
-    ('embedded-internal-gaps', 'Nội dung mở đầu: Đ.l/ề u 2. Phạm vi mới', '1.', False),
-    ('embedded-decorated', 'Nội dung mở đầu! “Đlều 2. Phạm vi mới', '1.', False),
-    ('embedded-split', 'Nội dung mở đầu. Đl\nều 2. Phạm vi mới', '1.', False),
-    ('embedded-split-label', 'Nội dung mở đầu. Đl\nều\n2. Phạm vi mới', '1.', True),
-    ('line-start-split', 'Đi\nều 2. Phạm vi mới', '1.', False),
-    ('zero-width', 'Nội dung mở đầu. Đ\u200blều 2. Phạm vi mới', '1.', False),
-    ('full-width-label', 'Nội dung mở đầu． Đlều ２． Phạm vi mới', '1.', False),
-    ('full-width-keyword', 'Nội dung mở đầu. Ｄｌｅｕ２． Phạm vi mới', '1.', False),
-    ('mixed-ocr', 'Nội dung mở đầu? D-1-éu\n２．Phạm vi mới', '1.', False),
-    ('embedded-non-ascii-confusable', 'Nội dung mở đầu. Đіều 2. Phạm vi mới', '1.', False),
-    ('duplicate-article', 'Điều 1. Phạm vi mới', '1.', True),
-    ('skipped-article', 'Điều 3. Phạm vi mới', '1.', True),
+    ('line-start-l', 'Đlều 2. Nội dung mới', '1.', False),
+    ('line-start-padded', '*** Đlề u 2. Nội dung mới', '1.', False),
+    ('line-start-tight', 'Điều2.Nội dung mới', '1.', False),
+    ('embedded-exact', 'Nội dung mở đầu. Điều 2. Nội dung mới', '1.', False),
+    ('embedded-semicolon', 'Nội dung mở đầu; Dlều 2. Nội dung mới', '1.', False),
+    ('embedded-colon', 'Nội dung mở đầu: D1ều 2. Nội dung mới', '1.', False),
+    ('embedded-bang', 'Nội dung mở đầu! Díêu 2. Nội dung mới', '1.', False),
+    ('embedded-question', 'Nội dung mở đầu? Đlều 2. Nội dung mới', '1.', False),
+    ('embedded-transpose', 'Nội dung mở đầu. Đềiu 2. Nội dung mới', '1.', False),
+    ('embedded-delete', 'Nội dung mở đầu. Đều 2. Nội dung mới', '1.', False),
+    ('embedded-insert', 'Nội dung mở đầu. Đixều 2. Nội dung mới', '1.', False),
+    ('embedded-substitute', 'Nội dung mở đầu. D1xù 2. Nội dung mới', '1.', False),
+    ('embedded-confusable-plus-edit', 'Nội dung mở đầu. D1èuX 2. Nội dung mới', '1.', False),
+    ('embedded-no-space', 'Nội dung mở đầu.Đlều2.Nội dung mới', '1.', False),
+    ('embedded-internal-gaps', 'Nội dung mở đầu: Đ.l/ề u 2. Nội dung mới', '1.', False),
+    ('embedded-decorated', 'Nội dung mở đầu! “Đlều 2. Nội dung mới', '1.', False),
+    ('embedded-split', 'Nội dung mở đầu. Đl\nều 2. Nội dung mới', '1.', False),
+    ('embedded-split-label', 'Nội dung mở đầu. Đl\nều\n2. Nội dung mới', '1.', True),
+    ('line-start-split', 'Đi\nều 2. Nội dung mới', '1.', False),
+    ('zero-width', 'Nội dung mở đầu. Đ\u200blều 2. Nội dung mới', '1.', False),
+    ('full-width-label', 'Nội dung mở đầu． Đlều ２． Nội dung mới', '1.', False),
+    ('full-width-keyword', 'Nội dung mở đầu. Ｄｌｅｕ２． Nội dung mới', '1.', False),
+    ('mixed-ocr', 'Nội dung mở đầu? D-1-éu\n２．Nội dung mới', '1.', False),
+    ('embedded-non-ascii-confusable', 'Nội dung mở đầu. Đіều 2. Nội dung mới', '1.', False),
+    ('duplicate-article', 'Điều 1. Nội dung mới', '1.', True),
+    ('skipped-article', 'Điều 3. Nội dung mới', '1.', True),
     ('skipped-clause', _R10_LAYOUT, '2.', True),
-    ('embedded-repeated-article', 'Nội dung mở đầu. Đlều 1. Phạm vi mới', '1.', False),
-    ('embedded-skipped-article', 'Nội dung mở đầu. Đlều 3. Phạm vi mới', '1.', False),
+    ('embedded-repeated-article', 'Nội dung mở đầu. Đlều 1. Nội dung mới', '1.', False),
+    ('embedded-skipped-article', 'Nội dung mở đầu. Đlều 3. Nội dung mới', '1.', False),
 ]
 
 
@@ -853,9 +855,9 @@ _R10_VARIANTS = [
                          ids=[case[0] for case in _R10_VARIANTS])
 def test_r10_red_team(strategy, boundary, clause, first_clause):
     text = _R10_CONTROL.replace(_R10_LAYOUT, boundary)
-    text = text.replace('1. Khoản của Điều sau', f'{clause} Khoản của Điều sau')
+    text = text.replace('1. Nội dung sau', f'{clause} Nội dung sau')
     if not first_clause:
-        text = text.replace('1. Khoản của Điều đầu\n', '')
+        text = text.replace('1. Nội dung trước\n', '')
     raw = b'%PDF synthetic r10 fixture'
     db = store()
     row = db.stage(replace(src(raw), media='application/pdf'), raw,
@@ -881,7 +883,7 @@ def test_r10_red_team(strategy, boundary, clause, first_clause):
 @pytest.mark.parametrize('heading', ['Đlều 2.', 'D1ém b)', 'Khơxản 2.', 'Mực 2.',
                                     'Chuơng II:', 'Phần II.'])
 def test_r10_embedded_fuzzy_keyword_levels(heading):
-    text = f'Điều 1. Nội dung mở đầu. {heading} Phạm vi mới'
+    text = f'Điều 1. Nội dung mở đầu. {heading} Nội dung mới'
     with pytest.raises(ValueError, match='embedded fuzzy heading'):
         ingestion._verify_numbering(text)
     raw = text.encode()
@@ -890,7 +892,7 @@ def test_r10_embedded_fuzzy_keyword_levels(heading):
 
 
 def test_r10_citation_without_heading_delimiter_keeps_parent():
-    text = _R10_CONTROL.replace('Nội dung mở đầu.', 'Nội dung mở đầu; Điều 2 của luật thử nghiệm.')
+    text = _R10_CONTROL.replace('Nội dung mở đầu.', 'Nội dung mở đầu theo Điều 2 của luật thử nghiệm.')
     raw = text.encode()
     db = store()
     row = db.stage(src(raw), raw)
@@ -904,6 +906,7 @@ def test_r10_citation_without_heading_delimiter_keeps_parent():
 def test_r10_duplicate_clause_fences_report_without_fuzzy_detector(monkeypatch):
     # Isolate continuity: the old payload scan also sees an apparent 2.
     monkeypatch.setattr(ingestion, '_has_embedded_keyword_heading', lambda *_: False)
+    monkeypatch.setattr(ingestion, '_has_split_or_lettered_keyword_heading', lambda *_: False)
     monkeypatch.setattr(ingestion, '_EMBEDDED_CLAUSE', ingestion.re.compile(r'(?!)'))
     text = _R10_CONTROL.replace(_R10_LAYOUT, _R10_REPORTED)
     with pytest.raises(ValueError, match='clause numbering is not contiguous at source line 4'):
@@ -911,6 +914,72 @@ def test_r10_duplicate_clause_fences_report_without_fuzzy_detector(monkeypatch):
     raw = text.encode()
     db = store()
     _assert_parse_invalid(db, db.stage(src(raw), raw))
+
+
+@pytest.mark.parametrize('separator', [
+    pytest.param('. ', id='period'), pytest.param(', ', id='comma'),
+    pytest.param('; ', id='semicolon'), pytest.param(' ', id='no-punctuation'),
+    pytest.param('', id='no-boundary'),
+])
+@pytest.mark.parametrize('marker', [
+    pytest.param('Đlều 2.', id='reported-l'),
+    pytest.param('Đlều 2', id='no-label-delimiter'),
+    pytest.param('D1xù２', id='digit-confusable-and-edit'),
+    pytest.param('Díêu 2', id='accent-confusable'),
+    pytest.param('Ｄｌｅｕ２', id='compatibility'),
+    pytest.param('ChuơngⅣ', id='roman-compatibility'),
+])
+def test_r11_red_team(separator, marker):
+    # No earlier clause: continuity alone cannot catch mis-parenting to Điều 1.
+    line = f'Nội dung mở đầu{separator}{marker} Nội dung mới'
+    text = _R10_CONTROL.replace('1. Nội dung trước\n', '').replace(_R10_LAYOUT, line)
+    assert ingestion._has_embedded_keyword_heading(line)
+    raw = b'%PDF synthetic r11 fixture'
+    db = store()
+    row = db.stage(replace(src(raw), media='application/pdf'), raw,
+                   fixture_extract=lambda _: text)
+    assert db.raw(row.raw_hash) == raw and row.extracted_hash == sha256(text.encode())
+    _assert_parse_invalid(db, row)
+    print(f'R11 PARSE_INVALID: {line!r}')
+
+
+@pytest.mark.parametrize('reference', [
+    'theo Điều 36.', 'tại Điều 36', 'của Điều 36', 'quy định Điều 36',
+    'Nội dung khoản 2 của Điều 36', 'theo Điều 2. Nội dung bổ sung.', 'Nội dung bổ sung.',
+])
+def test_r11_control_keeps_own_headings_and_literal_references(reference):
+    text = _R10_CONTROL.replace('1. Nội dung trước\n', '').replace('Nội dung mở đầu.', reference)
+    raw = b'%PDF synthetic r11 fixture'
+    db = store()
+    row = db.stage(replace(src(raw), media='application/pdf'), raw,
+                   fixture_extract=lambda _: text)
+    assert row.errors == () and db.publish().receipts == ()
+    approve(db, row)
+    assert db.publish().receipts == (row.receipt_id,)
+    assert {p.key: p.parent for p, _ in db.as_of(DAY1)} == {
+        'fixture-law-d1': None, 'fixture-law-d2': None,
+        'fixture-law-d2-k1': 'fixture-law-d2', 'fixture-law-d2-k1-a': 'fixture-law-d2-k1',
+    }
+    print(f'R11 canonical parents: {reference!r}')
+
+
+@pytest.mark.parametrize('line', [
+    'Nội dung mở đầu, Đlều 2. Phạm vi mới',  # exact reported comma text
+    'Điều 1. Nội dung, Đlều 2',  # only the own heading's span is exempt
+    'Nội dung aPhầnI', 'Nội dung Mực 2', 'Nội dung Khơxản 2', 'Nội dung D1ém 2',
+    'Nội dung điều 36', 'Nội dung Điều 36', 'theo Đlều 36', 'theo điều 36',
+    'theo Điều ３６', 'theo Điê\u0300u 36', 'theo Điều\u00a036', 'theo, Điều 36',
+    'theo Điều 36 và Đlều 2', 'theo Điều 36 Mục 2', 'khoản 2 của Đlều 36',
+    'Nội dung theo Điều 36. Nội dung Điều 2', 'Nội dung Phạm vi',  # deliberate over-quarantine
+])
+def test_r11_scan_does_not_widen_literal_reference_exception(line):
+    assert ingestion._has_embedded_keyword_heading(line)
+    text = line + '\n1. Nội dung sau' if line.startswith('Điều 1.') else (
+        _R10_CONTROL.replace('1. Nội dung trước\n', '').replace('Nội dung mở đầu.', line))
+    raw = text.encode()
+    db = store()
+    _assert_parse_invalid(db, db.stage(src(raw), raw))
+    print(f'R11 fail-closed boundary: {line!r}')
 
 
 def test_stub_ocr_is_bound_to_raw_hash_and_extraction():

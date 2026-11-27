@@ -281,7 +281,80 @@ _EMBEDDED_CLAUSE = re.compile(r"(?<![\w/])(\d+)[ \t]*[.)](?![ \t]*\d)")
 _EMBEDDED_POINT = re.compile(rf"(?<!\w)([{parser.VN_LETTERS}])[ \t]*\)")
 
 
-# Scan only from sentence punctuation with a keyword starting on that line.
+_ARTICLE_REFERENCE = re.compile(
+    r"(?<!\w)(?:(?P<clause>khoản [0-9]+) (?i:của)|(?i:theo|tại|của|quy định)) "
+    r"(?P<article>Điều [0-9]+)(?!\w)")
+_OWN_KEYWORD_HEADING = re.compile(r"(?:Chương|Mục|Điều)\s+(?:\d+|[IVXLCDM]+)")
+_SKELETON_DELETE = re.compile(r"[^a-z0-9]")
+_LABEL_START = re.compile(r"[0-9ivxlcdm]")
+_ASCII = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+
+def _keyword_edits(word: str):
+    yield word
+    for i in range(len(word)):
+        yield word[:i] + word[i + 1:]
+        if i + 1 < len(word):
+            yield word[:i] + word[i:i + 2][::-1] + word[i + 2:]
+        for char in _ASCII:
+            yield word[:i] + char + word[i + 1:]
+    for i in range(len(word) + 1):
+        for char in _ASCII:
+            yield word[:i] + char + word[i:]
+
+
+_FUZZY_KEYWORDS = frozenset(edit for keyword in _KEYWORD_LEVEL for edit in _keyword_edits(keyword))
+_KEYWORD_LENGTHS = tuple(sorted(set(map(len, _FUZZY_KEYWORDS))))
+
+
+def _line_skeleton(raw_line: str) -> str:
+    return _SKELETON_DELETE.sub("", _fold(raw_line).replace("đ", "d"))
+
+
+def _has_embedded_keyword_heading(raw_line: str) -> bool:
+    skeleton = _line_skeleton(raw_line)
+    ocr = skeleton.translate(_KEYWORD_CONFUSABLES)
+    normalized = parser._normalize(raw_line)
+    own_end = 0
+    if normalized:
+        line = normalized[0]
+        if (match := _OWN_KEYWORD_HEADING.match(line)) and any(
+                grammar.fullmatch(line) for kind, grammar in _HEADINGS
+                if kind in {"chapter", "section", "article"}):
+            own_end = len(_line_skeleton(match[0]))
+    references = []
+    for match in _ARTICLE_REFERENCE.finditer(raw_line):
+        for group, keyword_length in (("clause", 5), ("article", 4)):
+            if match[group] is not None:
+                start = len(_line_skeleton(raw_line[:match.start(group)]))
+                end = start + len(_line_skeleton(match[group]))
+                references.append((start, start + keyword_length, end))
+    # The first Roman glyph is enough to flag a potential numeral, even
+    # inside prose after spacing is erased. OCR 1 maps to i, still a label.
+    for label in _LABEL_START.finditer(ocr):
+        stop = label.start()
+        for width in _KEYWORD_LENGTHS:
+            start = stop - width
+            if start < own_end or ocr[start:stop] not in _FUZZY_KEYWORDS:
+                continue
+            # Ignore near spellings of the very same literal reference, not
+            # other keywords nearby or any later number in the same line.
+            if any(s - 1 <= start < keyword_end <= stop <= end
+                   for s, keyword_end, end in references):
+                continue
+            return True
+    return False
+
+
+def _without_article_references(raw_line: str) -> str:
+    # Also hide approved reference spans from the older split/ordinal checks;
+    # the marker cannot join fragments across an exempt span.
+    return _ARTICLE_REFERENCE.sub(
+        lambda m: "~" if m["clause"] else m[0][:m.start("article") - m.start()] + "~",
+        raw_line)
+
+
+# Keep the earlier detector for split physical lines and lettered points.
 # The rest of the keyword and its label can straddle physical lines.
 # A punctuation-only run is consumed once even if no keyword follows.
 _EMBEDDED_SENTENCE_START = re.compile(r"[.;:!?][^a-z0-9\n]*([a-z0-9]?)")
@@ -299,7 +372,7 @@ _EMBEDDED_LABELS = {
 }
 
 
-def _has_embedded_keyword_heading(folded: str, following_clause: str = "") -> bool:
+def _has_split_or_lettered_keyword_heading(folded: str, following_clause: str = "") -> bool:
     # The next clause's prefix is only eligible to complete a split article
     # heading, not e.g. to turn ordinary prose into an embedded clause label.
     view = (folded + following_clause).replace("đ", "d")
@@ -341,7 +414,7 @@ def _verify_numbering(text: str) -> None:
         article_view = folded + following_clause
         # Do not require the expected next ordinal here: a repeated/skipped
         # embedded heading is as ambiguous as a correctly numbered one.
-        if _has_embedded_keyword_heading(folded, following_clause):
+        if _has_split_or_lettered_keyword_heading(folded, following_clause):
             raise ValueError(f"embedded fuzzy heading in block at source line {payload_start}")
         if (any(next_fragment(level, m[1]) for level, pattern in _KEYWORD_FRAGMENTS
                 for m in pattern.finditer(article_view if level == "article" else folded))
@@ -371,7 +444,7 @@ def _verify_numbering(text: str) -> None:
         else:
             if not payload:
                 payload_start = line_no
-            payload.append(line)
+            payload.append(parser._normalize(_without_article_references(raw_line))[0])
             continue
         verify_payload(line[:match.start(2)] if level == "clause" else "")
         # A numbered repeal placeholder (e.g. Điều 2. (được bãi bỏ))
@@ -388,10 +461,16 @@ def _verify_numbering(text: str) -> None:
         if level != "point":
             counts["point"] = 0
         payload_start = line_no
-        payload.append(tail)
+        # Find literal references on the raw physical line; legacy NFC and
+        # spacing normalization must not turn OCR lookalikes into exceptions.
+        probe = parser._normalize(_without_article_references(raw_line))[0]
+        payload.append(probe[len(line) - len(tail):])
     verify_payload()
     if not counts["article"]:
         raise ValueError("missing article headings")
+    for line_no, raw_line in enumerate(_physical_lines(text), 1):
+        if _has_embedded_keyword_heading(raw_line):
+            raise ValueError(f"embedded fuzzy heading in whole-line skeleton at source line {line_no}")
 
 
 def _parse(doc_id: str, text: str) -> list[dict]:
