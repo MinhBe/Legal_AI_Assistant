@@ -97,13 +97,14 @@ _CHAPTER = re.compile(r"Chương\s+(?=[IVXLCDM])M{0,3}(?:CM|CD|D?C{0,3})"
                       r"(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})")
 _SECTION = re.compile(r"Mục\s+\d+\s*[.．]\s+\S.*")
 _ARTICLE = re.compile(r"Điều\s+(\d+)\s*[.．]\s+\S.*")
-_CLAUSE = re.compile(r"\d{1,2}\s*[.．]\s+\S.*")
+_CLAUSE = re.compile(r"(\d{1,2})\s*[.．]\s+\S.*")
 _POINT = re.compile(rf"[{parser.VN_LETTERS}]\)\s*\S.*")
 _HEADINGS = (("chapter", _CHAPTER), ("section", _SECTION), ("article", _ARTICLE),
              ("clause", _CLAUSE), ("point", _POINT))
-_HEADING_WORD = re.compile(r"phan|chuong|muc|dieu|khoan|diem")
+_KEYWORD_LEVEL = {"phan": "part", "chuong": "chapter", "muc": "section",
+                  "dieu": "article", "khoan": "clause", "diem": "point"}
 _ROMAN_PREFIX = re.compile(r"[ivxlcdm]+", re.I | re.ASCII)
-_HEADING_PROBE_WIDTH = 12
+_LINE_TAG = re.compile(r"\x00([0-9]+)\x00")  # NUL cannot occur in verified input
 _LEGACY_SPACES = "\u00a0\u202f"  # mapped by _normalize or accepted by legacy's heading \s
 
 
@@ -133,78 +134,126 @@ def _check_probe(raw_line: str) -> None:
                 raise ValueError("unsupported compatibility character")
 
 
-def _marker_like(line: str) -> bool:
-    # Folding is for suspicion only, never for the tree or its hashes. Look
-    # through punctuation camouflage, including marks between keyword letters.
-    probe = " ".join(unicodedata.normalize("NFKC", line).split())
-    folded = unicodedata.normalize("NFKD", probe.casefold()).replace("đ", "d")
-    folded = "".join(c for c in folded if unicodedata.category(c)[0] not in "MPS").lstrip()
-    if (word := _HEADING_WORD.search(folded)) and word.start() < _HEADING_PROBE_WIDTH:
-        return True
-    # A numeric prefix is suspicious even glued to its body. A Roman numeral
-    # or single letter must end before the next letter/mark; no punctuation list.
+def _expected_level(raw_line: str) -> str | None:
+    # The skeleton detects missing headings, never repairs or parses them.
+    folded = unicodedata.normalize("NFD", unicodedata.normalize("NFKC", raw_line))
+    folded = "".join(c for c in folded if not unicodedata.category(c).startswith("M"))
+    skeleton = re.sub(r"[^a-z0-9]", "", folded.lower().replace("đ", "d")[:24])
+    for keyword, level in _KEYWORD_LEVEL.items():
+        if skeleton.startswith(keyword):
+            return level
+
+    # Test delimiters on the original line (after indentation). Keep the
+    # prior conservative coverage for punctuation prefixes and glued digits.
     start = 0
-    while start < len(probe) and (probe[start] == " " or unicodedata.category(probe[start])[0] in "PS"):
+    while start < len(raw_line) and (raw_line[start].isspace()
+                                    or unicodedata.category(raw_line[start])[0] in "PS"):
         start += 1
-    probe = probe[start:]
-    if not probe:
-        return False
-    if probe[0].isdigit():
-        return True
+    label = raw_line[start:]
+    if not label:
+        return None
+    if label[0].isdigit():
+        return "clause"
+    if len(label) == 1 or not label[1].isalpha():
+        if label[0].isalpha():
+            # A single letter followed by ')' is the supported point syntax,
+            # even if that letter could also be read as a Roman numeral.
+            if label[1:2] == ")" or not _ROMAN_PREFIX.fullmatch(label[0]):
+                return "point"
+    roman = _ROMAN_PREFIX.match(label)
+    if roman and (roman.end() == len(label) or not label[roman.end()].isalpha()):
+        return "roman"  # a bare Roman heading has no matching legacy level
+    return None
 
-    def end_of_label(end: int) -> bool:
-        while end < len(probe) and unicodedata.category(probe[end]).startswith("M"):
-            end += 1
-        return end == len(probe) or not probe[end].isalpha()
 
-    roman = _ROMAN_PREFIX.match(probe)
-    return bool((roman and end_of_label(roman.end()))
-                or (probe[0].isalpha() and end_of_label(1)))
+def _verify_line_map(articles: list[dict], tagged_lines: list[str],
+                     expected: list[tuple[int, str, tuple]]) -> None:
+    # The legacy return type has no offsets. A second parse places a unique
+    # physical-line tag in each *expected* heading's payload. Require the tag
+    # to come back on the right node, not as a continuation on its predecessor.
+    # The tagged parse is discarded; only the untouched parse is published.
+    witnessed = []
+
+    def consume(node: dict, field: str, kind: str, path: tuple) -> None:
+        payload = node[field]
+        tags = list(_LINE_TAG.finditer(payload))
+        if len(tags) != 1:
+            raise ValueError("heading does not map to exactly one source line")
+        tag = tags[0]
+        witnessed.append((int(tag[1]), kind, path))
+        node[field] = (payload[:tag.start()] + payload[tag.end():]).strip()
+
+    tagged = parser.parse_articles("\n".join(tagged_lines))
+    for article in tagged:
+        a = (article["number"],)
+        consume(article, "heading", "article", a)
+        for clause in article["clauses"]:
+            c = (*a, clause["number"])
+            consume(clause, "text", "clause", c)
+            for point in clause["points"]:
+                consume(point, "text", "point", (*c, point["letter"]))
+    if witnessed != expected or tagged != articles:
+        raise ValueError("legacy tree does not match source line map")
 
 
 def _parse(doc_id: str, text: str, revision: str) -> tuple[Provision, ...]:
     # Split only at LF/CRLF/CR, exactly like legacy. str.splitlines() would
     # hide the forbidden controls and separators we need to quarantine.
-    for raw_line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+    raw_lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    tagged_lines = []
+    expected = []
+    article = clause = None
+    chapter_title = past_cutoff = False
+    for line_no, raw_line in enumerate(raw_lines, 1):
         _check_probe(raw_line)
-    headers = []
-    in_article = in_clause = chapter_title = past_cutoff = False
-    for line in parser._normalize(text):
+        level = _expected_level(raw_line)
+        normalized = parser._normalize(raw_line)
+        if not normalized:
+            continue
+        line = normalized[0]
         kind, match = next(((kind, match) for kind, grammar in _HEADINGS
                             if (match := grammar.fullmatch(line))), (None, None))
-        if kind is None and _marker_like(line):
-            raise ValueError("unsupported heading")
-        # Check syntax throughout the receipt, but don't count provisions in
-        # signatures or appendices, where legacy deliberately stops parsing.
-        if past_cutoff:
-            continue
+        if level is not None and level != kind:
+            raise ValueError("heading has no matching legacy level")
         cutoff = parser.RE_CLOSING.match(line) or parser.RE_APPENDIX.match(line)
-        if chapter_title:
-            # Legacy skips exactly one nonblank chapter title. Never let that
-            # skip consume a heading or the normative-content cutoff.
-            if kind or cutoff:
-                raise ValueError("missing chapter title")
+        address = None
+        if past_cutoff or chapter_title:
+            if kind or (chapter_title and cutoff):
+                raise ValueError("heading or cutoff consumed outside parser tree")
             chapter_title = False
         elif cutoff:
             past_cutoff = True
-        elif kind == "article":
-            headers.append(int(match[1]))
-            in_article, in_clause = True, False
         elif kind in ("chapter", "section"):
-            in_article = in_clause = False
+            # Legacy emits these as structural boundaries, not provisions.
+            # Verify its exact boundary at this line, including its title skip.
+            boundary = parser.RE_CHAPTER if kind == "chapter" else parser.RE_SECTION
+            if not boundary.match(line):
+                raise ValueError("missing legacy structural boundary")
+            article = clause = None
             chapter_title = kind == "chapter"
+        elif kind == "article":
+            article, clause = int(match[1]), None
+            address = (article,)
         elif kind == "clause":
-            if not in_article:
+            if article is None:
                 raise ValueError("unparented clause")
-            in_clause = True
-        elif kind == "point" and not in_clause:
-            raise ValueError("unparented point")
+            clause = int(match[1])
+            address = (article, clause)
+        elif kind == "point":
+            if clause is None:
+                raise ValueError("unparented point")
+            address = (article, clause, line[0])
+        if address is not None:
+            expected.append((line_no, kind, address))
+            line += f"\x00{line_no}\x00"
+        tagged_lines.append(line)
     if chapter_title:
         raise ValueError("missing chapter title")
     articles = parser.parse_articles(text)
+    if not articles:
+        raise ValueError("missing article headings")
+    _verify_line_map(articles, tagged_lines, expected)
     parser.assign_ids(doc_id, articles)
-    if not articles or headers != [a["number"] for a in articles]:
-        raise ValueError("lost or missing article headings")
     rows = _flatten(articles, revision)
     if parser.validate(articles, text) or any(not r.text for r in rows):
         raise ValueError("legacy validation failed")

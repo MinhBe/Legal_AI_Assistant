@@ -466,6 +466,46 @@ def test_probe_checks_before_legacy_discards_characters(placement):
     _assert_parse_invalid(db, row)
 
 
+@pytest.mark.parametrize('index,marker', [
+    (5, 'Kho ản 2. Quy định riêng'),
+    (5, 'K h o ả n 2. Quy định riêng'),
+    (5, 'Kho\u200bản 2. Quy định riêng'),
+    (5, 'Kho-ản 2. Quy định riêng'),
+    (5, '*' * 18 + 'Kho ản 2. Quy định riêng'),  # keyword ends at skeleton-window edge
+    (3, 'Đi ều 1. Phạm vi'),
+    (0, 'Ch ương I'),
+    (2, 'M ục 1. PHẠM VI'),
+    (2, 'Ph ần I'),
+    (6, 'Đi ểm a) Nội dung thử nghiệm'),
+    (5, '2： Quy định riêng'),
+])
+def test_split_headings_are_unpublishable(index, marker):
+    lines = list(_PROBE_LINES)
+    lines[index] = marker
+    raw = ('\r\n'.join(lines) + '\r\n').encode()
+    db = store()
+    row = db.stage(src(raw), raw)
+    assert db.raw(row.raw_hash) == raw and row.raw_hash == row.extracted_hash == sha256(raw)
+    _assert_parse_invalid(db, row)
+
+
+@pytest.mark.parametrize('slot', ['chapter-title', 'after-cutoff', 'numbering-stop'])
+def test_valid_heading_syntax_without_parser_node_is_unpublishable(slot):
+    text = '\n'.join(_PROBE_LINES) + '\n'
+    if slot == 'chapter-title':
+        text = text.replace('QUY ĐỊNH CHUNG', '2. Mốc bị nuốt')
+    elif slot == 'after-cutoff':
+        text += 'Luật này được Quốc hội thông qua\n\nĐiều 2. Mốc bị bỏ qua\n'
+    else:
+        # Legacy stops at the repeated article, so the output has no tag for it.
+        text += '\nĐiều 1. Mốc bị bỏ qua\n'
+    raw = text.encode()
+    db = store()
+    row = db.stage(src(raw), raw)
+    assert db.raw(row.raw_hash) == raw
+    _assert_parse_invalid(db, row)
+
+
 def test_probe_seeded_fuzz_preserves_canonical_tree_or_quarantines():
     def tree(provisions):
         return tuple((p.key, p.parent, p.level, p.heading, p.text, p.text_hash) for p in provisions)
@@ -543,10 +583,52 @@ def test_probe_seeded_fuzz_preserves_canonical_tree_or_quarantines():
                 counts['canonical'] += 1
             exercised[category] += 1
     assert len(exercised) == 10 and set(exercised.values()) == {208}
+
+    extended = Counter()
+    for index, marker, body, extra in markers:
+        for i in range(150):
+            lines = list(_PROBE_LINES)
+            keyword, _, label = marker.partition(' ')
+            if label and i % 5 != 4:
+                cut = rng.randrange(1, len(keyword))
+                category, parts = (
+                    ('space-split', ' \t'), ('zero-width-split', '\u200b\u200c\u200d\u2060'),
+                    ('ocr-split', '-._·'), ('mixed-split', ' \u200b-'),
+                )[i % 5]
+                new = keyword[:cut] + ''.join(rng.choices(parts, k=rng.randint(1, 4)))
+                new += keyword[cut:] + ' ' + label
+            else:
+                category = 'digit-punctuation-swap'
+                new = marker.translate(str.maketrans({
+                    '1': rng.choice('1１١7'), '2': rng.choice('2２٢7'),
+                    'I': rng.choice('IⅠ1１'), '.': rng.choice('.．:：;。)'),
+                    ')': rng.choice('))）.．:'),
+                }))
+            if extra:
+                lines.insert(index, new + body)
+            else:
+                lines[index] = new + body
+            db, row = stage(lines)
+            assert db.publish().receipts == ()
+            if category.endswith('-split'):
+                assert row.errors == ('PARSE_INVALID',), (marker, new, category)
+            if row.errors:
+                _assert_parse_invalid(db, row)
+                counts['quarantined'] += 1
+            else:
+                assert tree(row.provisions) == canonical, (marker, new, category)
+                approve(db, row)
+                assert db.publish().receipts == (row.receipt_id,)
+                assert set(tree(p for p, _ in db.as_of(DAY1))) == set(canonical)
+                counts['canonical'] += 1
+            extended[category] += 1
+    assert extended == {'space-split': 180, 'zero-width-split': 180, 'ocr-split': 180,
+                        'mixed-split': 180, 'digit-punctuation-swap': 480}
     assert counts['canonical'] and counts['quarantined']
-    assert counts.total() == len(markers) * rounds >= 2000
+    assert counts.total() == len(markers) * (rounds + 150) >= 3000
     print(f'R01 fuzz seed={seed}: {counts.total()} cases; {counts["canonical"]} canonical; '
-          f'{counts["quarantined"]} PARSE_INVALID and unpublishable')
+          f'{counts["quarantined"]} PARSE_INVALID and unpublishable; '
+          f'extended={dict(extended)}')
 
 
 def test_stub_ocr_is_bound_to_raw_hash_and_extraction():
