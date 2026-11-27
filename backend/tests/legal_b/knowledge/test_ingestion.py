@@ -1,0 +1,187 @@
+from dataclasses import replace
+from datetime import date
+
+import pytest
+
+from app.legal_b.knowledge.ingestion import Amendment, FixtureStore, Source, sha256
+
+DAY1, DAY2 = date(2020, 1, 1), date(2021, 1, 1)
+V1 = ('\ufeffChương I\r\nQUY ĐỊNH\r\nĐiều 1. Ca\u0301ch làm\r\n'
+      '1. Viết  nội dung thử nghiệm cho văn bản tổng hợp.\r\n'
+      'a) Chỉ dùng trong fixture.\r\n').encode()
+V2 = V1.replace(b'fixture', b'fixture moi')
+
+
+def src(raw=V1, *, ref='fixture:v1', start=DAY1, end=DAY2, doc='fixture-law'):
+    return Source(doc, ref, sha256(raw), 'text/plain', start, end, end is None, True)
+
+
+def store():
+    return FixtureStore(fixture_reviewers=frozenset({'fixture-expert'}))
+
+
+def approve(db, row):
+    db.review(row.receipt_id, 'fixture-expert', approve=True)
+
+
+def test_replay_keeps_raw_and_canonical_keys():
+    db = store()
+    a = db.stage(src(), V1)
+    assert a is db.stage(src(), V1)
+    assert a == store().stage(src(), V1)
+    assert db.raw(a.raw_hash) == V1 and a.raw_hash == sha256(V1)
+    assert a.extracted_hash == sha256(V1.decode('utf-8-sig').encode())
+    article, clause, point = a.provisions
+    assert [p.key for p in a.provisions] == ['fixture-law-d1', 'fixture-law-d1-k1', 'fixture-law-d1-k1-a']
+    assert article.heading == 'Cách làm' and '  ' not in clause.text
+    assert clause.parent == article.key and point.parent == clause.key
+    assert point.text_hash == sha256(point.text.encode())
+    approve(db, a)
+    snapshot = db.publish()
+    assert db.stage(src(), V1) is a and db.publish() is snapshot
+    assert snapshot.receipts == (a.receipt_id,)
+
+
+def test_duplicate_bytes_from_distinct_captures_keep_both_provenances():
+    db = store()
+    a = db.stage(src(), V1)
+    b = db.stage(src(ref='fixture:mirror'), V1)
+    assert a.receipt_id != b.receipt_id and a.revision_id == b.revision_id
+    approve(db, a)
+    db.publish()
+    assert all(sources == (a,) for _, sources in db.as_of(DAY1))
+    approve(db, b)
+    snapshot = db.publish()
+    assert len(snapshot.receipts) == 2 and len(db.as_of(DAY1)) == 3
+    assert all(set(sources) == {a, b} for _, sources in db.as_of(DAY1))
+
+
+def test_temporal_boundaries_amendment_and_rollback():
+    db = store()
+    old = db.stage(src(), V1)
+    new = db.stage(src(V2, ref='fixture:v2', start=DAY2, end=None), V2)
+    older, newer = old.provisions[-1], new.provisions[-1]
+    assert older.key == newer.key and older.version_id != newer.version_id
+    edge = Amendment(newer.version_id, older.version_id, new.receipt_id)
+    approve(db, old)
+    first = db.publish()
+    with pytest.raises(ValueError):
+        db.add_amendment(edge)
+    assert db.as_of(date(2019, 12, 31)) == db.as_of(DAY2) == ()
+    approve(db, new)
+    assert db.as_of(DAY2) == ()  # no publication yet
+    db.add_amendment(edge)
+    db.add_amendment(edge)
+    with pytest.raises(ValueError, match='cycle'):
+        db.add_amendment(Amendment(older.version_id, newer.version_id, old.receipt_id))
+    second = db.publish()
+    assert first.snapshot_id != second.snapshot_id and second.amendments == (edge,)
+    assert {s for _, sources in db.as_of(date(2020, 12, 31)) for s in sources} == {old}
+    assert {s for _, sources in db.as_of(DAY2) for s in sources} == {new}
+    db.rollback(first.snapshot_id)
+    assert db.as_of(DAY2) == () and len(db.as_of(DAY1)) == 3
+    assert db.raw(new.raw_hash) == V2 and db.publish() == second
+    with pytest.raises(KeyError):
+        db.rollback('unknown')
+    assert len(db.as_of(DAY2)) == 3
+    with pytest.raises(ValueError):
+        db.as_of(None)
+
+
+@pytest.mark.parametrize('overrides,reason', [
+    ({'valid_from': None}, 'MISSING_DATE'),
+    ({'valid_to': None}, 'MISSING_DATE'),
+    ({'valid_to': DAY1}, 'INVALID_RANGE'),
+    ({'valid_to': date(2019, 1, 1)}, 'INVALID_RANGE'),
+    ({'end_open': True}, 'INVALID_RANGE'),
+    ({'expected_sha256': '0' * 64}, 'HASH_MISMATCH'),
+    ({'doc_id': 'actual-law'}, 'FIXTURE_NAMESPACE_REQUIRED'),
+])
+def test_invalid_inputs_stay_quarantined(overrides, reason):
+    db = store()
+    row = db.stage(replace(src(), **overrides), V1)
+    assert reason in db.issues(row.receipt_id)
+    assert db.raw(row.raw_hash) == V1 and db.state(row.receipt_id) == 'QUARANTINED'
+    with pytest.raises(ValueError):
+        approve(db, row)
+    assert db.publish().receipts == () and db.as_of(DAY1) == ()
+
+
+def test_only_eligible_review_and_publication_exposes_rows():
+    db = store()
+    pending = db.stage(src(), V1)
+    legacy = db.stage(replace(src(doc='legacy-law', ref='legacy:capture'), synthetic=False), V1)
+    reject = db.stage(src(doc='fixture-other-law', ref='fixture:reject'), V1)
+    assert db.state(pending.receipt_id) == 'PENDING_REVIEW'
+    with pytest.raises(ValueError):
+        db.review(pending.receipt_id, 'unknown', approve=True)
+    with pytest.raises(ValueError):
+        approve(db, legacy)
+    db.review(reject.receipt_id, 'fixture-expert', approve=False)
+    assert db.state(reject.receipt_id) == 'REJECTED'
+    assert db.publish().receipts == ()
+    approve(db, pending)
+    assert db.as_of(DAY1) == ()
+    assert db.publish().receipts == (pending.receipt_id,)
+
+
+@pytest.mark.parametrize('ref,reason', [
+    ('fixture:v1', 'SOURCE_CONFLICT'),
+    ('fixture:overlap', 'OVERLAPPING_VERSION'),
+])
+def test_conflict_fences_already_published_and_blocks_rollback(ref, reason):
+    db = store()
+    a = db.stage(src(), V1)
+    approve(db, a)
+    snapshot = db.publish()
+    assert len(db.as_of(DAY1)) == 3
+    b = db.stage(src(V2, ref=ref), V2)
+    assert reason in db.issues(a.receipt_id) and reason in db.issues(b.receipt_id)
+    assert db.state(a.receipt_id) == db.state(b.receipt_id) == 'QUARANTINED'
+    assert db.as_of(DAY1) == ()
+    with pytest.raises(ValueError):
+        db.rollback(snapshot.snapshot_id)
+    assert db.publish().receipts == () and db.raw(a.raw_hash) == V1 and db.raw(b.raw_hash) == V2
+
+
+def test_near_match_is_flag_not_merge_or_amendment():
+    db = store()
+    other_bytes = V1.replace(b'  ', b' ')
+    a = db.stage(src(), V1)
+    b = db.stage(src(other_bytes, ref='fixture:next', start=DAY2, end=None), other_bytes)
+    assert db.near_matches(b.receipt_id) == (a.revision_id,)
+    assert a.revision_id != b.revision_id and a.provisions[-1].text_hash == b.provisions[-1].text_hash
+    approve(db, a)
+    approve(db, b)
+    assert db.publish().amendments == ()
+
+
+@pytest.mark.parametrize('raw', [
+    'Nội dung không có Điều'.encode(),
+    'Điều 1. Phạm vi quy định tương đối dài\nĐiều 1. X'.encode(),
+    'Điều 1. Quy định\nĐiều 1a. Bổ sung'.encode(),
+    'Điều 1.'.encode(),
+])
+def test_parser_failure_is_quarantined(raw):
+    db = store()
+    row = db.stage(src(raw), raw)
+    assert db.issues(row.receipt_id) == ('PARSE_INVALID',)
+    assert row.provisions == () and db.publish().receipts == ()
+
+
+def test_stub_ocr_is_bound_to_raw_hash_and_extraction():
+    db = store()
+    raw = b'%PDF synthetic fixture, not a real PDF'
+    source = replace(src(raw), media='application/pdf')
+    missing = db.stage(replace(source, source_ref='fixture:no-extractor'), raw)
+    assert db.issues(missing.receipt_id) == ('NO_EXTRACTION',)
+    def ocr(payload):
+        assert payload == raw
+        return V1.decode('utf-8-sig')
+    row = db.stage(source, raw, fixture_extract=ocr)
+    assert row.raw_hash == sha256(raw) and row.extracted_hash == sha256(ocr(raw).encode())
+    assert row.extractor == 'fixture-ocr-v1' and len(row.provisions) == 3
+    assert db.state(row.receipt_id) == 'PENDING_REVIEW' and db.publish().receipts == ()
+    different = db.stage(source, raw, fixture_extract=lambda _: V2.decode('utf-8-sig'))
+    assert row.raw_hash == different.raw_hash and row.revision_id != different.revision_id
+    assert 'SOURCE_CONFLICT' in db.issues(row.receipt_id)
