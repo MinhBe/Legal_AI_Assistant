@@ -230,6 +230,15 @@ class GatewayTest(TestCase):
             self.assertEqual(gate.invoke(call(MEASURE)).status, "SUCCEEDED")
             network.assert_not_called()
 
+    def test_offline_script_names_are_not_gateway_entries(self):
+        # Synthetic entry IDs only: never import or execute the legacy scripts.
+        gate = self.gateway()
+        for script in ("count_tokens", "record_batch", "spoken_v2_eval"):
+            with self.subTest(entry=script):
+                outcome = gate.invoke(call((script, 1)))
+                self.assertEqual((outcome.status, outcome.reason_code), ("DENIED", "ENTRY_DENIED"))
+        self.assertEqual(gate.snapshot()[0], ())
+
 
 if __name__ == "__main__":
     main(verbosity=2)
