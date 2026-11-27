@@ -104,20 +104,49 @@ _HEADINGS = (("chapter", _CHAPTER), ("section", _SECTION), ("article", _ARTICLE)
 _HEADING_WORD = re.compile(r"phan|chuong|muc|dieu|khoan|diem")
 _ROMAN_PREFIX = re.compile(r"[ivxlcdm]+", re.I | re.ASCII)
 _HEADING_PROBE_WIDTH = 12
-_UNSUPPORTED_LINE_BREAK = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]")
+_LEGACY_SPACES = "\u00a0\u202f"  # mapped by _normalize or accepted by legacy's heading \s
+
+
+def _check_probe(raw_line: str) -> None:
+    # Inspect physical lines before _normalize can trim or drop them. This is
+    # a validation view only: legacy still receives the original extracted text.
+    nfc_line = unicodedata.normalize("NFC", raw_line)
+    probe = unicodedata.normalize("NFKC", nfc_line)
+    has_base = False
+    for char in probe:
+        category = unicodedata.category(char)
+        if char != "\t" and (category in {"Cf", "Cc", "Zl", "Zp"} or not char.isprintable()):
+            raise ValueError("non-printable input")
+        if category == "Mn" and not has_base:
+            raise ValueError("unattached combining mark")
+        if not category.startswith("M"):
+            has_base = category[0] in "LN"
+
+    # Compatibility folding can hide unsupported whitespace/glyphs. Preserve
+    # only the variants that the legacy grammar already supports (spaces,
+    # decimal labels, fullwidth dot); never parse the folded version itself.
+    if probe != nfc_line:
+        for char in nfc_line:
+            if char in _LEGACY_SPACES or char == "．" or char.isdecimal():
+                continue
+            if unicodedata.normalize("NFKC", char) != char:
+                raise ValueError("unsupported compatibility character")
 
 
 def _marker_like(line: str) -> bool:
-    # NFKC/case/diacritic folding is only for suspicion, never for acceptance,
-    # provision text, or hashes. Include a word starting at the end of the window.
+    # Folding is for suspicion only, never for the tree or its hashes. Look
+    # through punctuation camouflage, including marks between keyword letters.
     probe = " ".join(unicodedata.normalize("NFKC", line).split())
     folded = unicodedata.normalize("NFKD", probe.casefold()).replace("đ", "d")
-    folded = "".join(c for c in folded if not unicodedata.category(c).startswith("M"))
+    folded = "".join(c for c in folded if unicodedata.category(c)[0] not in "MPS").lstrip()
     if (word := _HEADING_WORD.search(folded)) and word.start() < _HEADING_PROBE_WIDTH:
         return True
     # A numeric prefix is suspicious even glued to its body. A Roman numeral
     # or single letter must end before the next letter/mark; no punctuation list.
-    probe = probe.removeprefix("(").lstrip()
+    start = 0
+    while start < len(probe) and (probe[start] == " " or unicodedata.category(probe[start])[0] in "PS"):
+        start += 1
+    probe = probe[start:]
     if not probe:
         return False
     if probe[0].isdigit():
@@ -134,10 +163,10 @@ def _marker_like(line: str) -> bool:
 
 
 def _parse(doc_id: str, text: str, revision: str) -> tuple[Provision, ...]:
-    # Legacy supports LF, CRLF and CR. Reject other line breaks before a
-    # clause boundary can be swallowed; leave the stored bytes and extraction intact.
-    if _UNSUPPORTED_LINE_BREAK.search(text):
-        raise ValueError("unsupported line separator")
+    # Split only at LF/CRLF/CR, exactly like legacy. str.splitlines() would
+    # hide the forbidden controls and separators we need to quarantine.
+    for raw_line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        _check_probe(raw_line)
     headers = []
     in_article = in_clause = chapter_title = past_cutoff = False
     for line in parser._normalize(text):

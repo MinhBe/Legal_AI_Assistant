@@ -1,3 +1,5 @@
+import random
+from collections import Counter
 from dataclasses import replace
 from datetime import date
 
@@ -407,6 +409,144 @@ def test_allowlist_checks_beyond_active_article(prefix, marker, suffix):
     with pytest.raises(ValueError, match='fixture review not allowed'):
         approve(db, row)
     assert db.publish().receipts == () and db.as_of(DAY1) == ()
+
+
+# Intentionally no point in clause 1: a dropped clause 2 could silently steal a).
+_PROBE_LINES = (
+    'Chương I', 'QUY ĐỊNH CHUNG', 'Mục 1. PHẠM VI',
+    'Điều 1. Phạm vi', '1. Quy định chung', '2. Quy định riêng', 'a) Nội dung thử nghiệm',
+)
+_PROBE_REJECTS = {
+    'Cf': '\ufeff\u200b\u200d\u202e\u2060\u00ad',
+    'Cc': '\x00\x08\x0b\x1f\x7f\x85',
+    'Zs': '\u1680\u2002\u2007\u2009\u3000',
+    'Zl': '\u2028',
+    'Zp': '\u2029',
+    'orphan-Mn': '\u0301\u034f\u035c\ufe0f',
+    'other': '\ue000\u0378\ufdd0\u2074\u24b6\ufb01',
+}
+
+
+def _assert_parse_invalid(db, row):
+    assert row.errors == ('PARSE_INVALID',) and row.provisions == ()
+    assert db.state(row.receipt_id) == 'QUARANTINED'
+    with pytest.raises(ValueError, match='fixture review not allowed'):
+        approve(db, row)
+    assert db.publish().receipts == () and db.as_of(DAY1) == ()
+
+
+@pytest.mark.parametrize('prefix', [c for chars in _PROBE_REJECTS.values() for c in chars],
+                         ids=lambda c: f'U+{ord(c):04X}')
+@pytest.mark.parametrize('line_index', [5, 6], ids=['before-clause', 'before-point'])
+def test_probe_quarantines_noncanonical_prefix(prefix, line_index):
+    lines = list(_PROBE_LINES)
+    lines[line_index] = prefix + lines[line_index]
+    raw = ('\r\n'.join(lines) + '\r\n').encode()
+    db = store()
+    row = db.stage(src(raw), raw)
+    assert db.raw(row.raw_hash) == raw and row.raw_hash == row.extracted_hash == sha256(raw)
+    _assert_parse_invalid(db, row)
+
+
+@pytest.mark.parametrize('placement', ['preamble', 'blank', 'after-cutoff', 'title-tail'])
+def test_probe_checks_before_legacy_discards_characters(placement):
+    text = '\n'.join(_PROBE_LINES) + '\n'
+    if placement == 'preamble':
+        text = '  \u034fVăn bản thử nghiệm\n' + text
+    elif placement == 'blank':
+        text = text.replace('\n2.', '\n\x1f\n2.')
+    elif placement == 'after-cutoff':
+        text += 'Luật này được Quốc hội thông qua\nChữ ký\u200b\n'
+    else:
+        text = text.replace('Phạm vi\n', 'Phạm vi\u1680\n')
+    raw = text.encode()
+    db = store()
+    row = db.stage(src(raw), raw)
+    assert db.raw(row.raw_hash) == raw
+    _assert_parse_invalid(db, row)
+
+
+def test_probe_seeded_fuzz_preserves_canonical_tree_or_quarantines():
+    def tree(provisions):
+        return tuple((p.key, p.parent, p.level, p.heading, p.text, p.text_hash) for p in provisions)
+
+    def stage(lines):
+        # A real file BOM is consumed by the extractor, not by the line probe.
+        extracted = ('\n'.join(lines) + '\n').encode()
+        raw = b'\xef\xbb\xbf' + extracted
+        db = store()
+        row = db.stage(src(raw), raw)
+        assert db.raw(row.raw_hash) == raw and row.raw_hash == sha256(raw)
+        assert row.extracted_hash == sha256(extracted)
+        return db, row
+
+    clean_db, clean = stage(_PROBE_LINES)
+    assert clean.errors == ()
+    approve(clean_db, clean)
+    assert clean_db.publish().receipts == (clean.receipt_id,)
+    canonical = tree(clean.provisions)
+    assert tuple((key, parent) for key, parent, *_ in canonical) == (
+        ('fixture-law-d1', None), ('fixture-law-d1-k1', 'fixture-law-d1'),
+        ('fixture-law-d1-k2', 'fixture-law-d1'), ('fixture-law-d1-k2-a', 'fixture-law-d1-k2'),
+    )
+
+    # Legacy has no literal Phần/Khoản/Điểm introducers. Exercise them as extra
+    # lines in a valid document, and exercise real clause/point enumerators too.
+    markers = (
+        (2, 'Phần I', '', True), (0, 'Chương I', '', False), (2, 'Mục 1.', ' PHẠM VI', False),
+        (3, 'Điều 1.', ' Phạm vi', False), (5, 'Khoản 2.', ' Quy định riêng', True),
+        (6, 'Điểm a)', ' Nội dung thử nghiệm', True), (5, '2.', ' Quy định riêng', False),
+        (6, 'a)', ' Nội dung thử nghiệm', False),
+    )
+    seed, rounds = 6012026, 260
+    rng = random.Random(seed)
+    punctuation = '!?-—_*:()[]{}.,/\\@#%～。；）［«»'
+    counts = Counter()
+    exercised = Counter()
+    categories = (*_PROBE_REJECTS, 'punctuation', 'tab', 'mixed')
+    for index, marker, body, extra in markers:
+        for i in range(rounds):
+            lines = list(_PROBE_LINES)
+            category = categories[i % len(categories)]
+            # Keep the normative payload fixed; mutate only the marker and its
+            # left margin. In a point, text immediately after ')' is payload.
+            positions = range(len(marker) + (not marker.endswith(')')))
+            if category == 'tab':
+                offset, injected = (0 if marker != 'Chương I' else 6), '\t'
+            elif category == 'punctuation':
+                offset = rng.choice(positions)
+                injected = ''.join(rng.choices(punctuation, k=rng.randint(1, 18)))
+            elif category == 'mixed':
+                offset = rng.choice(positions)
+                injected = rng.choice(punctuation) + rng.choice(_PROBE_REJECTS['Cf'])
+            else:
+                # Insert orphan Mn at the left margin, with no base.
+                offset = rng.choice(positions) if category != 'orphan-Mn' else 0
+                injected = rng.choice(_PROBE_REJECTS[category])
+            mutated = marker[:offset] + injected + marker[offset:] + body
+            if extra:
+                lines.insert(index, mutated)
+            else:
+                lines[index] = mutated
+            db, row = stage(lines)
+            context = (marker, ascii(injected), offset)
+            if category in _PROBE_REJECTS or category == 'mixed':
+                assert row.errors == ('PARSE_INVALID',), context
+            if row.errors:
+                _assert_parse_invalid(db, row)
+                counts['quarantined'] += 1
+            else:
+                assert tree(row.provisions) == canonical, context
+                approve(db, row)
+                assert db.publish().receipts == (row.receipt_id,)
+                assert set(tree(p for p, _ in db.as_of(DAY1))) == set(canonical)
+                counts['canonical'] += 1
+            exercised[category] += 1
+    assert len(exercised) == 10 and set(exercised.values()) == {208}
+    assert counts['canonical'] and counts['quarantined']
+    assert counts.total() == len(markers) * rounds >= 2000
+    print(f'R01 fuzz seed={seed}: {counts.total()} cases; {counts["canonical"]} canonical; '
+          f'{counts["quarantined"]} PARSE_INVALID and unpublishable')
 
 
 def test_stub_ocr_is_bound_to_raw_hash_and_extraction():
