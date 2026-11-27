@@ -1,0 +1,19 @@
+{
+  "classification": "SYNTHETIC_ONLY",
+  "scenario": "Disputed termination; no legal determination",
+  "organization": "org-fixture",
+  "matter": "termination-fixture",
+  "unrelated_matter": "unrelated-fixture",
+  "case_state": "OPEN",
+  "outgoing": "lawyer-B",
+  "incoming": "lawyer-D",
+  "reviewer": "independent-reviewer",
+  "manager": "assignment-manager",
+  "evidence_ref": "fixture-notice-record",
+  "as_of": "2026-10-01",
+  "approved_artifact_bytes": "SYNTHETIC:verified-intake-record",
+  "missing_fact": "fixture-notice-receipt-unconfirmed",
+  "remaining_work": ["verify-fixture-timeline", "submit-for-human-review"],
+  "clock_start": 10,
+  "handover_expires": 80
+}
