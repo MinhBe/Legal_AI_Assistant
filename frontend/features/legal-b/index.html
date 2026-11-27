@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="vi" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; form-action 'none'; base-uri 'none'">
+  <title>LawVN · Không gian làm việc mẫu</title>
+  <link rel="stylesheet" href="../../app/globals.css">
+  <link rel="stylesheet" href="workspace.css">
+  <script defer src="stories.js"></script>
+  <script defer src="workspace.js"></script>
+</head>
+<body>
+  <div class="lb">
+    <a class="lb-skip" href="#workspace">Bỏ qua điều hướng</a>
+    <header class="lb-header"><div><strong class="lb-brand">LawVN</strong><p>Không gian làm việc · Bản thử độc lập</p></div>
+      <p class="lb-source">Dữ liệu mẫu · chỉ trong phiên</p>
+    </header>
+    <div class="lb-layout">
+      <aside class="lb-rail">
+        <nav aria-label="Vai trò mô phỏng">
+          <button type="button" data-role="customer" aria-current="page">Khách hàng</button>
+          <button type="button" data-role="lawyer">Luật sư</button>
+          <button type="button" data-role="admin">Quản lý</button>
+          <button type="button" data-role="engineering">Kỹ thuật</button>
+        </nav>
+        <p>Chọn vai trò để xem mẫu, không cấp quyền.</p>
+        <label for="story-state">Tình huống kiểm thử</label>
+        <select id="story-state">
+          <option value="ready">Có dữ liệu mẫu</option><option value="loading">Đang tải</option>
+          <option value="error">Lỗi đọc</option><option value="permission">Không có quyền</option>
+          <option value="empty">Rỗng</option><option value="no-evidence">Thiếu căn cứ</option>
+        </select>
+        <label for="story-theme">Giao diện</label>
+        <select id="story-theme"><option value="light">Sáng</option><option value="dark">Tối</option></select>
+      </aside>
+      <main id="workspace" tabindex="-1">
+        <div class="lb-title"><p id="eyebrow"></p><h1 id="heading" tabindex="-1"></h1><p class="lb-source lb-source-compact" aria-hidden="true">Dữ liệu mẫu · chỉ trong phiên</p></div>
+        <p id="announcement" role="status" class="lb-sr"></p>
+        <div id="workspace-view" aria-busy="false"></div>
+        <noscript>Bật JavaScript để xem các màn hình tổng hợp ngoại tuyến.</noscript>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

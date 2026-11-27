@@ -1,0 +1,62 @@
+/* Feature aliases consume M's app palette (also shared by U's app tokens).
+   No override of global tokens; fallbacks keep the fixture legible outside the host. */
+.lb {
+  --lb-canvas: var(--app-bg, #f5f7f6);
+  --lb-surface: var(--card, white);
+  --lb-text: var(--foreground, #14201d);
+  --lb-primary: var(--primary, #14201d);
+  --lb-inverse: var(--primary-foreground, white);
+  --lb-line: var(--border, #d1dad6);
+  --lb-accent: #146451;
+  --lb-space: var(--space-24, 24px);
+  min-height: 100vh;
+  color: var(--lb-text);
+  background: var(--lb-canvas);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+[data-theme="dark"] .lb { --lb-accent: #7ee0be; }
+.lb-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 18px clamp(16px, 4vw, 56px); background: var(--lb-surface); border-bottom: 1px solid var(--lb-line); }
+.lb-brand { font: 700 24px Georgia, serif; }
+.lb-header p { margin: 0; }
+.lb-source, .lb-tag { width: fit-content; padding: 4px 10px; border: 1px solid var(--lb-accent); border-radius: 999px; font-size: .875rem; }
+.lb-source { color: var(--lb-accent); font-weight: 700; }
+.lb-layout { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: var(--lb-space); max-width: 1440px; margin: auto; padding: var(--lb-space) clamp(16px, 4vw, 56px); }
+.lb-rail { min-width: 0; border-inline-end: 1px solid var(--lb-line); padding-inline-end: 16px; }
+.lb-rail nav { display: grid; gap: 6px; }
+.lb :is(button, select, summary) { font: inherit; min-height: 44px; max-width: 100%; color: inherit; }
+.lb :is(button, select) { border: 1px solid var(--lb-text); padding: 8px 12px; border-radius: 8px; background: var(--lb-surface); text-align: start; }
+.lb-rail button[aria-current] { background: var(--lb-primary); color: var(--lb-inverse); font-weight: 700; }
+.lb button:disabled { border-color: var(--lb-line); opacity: 1; cursor: not-allowed; }
+.lb :is(button:not(:disabled), summary, select) { cursor: pointer; }
+.lb label { display: block; font-size: .875rem; font-weight: 650; margin: 12px 0 4px; }
+.lb summary { padding-block: 10px; font-weight: 650; }
+.lb :is(button, select, summary, a):focus-visible, .lb [tabindex="-1"]:focus { outline: 2px solid var(--lb-text); outline-offset: 3px; }
+.lb-skip { position: absolute; inset: 4px auto auto 4px; background: var(--lb-surface); color: var(--lb-text); padding: 12px; transform: translateY(-150%); z-index: 1; }
+.lb-skip:focus { transform: none; }
+.lb-title { margin-bottom: var(--lb-space); }
+.lb-source-compact { display: none; }
+.lb h1 { font: 750 clamp(1.8rem, 4vw, 3rem)/1.15 system-ui, sans-serif; margin: 6px 0; }
+.lb h2 { font: 700 1.45rem/1.25 system-ui, sans-serif; margin: 6px 0 12px; }
+.lb h3 { font-size: 1rem; }
+.lb-kicker, #eyebrow { color: var(--lb-accent); font-size: .8rem; font-weight: 750; letter-spacing: .08em; margin: 0; }
+.lb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lb-space); align-items: start; }
+.lb-card { background: var(--lb-surface); border: 1px solid var(--lb-line); border-radius: 12px; padding: clamp(16px, 3vw, 28px); min-width: 0; }
+.lb-card + .lb-card { margin-top: 16px; }
+.lb-grid > .lb-card { margin-top: 0; }
+.lb-note { font-size: .875rem; }
+.lb dt { font-weight: 650; }
+.lb dd { margin: 0 0 10px; }
+.lb-list { padding-inline-start: 1.35em; }
+.lb-list li { margin-block: 6px; }
+#board-items .lb-list { padding: 0; list-style: none; }
+#board-items li { border: 1px solid var(--lb-line); border-radius: 8px; padding: 12px; }
+#board-items li p { margin: 4px 0; }
+.lb-skeleton { height: 12px; width: min(240px, 80%); background: var(--lb-line); border-radius: 999px; }
+.lb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 840px) {
+  .lb-layout, .lb-grid { grid-template-columns: minmax(0, 1fr); }
+  .lb-rail { border-inline-end: 0; border-bottom: 1px solid var(--lb-line); padding: 0 0 16px; }
+  .lb-rail nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lb-source-compact { display: block; margin: 12px 0 0; }
+}
