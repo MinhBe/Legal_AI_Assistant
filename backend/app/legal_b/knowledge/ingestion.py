@@ -156,19 +156,32 @@ def _fold(value: str) -> str:
     return "".join(c for c in decomposed.lower() if not unicodedata.combining(c))
 
 
+_KEYWORD_CONFUSABLES = str.maketrans({"l": "i", "1": "i"})
+
+
+def _keyword_levels(skeleton: str, *, prefix: bool) -> frozenset[str]:
+    for keyword, level in _KEYWORD_LEVEL.items():
+        if (skeleton.startswith(keyword) if prefix else skeleton == keyword):
+            return frozenset({level})
+
+    # Equivalence is only for keywords (never ordinal labels). Accent folding
+    # covers í/i, ê/e, ư/u and ơ/o; l/i/1 cost no edit within this comparison.
+    probe = skeleton.translate(_KEYWORD_CONFUSABLES)
+    return frozenset(level for keyword, level in _KEYWORD_LEVEL.items()
+                     if (any(_one_edit(keyword, probe[:n])
+                             for n in range(len(keyword) - 1, len(keyword) + 2))
+                         if prefix else _one_edit(keyword, probe)))
+
+
 def _candidate_levels(raw_line: str) -> frozenset[str]:
     # Independent of legacy grammar, normalization and tree state. Fold the
     # entire line before taking prefixes, including arbitrary internal gaps.
     compat = unicodedata.normalize("NFKC", raw_line)
-    folded = unicodedata.normalize("NFD", compat).lower().replace("đ", "d")
+    folded = _fold(compat).replace("đ", "d")
     skeleton = re.sub(r"[^a-z0-9]", "", folded)
-    for keyword, level in _KEYWORD_LEVEL.items():
-        if skeleton.startswith(keyword):
-            return frozenset({level})
-
-    fuzzy = frozenset(level for keyword, level in _KEYWORD_LEVEL.items()
-                      if any(_one_edit(keyword, skeleton[:n])
-                             for n in range(len(keyword) - 1, len(keyword) + 2)))
+    keywords = _keyword_levels(skeleton, prefix=True)
+    if any(skeleton.startswith(keyword) for keyword in _KEYWORD_LEVEL):
+        return keywords  # preserve exact keyword precedence over enumerators
     # Enumerators keep their delimiters and Unicode in a separate view.
     # Retain competing fuzzy levels so an ambiguous boundary fails closed.
     start = 0
@@ -177,11 +190,11 @@ def _candidate_levels(raw_line: str) -> frozenset[str]:
         start += 1
     label = compat[start:]
     if label and (label[0].isdigit() or skeleton[:1].isdigit()):
-        return fuzzy | {"clause"}
+        return keywords | {"clause"}
     if label[:1].isalpha() and label[1:2] == ")":
-        return fuzzy | {"point"}
-    if fuzzy:
-        return fuzzy
+        return keywords | {"point"}
+    if keywords:
+        return keywords
     if (label[:1].isalpha() and not label[1:2].isalpha()
             and not _ROMAN_PREFIX.fullmatch(label[0])):
         return frozenset({"point"})
@@ -268,6 +281,45 @@ _EMBEDDED_CLAUSE = re.compile(r"(?<![\w/])(\d+)[ \t]*[.)](?![ \t]*\d)")
 _EMBEDDED_POINT = re.compile(rf"(?<!\w)([{parser.VN_LETTERS}])[ \t]*\)")
 
 
+# Scan only from sentence punctuation with a keyword starting on that line.
+# The rest of the keyword and its label can straddle physical lines.
+# A punctuation-only run is consumed once even if no keyword follows.
+_EMBEDDED_SENTENCE_START = re.compile(r"[.;:!?][^a-z0-9\n]*([a-z0-9]?)")
+_OCR_GAP = r"[^a-z0-9]*"
+_EMBEDDED_KEYWORD_CHAR = re.compile(rf"{_OCR_GAP}([a-z0-9])")
+_MAX_KEYWORD_CHARS = max(map(len, _KEYWORD_LEVEL)) + 1
+_NUMBER_DELIMITER = r"[ \t]*[.:;!?)]"
+_EMBEDDED_LABELS = {
+    "part": re.compile(rf"{_OCR_GAP}(?:\d+|[ivxlcdm]+){_NUMBER_DELIMITER}"),
+    "chapter": re.compile(rf"{_OCR_GAP}(?:\d+|[ivxlcdm]+)(?={_NUMBER_DELIMITER}|[ \t]*(?:\n|$))"),
+    "section": re.compile(rf"{_OCR_GAP}(?:\d+|[ivxlcdm]+){_NUMBER_DELIMITER}"),
+    "article": re.compile(rf"{_OCR_GAP}\d+{_NUMBER_DELIMITER}"),
+    "clause": re.compile(rf"{_OCR_GAP}\d+{_NUMBER_DELIMITER}"),
+    "point": re.compile(rf"{_OCR_GAP}[{parser.VN_LETTERS}][ \t]*\)"),
+}
+
+
+def _has_embedded_keyword_heading(folded: str, following_clause: str = "") -> bool:
+    # The next clause's prefix is only eligible to complete a split article
+    # heading, not e.g. to turn ordinary prose into an embedded clause label.
+    view = (folded + following_clause).replace("đ", "d")
+    for start in _EMBEDDED_SENTENCE_START.finditer(view, 0, len(folded)):
+        if not start[1]:
+            continue
+        skeleton, pos = start[1], start.end()
+        for _ in range(_MAX_KEYWORD_CHARS):
+            for level in _keyword_levels(skeleton, prefix=False):
+                label = _EMBEDDED_LABELS[level].match(view, pos)
+                if label and (level == "article" or label.end() <= len(folded)):
+                    return True
+            char = _EMBEDDED_KEYWORD_CHAR.match(view, pos)
+            if not char:
+                break
+            skeleton += char[1]
+            pos = char.end()
+    return False
+
+
 def _verify_numbering(text: str) -> None:
     """Source-only continuity preflight; the dual line-map check still owns tree alignment."""
     counts = dict.fromkeys(("chapter", "section", "article", "clause", "point"), 0)
@@ -285,7 +337,12 @@ def _verify_numbering(text: str) -> None:
         # A split Điều label on its own line could masquerade as a clause.
         # Do not treat each valid clause/point label as a continuation of
         # ordinary preceding prose (e.g. text ending in "khoán.").
-        article_view = folded + "\n" + _fold(next_line) if next_line else folded
+        following_clause = "\n" + _fold(next_line) if next_line else ""
+        article_view = folded + following_clause
+        # Do not require the expected next ordinal here: a repeated/skipped
+        # embedded heading is as ambiguous as a correctly numbered one.
+        if _has_embedded_keyword_heading(folded, following_clause):
+            raise ValueError(f"embedded fuzzy heading in block at source line {payload_start}")
         if (any(next_fragment(level, m[1]) for level, pattern in _KEYWORD_FRAGMENTS
                 for m in pattern.finditer(article_view if level == "article" else folded))
                 or (counts["article"] and any(next_fragment("clause", m[1])
@@ -320,6 +377,7 @@ def _verify_numbering(text: str) -> None:
         # A numbered repeal placeholder (e.g. Điều 2. (được bãi bỏ))
         # occupies its source position like any other heading. Never infer a
         # missing number from an unnumbered marker or a reference in prose.
+        # Equality with the next ordinal also rejects a duplicate in scope.
         if not next_fragment(level, label):
             raise ValueError(f"{level} numbering is not contiguous at source line {line_no}")
         counts[level] += 1

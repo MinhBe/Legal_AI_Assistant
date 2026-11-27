@@ -805,6 +805,114 @@ def test_numbering_preserves_numbered_repeal_and_prose_citations():
     assert rows['fixture-law-d3-k2-e'].parent == 'fixture-law-d3-k2'
 
 
+_R10_CONTROL = ('Điều 1. Phạm vi\n1. Khoản của Điều đầu\nNội dung mở đầu.\n'
+                'Điều 2. Phạm vi mới\n1. Khoản của Điều sau\na) Điểm thử nghiệm\n')
+_R10_LAYOUT = 'Nội dung mở đầu.\nĐiều 2. Phạm vi mới'
+_R10_REPORTED = 'Nội dung mở đầu. Đlều 2. Phạm vi mới'
+
+
+_R10_VARIANTS = [
+    ('clean', _R10_LAYOUT, '1.', True),
+    ('clean-no-prior-clause', _R10_LAYOUT, '1.', False),
+    ('reported-duplicate', _R10_REPORTED, '1.', True),
+    ('reported-no-prior-clause', _R10_REPORTED, '1.', False),
+    ('reported-renumbered-tail', _R10_REPORTED, '2.', True),
+    ('line-start-l', 'Đlều 2. Phạm vi mới', '1.', False),
+    ('line-start-padded', '*** Đlề u 2. Phạm vi mới', '1.', False),
+    ('line-start-tight', 'Điều2.Phạm vi mới', '1.', False),
+    ('embedded-exact', 'Nội dung mở đầu. Điều 2. Phạm vi mới', '1.', False),
+    ('embedded-semicolon', 'Nội dung mở đầu; Dlều 2. Phạm vi mới', '1.', False),
+    ('embedded-colon', 'Nội dung mở đầu: D1ều 2. Phạm vi mới', '1.', False),
+    ('embedded-bang', 'Nội dung mở đầu! Díêu 2. Phạm vi mới', '1.', False),
+    ('embedded-question', 'Nội dung mở đầu? Đlều 2. Phạm vi mới', '1.', False),
+    ('embedded-transpose', 'Nội dung mở đầu. Đềiu 2. Phạm vi mới', '1.', False),
+    ('embedded-delete', 'Nội dung mở đầu. Đều 2. Phạm vi mới', '1.', False),
+    ('embedded-insert', 'Nội dung mở đầu. Đixều 2. Phạm vi mới', '1.', False),
+    ('embedded-substitute', 'Nội dung mở đầu. D1xù 2. Phạm vi mới', '1.', False),
+    ('embedded-confusable-plus-edit', 'Nội dung mở đầu. D1èuX 2. Phạm vi mới', '1.', False),
+    ('embedded-no-space', 'Nội dung mở đầu.Đlều2.Phạm vi mới', '1.', False),
+    ('embedded-internal-gaps', 'Nội dung mở đầu: Đ.l/ề u 2. Phạm vi mới', '1.', False),
+    ('embedded-decorated', 'Nội dung mở đầu! “Đlều 2. Phạm vi mới', '1.', False),
+    ('embedded-split', 'Nội dung mở đầu. Đl\nều 2. Phạm vi mới', '1.', False),
+    ('embedded-split-label', 'Nội dung mở đầu. Đl\nều\n2. Phạm vi mới', '1.', True),
+    ('line-start-split', 'Đi\nều 2. Phạm vi mới', '1.', False),
+    ('zero-width', 'Nội dung mở đầu. Đ\u200blều 2. Phạm vi mới', '1.', False),
+    ('full-width-label', 'Nội dung mở đầu． Đlều ２． Phạm vi mới', '1.', False),
+    ('full-width-keyword', 'Nội dung mở đầu. Ｄｌｅｕ２． Phạm vi mới', '1.', False),
+    ('mixed-ocr', 'Nội dung mở đầu? D-1-éu\n２．Phạm vi mới', '1.', False),
+    ('embedded-non-ascii-confusable', 'Nội dung mở đầu. Đіều 2. Phạm vi mới', '1.', False),
+    ('duplicate-article', 'Điều 1. Phạm vi mới', '1.', True),
+    ('skipped-article', 'Điều 3. Phạm vi mới', '1.', True),
+    ('skipped-clause', _R10_LAYOUT, '2.', True),
+    ('embedded-repeated-article', 'Nội dung mở đầu. Đlều 1. Phạm vi mới', '1.', False),
+    ('embedded-skipped-article', 'Nội dung mở đầu. Đlều 3. Phạm vi mới', '1.', False),
+]
+
+
+@pytest.mark.parametrize('strategy,boundary,clause,first_clause', _R10_VARIANTS,
+                         ids=[case[0] for case in _R10_VARIANTS])
+def test_r10_red_team(strategy, boundary, clause, first_clause):
+    text = _R10_CONTROL.replace(_R10_LAYOUT, boundary)
+    text = text.replace('1. Khoản của Điều sau', f'{clause} Khoản của Điều sau')
+    if not first_clause:
+        text = text.replace('1. Khoản của Điều đầu\n', '')
+    raw = b'%PDF synthetic r10 fixture'
+    db = store()
+    row = db.stage(replace(src(raw), media='application/pdf'), raw,
+                   fixture_extract=lambda _: text)
+    assert db.raw(row.raw_hash) == raw and row.extracted_hash == sha256(text.encode())
+    if not strategy.startswith('clean'):
+        _assert_parse_invalid(db, row)
+        outcome = 'PARSE_INVALID'
+    else:
+        assert db.publish().receipts == ()
+        approve(db, row)
+        assert db.publish().receipts == (row.receipt_id,)
+        parents = {'fixture-law-d1': None, 'fixture-law-d2': None,
+                   'fixture-law-d2-k1': 'fixture-law-d2',
+                   'fixture-law-d2-k1-a': 'fixture-law-d2-k1'}
+        if first_clause:
+            parents['fixture-law-d1-k1'] = 'fixture-law-d1'
+        assert {p.key: p.parent for p, _ in db.as_of(DAY1)} == parents
+        outcome = 'canonical'
+    print(f'R10 {strategy}: {outcome} | {text!r}')
+
+
+@pytest.mark.parametrize('heading', ['Đlều 2.', 'D1ém b)', 'Khơxản 2.', 'Mực 2.',
+                                    'Chuơng II:', 'Phần II.'])
+def test_r10_embedded_fuzzy_keyword_levels(heading):
+    text = f'Điều 1. Nội dung mở đầu. {heading} Phạm vi mới'
+    with pytest.raises(ValueError, match='embedded fuzzy heading'):
+        ingestion._verify_numbering(text)
+    raw = text.encode()
+    db = store()
+    _assert_parse_invalid(db, db.stage(src(raw), raw))
+
+
+def test_r10_citation_without_heading_delimiter_keeps_parent():
+    text = _R10_CONTROL.replace('Nội dung mở đầu.', 'Nội dung mở đầu; Điều 2 của luật thử nghiệm.')
+    raw = text.encode()
+    db = store()
+    row = db.stage(src(raw), raw)
+    approve(db, row)
+    assert db.publish().receipts == (row.receipt_id,)
+    assert {p.key: p.parent for p, _ in db.as_of(DAY1) if p.level == 'clause'} == {
+        'fixture-law-d1-k1': 'fixture-law-d1', 'fixture-law-d2-k1': 'fixture-law-d2',
+    }
+
+
+def test_r10_duplicate_clause_fences_report_without_fuzzy_detector(monkeypatch):
+    # Isolate continuity: the old payload scan also sees an apparent 2.
+    monkeypatch.setattr(ingestion, '_has_embedded_keyword_heading', lambda *_: False)
+    monkeypatch.setattr(ingestion, '_EMBEDDED_CLAUSE', ingestion.re.compile(r'(?!)'))
+    text = _R10_CONTROL.replace(_R10_LAYOUT, _R10_REPORTED)
+    with pytest.raises(ValueError, match='clause numbering is not contiguous at source line 4'):
+        ingestion._verify_numbering(text)
+    raw = text.encode()
+    db = store()
+    _assert_parse_invalid(db, db.stage(src(raw), raw))
+
+
 def test_stub_ocr_is_bound_to_raw_hash_and_extraction():
     db = store()
     raw = b'%PDF synthetic fixture, not a real PDF'
