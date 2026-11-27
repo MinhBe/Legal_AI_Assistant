@@ -281,6 +281,46 @@ def test_marker_variants_never_enter_projection_with_wrong_hierarchy(level, mark
         assert db.publish().receipts == () and db.as_of(DAY1) == ()
 
 
+@pytest.mark.parametrize('separator,supported', [
+    pytest.param('\n', True, id='lf'),
+    pytest.param('\r\n', True, id='crlf'),
+    pytest.param('\r', True, id='cr'),
+    pytest.param('\u2028', False, id='line-separator'),
+    pytest.param('\u2029', False, id='paragraph-separator'),
+    pytest.param('\u0085', False, id='next-line'),
+    pytest.param('\v', False, id='vertical-tab'),
+    pytest.param('\f', False, id='form-feed'),
+    pytest.param('\x1c', False, id='file-separator'),
+    pytest.param('\x1d', False, id='group-separator'),
+    pytest.param('\x1e', False, id='record-separator'),
+])
+def test_clause_line_separators_preserve_parent_or_block_publication(separator, supported):
+    # Change only the clause boundary; legacy can otherwise attach a) to clause 1.
+    raw = ('Điều 1. Phạm vi\n1. Khoản một' + separator
+           + '2. Khoản hai\na) Điểm thuộc khoản hai.\n').encode()
+    db = store()
+    row = db.stage(src(raw), raw)
+    assert db.raw(row.raw_hash) == raw
+    assert row.raw_hash == row.extracted_hash == sha256(raw)
+    assert db.publish().receipts == () and db.as_of(DAY1) == ()
+    if supported:
+        assert db.state(row.receipt_id) == 'PENDING_REVIEW'
+        approve(db, row)
+        assert db.publish().receipts == (row.receipt_id,)
+        assert {p.key: p.parent for p, _ in db.as_of(DAY1)} == {
+            'fixture-law-d1': None,
+            'fixture-law-d1-k1': 'fixture-law-d1',
+            'fixture-law-d1-k2': 'fixture-law-d1',
+            'fixture-law-d1-k2-a': 'fixture-law-d1-k2',
+        }
+    else:
+        assert row.errors == ('PARSE_INVALID',) and row.provisions == ()
+        assert db.state(row.receipt_id) == 'QUARANTINED'
+        with pytest.raises(ValueError, match='fixture review not allowed'):
+            approve(db, row)
+        assert db.publish().receipts == () and db.as_of(DAY1) == ()
+
+
 def test_stub_ocr_is_bound_to_raw_hash_and_extraction():
     db = store()
     raw = b'%PDF synthetic fixture, not a real PDF'

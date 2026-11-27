@@ -93,6 +93,7 @@ def _flatten(articles: list[dict], revision: str) -> tuple[Provision, ...]:
 # Detection only: keep OCR compatibility folding out of provision text and hashes.
 _ARTICLE_LIKE = re.compile(r"^Điều\s+\(?\s*\d")
 _MARKER_SEPARATORS = frozenset("().。·‧∙…−")
+_UNSUPPORTED_LINE_BREAK = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]")
 
 
 def _marker_kind(line: str) -> str | None:
@@ -119,12 +120,15 @@ def _marker_kind(line: str) -> str | None:
 
 
 def _parse(doc_id: str, text: str, revision: str) -> tuple[Provision, ...]:
+    # Legacy supports LF, CRLF and CR. Reject other line breaks before a
+    # clause boundary can be swallowed; leave the stored bytes and extraction intact.
+    if _UNSUPPORTED_LINE_BREAK.search(text):
+        raise ValueError("unsupported line separator")
     # Legacy can stop at a repeated Điều or swallow an unsupported marker as
-    # body text. Check marker candidates independently, but only accept legacy syntax.
+    # body text. Share its normalized lines, but check marker candidates independently.
     headers = []
     in_article = in_clause = False
-    for line in unicodedata.normalize("NFC", text).splitlines():
-        line = line.strip()
+    for line in parser._normalize(text):
         if parser.RE_CLOSING.match(line) or parser.RE_APPENDIX.match(line):
             break
         if match := parser.RE_ARTICLE.match(line):
