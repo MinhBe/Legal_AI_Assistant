@@ -30,6 +30,12 @@ def digest(value):
     return sha256(canonical(value)).hexdigest()
 
 
+def label_snapshot_digest(project, dataset, split, roster, labels):
+    """Hash validated opaque refs in roster order, with each label set sorted."""
+    return digest(['label-snapshot-v1', project, dataset, split,
+                   [(q, None if labels[q] is None else sorted(labels[q])) for q in roster]])
+
+
 def trial_digest(entry):
     return digest(['trial-v1', entry['execution_id'], entry['closed_at'],
                    [asdict(entry['rows'][q]) for q in entry['spec']['roster'] if q in entry['rows']]])
@@ -40,11 +46,14 @@ class Lab:
     Trusted execution verifier checks the complete terminal fact and its attempts
     against actual runner provenance, not merely a caller-echoed execution ID.
     Trusted policy and review ports resolve immutable pins and gate attestations.
+    Only server wiring supplies the scoped label snapshot reader; requests never do.
     """
 
-    def __init__(self, *, fence, registered_pin, registered_ref, verified_execution, pinned_limits, verified_review):
+    def __init__(self, *, fence, registered_pin, registered_ref, verified_execution,
+                 pinned_limits, verified_review, read_label_snapshot):
         self._fence, self._pin, self._ref = fence, registered_pin, registered_ref
         self._execution, self._limits, self._review = verified_execution, pinned_limits, verified_review
+        self._labels = read_label_snapshot
         self._trials = {}
         self._decisions = {}
         self._lock = Lock()
@@ -55,6 +64,8 @@ class Lab:
                 and type(pins) is dict and pins.keys() == PINS and all(map(opaque, pins.values()))
                 and enum(pins['scorer'], {CANONICAL, LEGACY})
                 and type(roster) is tuple and roster and all(map(opaque, roster)) and len(set(roster)) == len(roster))
+        if pins['scorer'] == CANONICAL:
+            require(len(pins['labels']) == 64 and all(c in '0123456789abcdef' for c in pins['labels']))
         spec = dict(pins=pins.copy(), roster=roster, k=k, started_at=started_at, variant=variant)
 
         def effect():
@@ -121,16 +132,29 @@ class Lab:
 
         return self._fence(actor, project, 'lab.write', effect)
 
-    def snapshot(self, actor, project, trial, *, gold):
-        """Gold is a trusted, pinned resolver. None=unknown, empty=not applicable.
-        Only aggregate output is returned; never serialize row-level holdout.
-        """
+    def _verified_labels(self, project, spec):
+        pins, roster = spec['pins'], spec['roster']
+        snapshot = self._labels(project, pins['dataset'], pins['split'], pins['labels'])
+        if type(snapshot) is not dict:
+            return None
+        rows = snapshot.copy()  # Use the same rows for verification and scoring.
+        if (not all(map(opaque, rows)) or rows.keys() != set(roster)
+                or any(refs is not None and (type(refs) is not tuple
+                       or not all(map(opaque, refs)) or len(set(refs)) != len(refs))
+                       for refs in rows.values())):
+            return None
+        if label_snapshot_digest(project, pins['dataset'], pins['split'], roster, rows) != pins['labels']:
+            return None
+        return {q: None if refs is None else frozenset(refs) for q, refs in rows.items()}
+
+    def snapshot(self, actor, project, trial):
+        """Return aggregates only; never serialize row-level holdout."""
         def effect():
             with self._lock:
-                return self._score(project, trial, gold)
+                return self._score(project, trial)
         return self._fence(actor, project, 'lab.read', effect)
 
-    def _score(self, project, trial, gold):
+    def _score(self, project, trial):
         entry = self._trials.get((project, trial))
         require(entry is not None)
         spec, rows = entry['spec'], entry['rows']
@@ -141,13 +165,14 @@ class Lab:
         hits, recalls, mrrs = [], [], []
         missing = unlabelled = 0
         if complete:
+            snapshot = None if legacy else self._verified_labels(project, spec)
             for q in spec['roster']:
                 r = rows[q]
                 if legacy:
                     # Runner already excluded refuse rows; roster pins its scored IDs.
                     rank = r.legacy_rank
                 else:
-                    labels = gold(project, spec['pins'].copy(), q)
+                    labels = None if snapshot is None else snapshot[q]
                     if labels is None or (r.outcome == 'SUCCEEDED' and r.evidence_refs is None):
                         missing += 1
                         continue
@@ -178,7 +203,7 @@ class Lab:
                     unlabelled=unlabelled, terminal_count=len(rows),
                     timeout_count=sum(r.outcome == 'TIMED_OUT' for r in rows.values()), metrics=scores)
 
-    def compare(self, actor, project, baseline, candidate, *, gold, review_ref):
+    def compare(self, actor, project, baseline, candidate, *, review_ref):
         """Thresholds resolve from the immutable manifest policy/limits tuple.
         `review_ref` must attest the binding digest and additional release gates.
         This is a recommendation only, never a routing or release action.
@@ -196,7 +221,7 @@ class Lab:
                     return dict(row, decision_ref=key)
                 if baseline == candidate or a['pins'] != b['pins'] or a['roster'] != b['roster'] or a['k'] != b['k']:
                     return decision('INCONCLUSIVE', 'UNMATCHED')
-                l, r = (self._score(project, trial, gold) for trial in (baseline, candidate))
+                l, r = (self._score(project, trial) for trial in (baseline, candidate))
                 if any(s['metrics'][m]['data_status'] != 'OK' for s in (l, r) for m in METRICS):
                     return decision('INCONCLUSIVE', 'MISSING_METRICS')
                 policy_ref, limits_ref = (a['pins'][k] for k in ('policy', 'limits'))
@@ -210,8 +235,9 @@ class Lab:
                     return decision('INCONCLUSIVE', 'MISSING_POLICY')
                 binding = dict(project=project, trial_refs=[baseline, candidate],
                                trial_digests=[l['trial_digest'], r['trial_digest']],
+                               label_snapshot_digest=a['pins']['labels'],
                                policy_ref=policy_ref, limits_ref=limits_ref, limits=limits)
-                review_digest = digest(['review-v1', binding])
+                review_digest = digest(['review-v2', binding])
                 evidence = dict(baseline=l['metrics'], candidate=r['metrics'],
                                 **binding, review_digest=review_digest)
                 if not opaque(review_ref) or self._review(project, review_ref, review_digest) is not True:

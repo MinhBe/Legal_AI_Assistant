@@ -5,7 +5,9 @@ from decimal import localcontext
 from threading import Lock
 import unittest
 
-from app.legal_b.ops.experiment import CANONICAL, LEGACY, Lab, PINS, Result, digest, evaluate_query, legacy_retrieval_rows
+from app.legal_b.ops.experiment import (
+    CANONICAL, LEGACY, Lab, PINS, Result, digest, evaluate_query, label_snapshot_digest, legacy_retrieval_rows,
+)
 from app.legal_b.ops.online import Journal, Rejected
 
 
@@ -210,6 +212,9 @@ class OnlineTests(unittest.TestCase):
 class LabTests(unittest.TestCase):
     def setUp(self):
         self.pins = {k: k + '1' for k in PINS} | {'scorer': CANONICAL}
+        self.roster = ('q1', 'q2')
+        self.label_rows = {'q1': ('e1', 'e2'), 'q2': ('e2',)}
+        self.pin_labels()
         self.refs = {'trial': {'base', 'new', 'partial'}, 'variant': {'a', 'b'},
                      'query': {'q1', 'q2'}, 'attempt': {'a1', 'a2', 'a3'},
                      'evidence': {'x', 'e1', 'e2'}}
@@ -231,15 +236,21 @@ class LabTests(unittest.TestCase):
             registered_ref=lambda project, kind, ref: ref in self.refs.get(kind, set()),
             verified_execution=lambda project, execution_id, result: (project, execution_id, result) in self.executed,
             pinned_limits=lambda *key: self.policies.get(key),
-            verified_review=lambda project, ref, bound: self.reviews.get((project, ref)) == bound)
+            verified_review=lambda project, ref, bound: self.reviews.get((project, ref)) == bound,
+            read_label_snapshot=self.read_labels)
 
-    @staticmethod
-    def gold(project, pins, query):
-        return {'q1': {'e1', 'e2'}, 'q2': {'e2'}}[query]
+    def pin_labels(self):
+        self.pins['labels'] = label_snapshot_digest('lab1', self.pins['dataset'], self.pins['split'],
+                                                   self.roster, self.label_rows)
+
+    def read_labels(self, project, dataset, split, pin):
+        self.assertEqual((project, dataset, split, pin),
+                         ('lab1', self.pins['dataset'], self.pins['split'], self.pins['labels']))
+        return self.label_rows
 
     def open(self, trial, *, overrides=None):
         return self.lab.open('engineer', 'lab1', trial, pins=self.pins | (overrides or {}),
-            roster=('q1', 'q2'), k=3, started_at=AT, variant='a' if trial == 'base' else 'b')
+            roster=self.roster, k=3, started_at=AT, variant='a' if trial == 'base' else 'b')
 
     def record(self, trial, row):
         return self.lab.record('engineer', 'lab1', trial, row)
@@ -261,16 +272,18 @@ class LabTests(unittest.TestCase):
         self.lab.close('engineer', 'lab1', trial, closed_at=END)
 
     def scores(self, trial):
-        return self.lab.snapshot('engineer', 'lab1', trial, gold=self.gold)
+        return self.lab.snapshot('engineer', 'lab1', trial)
 
     def compare(self, *, review_ref='review1'):
-        return self.lab.compare('engineer', 'lab1', 'base', 'new', gold=self.gold, review_ref=review_ref)
+        return self.lab.compare('engineer', 'lab1', 'base', 'new', review_ref=review_ref)
 
-    def register_review(self, ref):
+    def register_review(self, ref, *, legacy_binding=False):
         binding = dict(project='lab1', trial_refs=['base', 'new'],
             trial_digests=[self.scores(t)['trial_digest'] for t in ('base', 'new')],
             policy_ref=self.pins['policy'], limits_ref=self.pins['limits'], limits=self.policies[self.policy_key])
-        self.reviews['lab1', ref] = digest(['review-v1', binding])
+        if not legacy_binding:
+            binding['label_snapshot_digest'] = self.pins['labels']
+        self.reviews['lab1', ref] = digest(['review-v1' if legacy_binding else 'review-v2', binding])
 
     def test_kpis_paired_decision_and_retry(self):
         self.open('base')
@@ -340,6 +353,66 @@ class LabTests(unittest.TestCase):
         self.policies[('lab1', self.pins['policy'], 'limits2')] = self.policies[self.policy_key].copy()
         self.assertEqual(self.compare(review_ref='review2')['reason_code'], 'MISSING_REVIEW')
 
+    def test_substituted_oracle_cannot_flip_reviewed_rejection(self):
+        for trial in ('base', 'new'):
+            self.open(trial)
+            self.fill(trial)
+        self.policies[self.policy_key]['recall_at_k'] = .5
+        self.register_review('old', legacy_binding=True)
+        self.assertEqual(self.compare(review_ref='old')['reason_code'], 'MISSING_REVIEW')
+        self.register_review('review1')
+        original = self.compare()
+        self.assertEqual(original['decision'], 'REJECT')
+        self.assertEqual(original['evidence']['label_snapshot_digest'], self.pins['labels'])
+
+        substituted = {'q1': ('e1',), 'q2': ('e2',)}  # Would raise Recall from .25 to .50.
+        def oracle(project, pins, query):
+            return set(substituted[query])
+        with self.assertRaises(TypeError):
+            self.lab.snapshot('engineer', 'lab1', 'new', gold=oracle)
+        with self.assertRaises(TypeError):
+            self.lab.compare('engineer', 'lab1', 'base', 'new', gold=oracle, review_ref='review1')
+        frozen = self.label_rows
+        self.label_rows = substituted  # Simulate a miswired server reader returning different content.
+        self.assertEqual(self.scores('new')['metrics']['recall_at_k']['data_status'], 'UNKNOWN')
+        self.assertEqual(self.compare()['reason_code'], 'MISSING_METRICS')
+        self.label_rows = {'q2': frozen['q2'], 'q1': tuple(reversed(frozen['q1']))}
+        self.assertEqual(self.compare(), original)  # Set/map order is not label content.
+
+    def test_unavailable_or_malformed_label_snapshot_cannot_score(self):
+        self.open('base')
+        self.fill('base')
+        self.assertEqual(self.scores('base')['metrics']['recall_at_k']['value'], .25)
+        pin = self.pins['labels']
+        for rows in (None, {'q1': ('e1', 'e2')}, self.label_rows | {'q3': ()},
+                     self.label_rows | {'q1': ('e1', 'e1')}, self.label_rows | {'q1': ('raw text',)},
+                     self.label_rows | {'q1': ['e1', 'e2']}):
+            with self.subTest(rows=rows):
+                self.pins['labels'] = pin
+                self.label_rows = rows
+                if rows is not None and set(self.roster) <= rows.keys():
+                    self.pin_labels()  # A matching digest alone must not bypass shape checks.
+                self.lab = self.new_lab()
+                self.open('base')
+                self.fill('base')
+                scores = self.scores('base')
+                self.assertEqual(scores['metrics']['recall_at_k']['data_status'], 'UNKNOWN')
+                self.assertEqual(scores['missing_labels_or_results'], 2)
+                self.assertEqual(scores['metrics']['offline_retrieval_p95_ms']['data_status'], 'OK')
+
+    def test_label_snapshot_distinguishes_unknown_and_not_applicable(self):
+        for value, status, missing, unlabelled in ((None, 'UNKNOWN', 1, 0), ((), 'OK', 0, 1)):
+            with self.subTest(value=value):
+                self.label_rows['q2'] = value
+                self.pin_labels()
+                self.lab = self.new_lab()
+                self.open('base')
+                self.fill('base')
+                scores = self.scores('base')
+                self.assertEqual(scores['missing_labels_or_results'], missing)
+                self.assertEqual(scores['unlabelled'], unlabelled)
+                self.assertEqual(scores['metrics']['recall_at_k']['data_status'], status)
+
     def test_config_mismatch_and_missing_metric(self):
         self.open('base')
         self.fill('base')
@@ -349,8 +422,7 @@ class LabTests(unittest.TestCase):
         self.open('partial')
         self.fill('partial', missing=True)
         self.assertEqual(self.scores('partial')['metrics']['offline_retrieval_p95_ms']['data_status'], 'PARTIAL')
-        d = self.lab.compare('engineer', 'lab1', 'base', 'partial', gold=self.gold,
-                             review_ref=None)
+        d = self.lab.compare('engineer', 'lab1', 'base', 'partial', review_ref=None)
         self.assertEqual(d['reason_code'], 'MISSING_METRICS')
 
     def test_legacy_projection_and_unknown_recall(self):
@@ -378,7 +450,7 @@ class LabTests(unittest.TestCase):
                 self.record('base', row)
         self.assertEqual(self.scores('base')['terminal_count'], 0)
         with self.assertRaisesRegex(Rejected, '^FORBIDDEN$'):
-            self.lab.snapshot('engineer', 'lab2', 'base', gold=self.gold)
+            self.lab.snapshot('engineer', 'lab2', 'base')
 
 
 if __name__ == '__main__':
