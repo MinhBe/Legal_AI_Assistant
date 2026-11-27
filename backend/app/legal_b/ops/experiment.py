@@ -1,5 +1,5 @@
 """Offline Lab only. No query text, vendor sink, online ingest or DB imports."""
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from hashlib import sha256
 from threading import Lock
 from time import monotonic_ns
@@ -21,17 +21,30 @@ class Result:
     outcome: str
     evidence_refs: tuple[str, ...] | None
     duration_ms: int | None
+    execution_id: str
     # Legacy runner only: article rank, never treated as provision-version evidence.
     legacy_rank: int | None = None
 
 
+def digest(value):
+    return sha256(canonical(value)).hexdigest()
+
+
+def trial_digest(entry):
+    return digest(['trial-v1', entry['execution_id'], entry['closed_at'],
+                   [asdict(entry['rows'][q]) for q in entry['spec']['roster'] if q in entry['rows']]])
+
+
 class Lab:
-    """Local fixture store. A separate project fence/registry admits all identifiers.
-    Manifest pins are registry refs, resolving to immutable hashes/provenance.
+    """Local fixture store. Manifest refs resolve to immutable revisions.
+    Trusted execution verifier checks the complete terminal fact and its attempts
+    against actual runner provenance, not merely a caller-echoed execution ID.
+    Trusted policy and review ports resolve immutable pins and gate attestations.
     """
 
-    def __init__(self, *, fence, registered_pin, registered_ref):
+    def __init__(self, *, fence, registered_pin, registered_ref, verified_execution, pinned_limits, verified_review):
         self._fence, self._pin, self._ref = fence, registered_pin, registered_ref
+        self._execution, self._limits, self._review = verified_execution, pinned_limits, verified_review
         self._trials = {}
         self._decisions = {}
         self._lock = Lock()
@@ -54,13 +67,14 @@ class Lab:
                 if previous is not None:
                     require(spec == previous['spec'])
                     return 'DUPLICATE'
-                self._trials[project, trial] = dict(spec=spec, rows={}, closed_at=None)
+                self._trials[project, trial] = dict(spec=spec, rows={}, closed_at=None,
+                    execution_id=digest(['execution-v1', project, trial, spec]))
                 return 'ACCEPTED'
 
         return self._fence(actor, project, 'lab.write', effect)
 
     def record(self, actor, project, trial, result):
-        require(type(result) is Result and opaque(result.query_id)
+        require(type(result) is Result and opaque(result.query_id) and opaque(result.execution_id)
                 and enum(result.outcome, OUTCOMES) and type(result.attempt_refs) is tuple
                 and 0 < len(result.attempt_refs) <= 64 and all(map(opaque, result.attempt_refs))
                 and len(set(result.attempt_refs)) == len(result.attempt_refs)
@@ -83,6 +97,8 @@ class Lab:
                 else:
                     require(result.legacy_rank is None and (result.evidence_refs is None or len(result.evidence_refs) <= spec['k']))
                 require(result.outcome == 'SUCCEEDED' or (not result.evidence_refs and result.legacy_rank is None))
+                require(result.execution_id == entry['execution_id']
+                        and self._execution(project, entry['execution_id'], result) is True)
                 old = entry['rows'].get(result.query_id)
                 if old is not None:
                     require(old == result)
@@ -155,15 +171,16 @@ class Lab:
         scores[METRICS[-1]] = metric(durations[(95*n+99)//100-1] if complete and n else None,
             ('OK' if n == total else 'PARTIAL' if n else 'UNKNOWN') if complete else 'UNKNOWN',
             n=n, population=total, units='ms', source='L.query_terminal')
-        return dict(plane='offline', trial_ref=trial, manifest_digest=sha256(canonical(spec)).hexdigest(),
+        return dict(plane='offline', trial_ref=trial, manifest_digest=digest(spec),
+                    execution_id=entry['execution_id'], trial_digest=trial_digest(entry) if complete else None,
                     k=spec['k'], scorer=spec['pins']['scorer'], started_at=spec['started_at'],
                     closed_at=entry['closed_at'], complete=complete, missing_labels_or_results=missing,
                     unlabelled=unlabelled, terminal_count=len(rows),
                     timeout_count=sum(r.outcome == 'TIMED_OUT' for r in rows.values()), metrics=scores)
 
-    def compare(self, actor, project, baseline, candidate, *, gold, thresholds, review_ref):
-        """Thresholds are absolute candidate limits from a pre-approved policy port.
-        `review_ref` must attest the pair, metric policy and additional release gates.
+    def compare(self, actor, project, baseline, candidate, *, gold, review_ref):
+        """Thresholds resolve from the immutable manifest policy/limits tuple.
+        `review_ref` must attest the binding digest and additional release gates.
         This is a recommendation only, never a routing or release action.
         """
         def effect():
@@ -173,9 +190,8 @@ class Lab:
                 a, b = left['spec'], right['spec']
                 def decision(status, reason, evidence=None):
                     row = dict(decision=status, reason_code=reason, trial_refs=[baseline, candidate],
-                               manifest_digests=[sha256(canonical(spec)).hexdigest() for spec in (a, b)],
-                               evidence=evidence)
-                    key = sha256(canonical(row)).hexdigest()
+                               manifest_digests=[digest(spec) for spec in (a, b)], evidence=evidence)
+                    key = digest(row)
                     self._decisions.setdefault((project, key), canonical(row))
                     return dict(row, decision_ref=key)
                 if baseline == candidate or a['pins'] != b['pins'] or a['roster'] != b['roster'] or a['k'] != b['k']:
@@ -183,38 +199,47 @@ class Lab:
                 l, r = (self._score(project, trial, gold) for trial in (baseline, candidate))
                 if any(s['metrics'][m]['data_status'] != 'OK' for s in (l, r) for m in METRICS):
                     return decision('INCONCLUSIVE', 'MISSING_METRICS')
-                policy = thresholds(project, baseline, candidate)
-                if (type(policy) is not dict or policy.keys() != set(METRICS) or any(
-                        type(v) not in (int, float) or not 0 <= v <= (2**63-1 if m == METRICS[-1] else 1)
-                        for m, v in policy.items())):
+                policy_ref, limits_ref = (a['pins'][k] for k in ('policy', 'limits'))
+                limits = self._limits(project, policy_ref, limits_ref)
+                if type(limits) is not dict:
                     return decision('INCONCLUSIVE', 'MISSING_POLICY')
-                evidence = dict(baseline=l['metrics'], candidate=r['metrics'], limits=policy.copy())
-                if any(r['metrics'][m]['value'] < policy[m] for m in METRICS[:-1]) or r['metrics'][METRICS[-1]]['value'] > policy[METRICS[-1]]:
-                    return decision('REJECT', 'LIMIT_FAILED', evidence)
-                if not opaque(review_ref) or self._ref(project, ('review', baseline, candidate), review_ref) is not True:
+                limits = limits.copy()
+                if limits.keys() != set(METRICS) or any(
+                        type(v) not in (int, float) or not 0 <= v <= (2**63-1 if m == METRICS[-1] else 1)
+                        for m, v in limits.items()):
+                    return decision('INCONCLUSIVE', 'MISSING_POLICY')
+                binding = dict(project=project, trial_refs=[baseline, candidate],
+                               trial_digests=[l['trial_digest'], r['trial_digest']],
+                               policy_ref=policy_ref, limits_ref=limits_ref, limits=limits)
+                review_digest = digest(['review-v1', binding])
+                evidence = dict(baseline=l['metrics'], candidate=r['metrics'],
+                                **binding, review_digest=review_digest)
+                if not opaque(review_ref) or self._review(project, review_ref, review_digest) is not True:
                     return decision('INCONCLUSIVE', 'MISSING_REVIEW', evidence)
                 evidence['review_ref'] = review_ref
+                if any(r['metrics'][m]['value'] < limits[m] for m in METRICS[:-1]) or r['metrics'][METRICS[-1]]['value'] > limits[METRICS[-1]]:
+                    return decision('REJECT', 'LIMIT_FAILED', evidence)
                 return decision('PROMOTE', 'REVIEWED_LIMITS_MET', evidence)
         return self._fence(actor, project, 'lab.decide', effect)
 
 
-def evaluate_query(query_id, *, evaluate, clock=monotonic_ns):
-    """For an already authorized local execution. `evaluate` owns query resolution,
-    retry/deadline enforcement and outcome mapping; returns no text. Elapsed time
-    includes real retries, not child spans. Caller records once via Lab.record.
+def evaluate_query(query_id, *, execution_id, evaluate, clock=monotonic_ns):
+    """Authorized adapter must resolve the execution's pins and attest the result.
+    `evaluate` owns query resolution, retries/deadline and typed outcome mapping.
+    Elapsed time includes real retries, not child spans; no query text is returned.
     """
-    require(opaque(query_id))
+    require(opaque(query_id) and opaque(execution_id))
     start = clock()
-    outcome, evidence_refs, attempt_refs = evaluate(query_id)
+    outcome, evidence_refs, attempt_refs = evaluate(execution_id, query_id)
     elapsed = clock() - start
     require(number(elapsed))
-    return Result(query_id, attempt_refs, outcome, evidence_refs, elapsed // 1_000_000)
+    return Result(query_id, attempt_refs, outcome, evidence_refs, elapsed // 1_000_000, execution_id)
 
 
-def legacy_retrieval_rows(rows, *, k, mode, rerank, attempt_ref, runner=None):
+def legacy_retrieval_rows(rows, *, execution_id, k, mode, rerank, attempt_ref, runner=None):
     """Opt-in adapter to pinned eval_gold.run_retrieval and its scorer. Only invoke
     in a separately approved evaluator environment; no CLI/log/persistence reuse.
-    Caller pins roster and maps legacy IDs to server IDs in that environment.
+    Caller resolves effective pins, maps legacy IDs and attests terminal facts.
     """
     if runner is None:
         from scripts.eval_gold import run_retrieval as runner
@@ -222,4 +247,4 @@ def legacy_retrieval_rows(rows, *, k, mode, rerank, attempt_ref, runner=None):
     for row in report['rows']:
         query, attempt = attempt_ref(row['id'])
         # Legacy nearest integral ms, no versioned ranked evidence or general Recall.
-        yield Result(query, (attempt,), 'SUCCEEDED', None, round(row['latency_ms']), row['rank'])
+        yield Result(query, (attempt,), 'SUCCEEDED', None, round(row['latency_ms']), execution_id, row['rank'])

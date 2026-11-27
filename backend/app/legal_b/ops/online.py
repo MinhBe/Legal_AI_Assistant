@@ -123,6 +123,7 @@ class Journal:
         self._streams = {}
         self._by_id = {}
         self._position = 0  # private journal order; never a public cursor
+        self._checkpoints = {}  # synthetic, process-local; watermark is not authority
 
     def ingest(self, producer, event):
         kind, when = validate(event)
@@ -157,39 +158,55 @@ class Journal:
 
         return self._fence(producer, org, (matter,), 'ops.ingest', apply)
 
-    def snapshot(self, actor, org, matters, *, view, start, end, coverage, dispatch_clock):
-        """Coverage and dispatch clock are granted *server* ports read under fence.
-        No historic watermark endpoint; same facts can be replayed to recompute.
+    def snapshot(self, actor, org, matters, *, view, start, end, ledger_at=None, watermark=None):
+        """Trusted ledger_at reads one consistent revision of coverage and dispatch clocks.
+        Local replay re-aggregates the captured inputs under current authority; it
+        does not consult the live ledger or expose a historical replay endpoint.
         """
         lo, hi = utc(start), utc(end)
         require(lo < hi and opaque(org) and type(matters) is tuple and matters
                 and all(opaque(m) for m in matters) and enum(view, {'admin', 'engineering'}))
         matters = tuple(sorted(set(matters)))
+        scope = (actor, org, matters, view, start, end)
 
         def read():
             with self._lock:
-                checkpoint, gaps, roots, usage = [], set(), [], []
+                if watermark is None:
+                    position = self._position
+                else:
+                    require(enum(watermark, self._checkpoints))
+                    prior_scope, position, ledger, computed_at = self._checkpoints[watermark]
+                    require(scope == prior_scope)
+                checkpoint, gaps, roots, usage, dispatches = [], set(), [], [], {}
                 for key, stream in sorted(self._streams.items()):
                     kind = key[2]
                     if (key[0] != org or key[1] not in matters or view != 'engineering'
                             or kind not in ('retrieval', 'usage')):
                         continue
-                    version = max(stream)
-                    checkpoint.append((key, [(v, stream[v][0].hex()) for v in sorted(stream)]))
-                    if len(stream) != version:
+                    revisions = sorted(v for v, fact in stream.items() if fact[3] <= position)
+                    if not revisions:
+                        continue
+                    version = revisions[-1]
+                    checkpoint.append((key, [(v, stream[v][0].hex()) for v in revisions]))
+                    if len(revisions) != version:
                         gaps.add(kind)
                         continue
                     _, e, when, _ = stream[version]
                     if kind == 'retrieval' and e['metadata']['stage'] == 'RETRIEVAL_TOTAL' and lo <= when < hi:
                         roots.append(e['metadata']['duration_ms'])
-                    if kind == 'usage' and view == 'engineering':
-                        clock = dispatch_clock(key[0], key[1], key[3])
+                    if kind == 'usage':
+                        dispatches[key[1], key[3]] = e['metadata']
+                if watermark is None:
+                    ledger = capture_ledger(ledger_at, org, matters, lo, hi, tuple(dispatches)) if view == 'engineering' else None
+                complete = {}
+                if ledger is not None:
+                    _, coverage, clocks = ledger
+                    for key, clock in clocks:
                         if clock is None:
                             gaps.add('usage')
                         elif lo <= utc(clock) < hi:
-                            usage.append(e['metadata'])
-                complete = {kind: kind not in gaps and coverage(org, matters, kind, lo, hi) is True
-                            for kind in ('retrieval', 'usage')} if view == 'engineering' else {}
+                            usage.append(dispatches[key])
+                    complete = {kind: kind not in gaps and coverage[kind] for kind in ('retrieval', 'usage')}
                 rows = {name: metric() for name in (ADMIN if view == 'admin' else ENGINEERING)}
                 breakdown = {}
                 if view == 'engineering':
@@ -227,23 +244,45 @@ class Journal:
                 payload = dict(plane='online', definition_version='1.0.0', view=view,
                                window=[start, end], as_of=end, metrics=rows, breakdown=breakdown,
                                freshness='PROVISIONAL')
-                mark = hmac_new(self._salt, canonical([actor, org, matters, checkpoint, payload]), 'sha256').hexdigest()
-                return dict(payload, watermark=mark, computed_at=self._now())
+                if watermark is None:
+                    watermark_new = hmac_new(self._salt, canonical([scope, checkpoint, ledger]), 'sha256').hexdigest()
+                    if watermark_new not in self._checkpoints:
+                        self._checkpoints[watermark_new] = (scope, position, ledger, self._now())
+                    return dict(payload, watermark=watermark_new, computed_at=self._checkpoints[watermark_new][3])
+                return dict(payload, watermark=watermark, computed_at=computed_at)
 
         return self._fence(actor, org, matters, 'ops.' + view + '.read', read)
 
 
+def capture_ledger(ledger_at, org, matters, lo, hi, dispatches):
+    require(callable(ledger_at))
+    # Atomic server read: only typed projections of this revision enter the checkpoint.
+    rev, coverage, clocks = ledger_at(org, matters, lo, hi, dispatches)
+    require(opaque(rev) and type(coverage) is dict and coverage.keys() == {'retrieval', 'usage'}
+            and all(type(v) is bool for v in coverage.values())
+            and type(clocks) is dict and clocks.keys() <= set(dispatches))
+    frozen_clocks = tuple((key, None if clocks.get(key) is None else utc(clocks[key]).isoformat()) for key in dispatches)
+    return rev, coverage.copy(), frozen_clocks
+
+
 def cost_breakdown(latest_usage):
-    actual, estimate = defaultdict(Decimal), defaultdict(Decimal)
+    actual, estimate = defaultdict(int), defaultdict(int)
     counts = Counter()
+    scale = 10**9
     for m in latest_usage:
         source = m['cost_source']
         counts[source] += 1
         if source != 'UNKNOWN':
             target = estimate if source == 'RATE_CARD_ESTIMATE' else actual
-            target[m['currency']] += Decimal(m['cost_amount'])
+            whole, _, fraction = m['cost_amount'].partition('.')
+            target[m['currency']] += int(whole) * scale + int(fraction.ljust(9, '0'))
+
+    def render(units):
+        whole, fraction = divmod(units, scale)
+        return f'{whole}.{fraction:09d}'.rstrip('0').rstrip('.')
+
     return dict(data_status='UNKNOWN', observed_dispatches=len(latest_usage),
                 known_actual_dispatches=counts['BILLED'] + counts['VERIFIED_NO_CHARGE'],
                 by_cost_source=dict(counts),
-                known_actual_subtotal={k: format(v, 'f') for k, v in actual.items()},
-                estimate_subtotal={k: format(v, 'f') for k, v in estimate.items()})
+                known_actual_subtotal={k: render(v) for k, v in actual.items()},
+                estimate_subtotal={k: render(v) for k, v in estimate.items()})
