@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from app.legal_b.auth.policy import Authority, Grant, Matter, Membership, Op, Scope, Session
-from app.legal_b.case_api.workflow import FixtureStore, Rejected, Seats, Staged, Workflow
+from app.legal_b.case_api.workflow import FixtureStore, Rejected, ReviewPermission, Seats, Staged, Workflow
 
 A = Scope("org-a", "matter-1")
 B = Scope("org-b", "matter-1")
@@ -20,7 +20,8 @@ EVIDENCE = {A: {"fixture-evidence": "2000-01-01"}, B: {"other-evidence": "2000-0
 CASE = {"case_id": A.matter, "state": "OPEN", "version": 1}
 
 
-def fixture(path, stages=None, grant_author=True):
+def fixture(path, stages=None, grant_author=True, *, review_permissions=tuple(ReviewPermission),
+            review_expiry=100, clock=lambda: NOW):
     profiles = {"author": {"assigned_lawyer"}, "reviewer": {"assigned_lawyer", "designated_lawyer_reviewer"},
                 "peer": {"assigned_lawyer"}, "admin": {"org_admin"}, "agent": {"worker"},
                 "customer": {"customer_recipient"}, "engineer": {"engineering_operator"},
@@ -39,13 +40,15 @@ def fixture(path, stages=None, grant_author=True):
     if grant_author:
         grants.append(author_grant)
     acl = Authority(sessions=realm, members=members, matters={A: cleared, B: cleared, HIDDEN: cleared},
-                    grants=grants, mandates={(subjects["admin"], A): read_write}, clock=lambda: NOW)
+                    grants=grants, mandates={(subjects["admin"], A): read_write}, clock=clock)
+    review_permits = {(A, subjects["reviewer"], permission): review_expiry
+                      for permission in review_permissions}
     opened = {A: Seats(subjects["author"], subjects["reviewer"]),
               B: Seats(subjects["other"], subjects["reviewer"]),
               HIDDEN: Seats(subjects["author"], subjects["reviewer"])}
     lookup = ({} if stages is None else stages).get
     return (Workflow(acl, FixtureStore(path), subjects=subjects, opened=opened, stage_lookup=lookup,
-                     evidence=EVIDENCE, clock=lambda: NOW), acl, author_grant)
+                     evidence=EVIDENCE, clock=clock, review_permits=review_permits), acl, author_grant)
 
 
 class ContractTests(unittest.TestCase):
@@ -58,8 +61,8 @@ class ContractTests(unittest.TestCase):
         self.reset()
         self.seq = 0
 
-    def reset(self, *, grant_author=True):
-        self.wf, self.acl, self.grant = fixture(self.path, self.stages, grant_author)
+    def reset(self, *, grant_author=True, **review_config):
+        self.wf, self.acl, self.grant = fixture(self.path, self.stages, grant_author, **review_config)
 
     def status(self, status, fn, *args, **kwargs):
         with self.assertRaises(Rejected) as caught:
@@ -143,6 +146,50 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(self.wf.read_task("author", A, task["entity_id"])["state"], "REVIEW")
         self.acl.end_session("reviewer")
         self.status(401, self.decision, task)
+
+    def test_designated_reviewer_needs_each_permission_even_with_artifact_read(self):
+        verify, approve, reject = ReviewPermission
+        task = self.start()
+        task = self.cmd("draft", task, self.stage("review-permissions", task))
+        ref = task["candidate"]
+        self.reset(review_permissions=(approve, reject))
+        self.assertEqual(self.version(ref)["state"], "DRAFT")
+        self.status(404, self.cmd, "verify", task, {"candidate": ref}, session="reviewer")
+        self.assertEqual(self.version(ref)["state"], "DRAFT")
+
+        self.reset(review_permissions=(verify, reject))
+        task = self.review(task)
+        before = self.path.read_bytes()
+        self.assertEqual(self.version(ref)["state"], "VERIFIED")
+        self.status(404, self.decision, task)
+        self.assertEqual(self.path.read_bytes(), before)
+
+        self.reset(review_permissions=(approve,))
+        self.status(404, self.decision, task, "REJECT")
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(self.decision(task)["state"], "DONE")
+
+    def test_expired_review_permissions_deny_exact_replay_before_store_access(self):
+        for operation, expected in (("verify", "VERIFIED"), ("APPROVE", "APPROVED"), ("REJECT", "REJECTED")):
+            with self.subTest(operation=operation):
+                now = NOW
+                self.reset(review_expiry=NOW + 1, clock=lambda: now)
+                task = self.start()
+                task = self.cmd("draft", task, self.stage(f"expiry-{operation}", task))
+                ref = task["candidate"]
+                if operation == "verify":
+                    fn, args = self.cmd, ("verify", task, {"candidate": ref})
+                else:
+                    fn, args = self.decision, (self.review(task), operation)
+                key = f"replay-{operation}"
+                result = fn(*args, session="reviewer", key=key)
+                self.assertEqual(fn(*args, session="reviewer", key=key), result)
+                before = self.path.read_bytes()
+                now = NOW + 1  # Exact expiry; artifact-read grant and session remain current.
+                self.assertEqual(self.version(ref)["state"], expected)
+                with patch.object(FixtureStore, "transact", side_effect=AssertionError("store touched")):
+                    self.status(404, fn, *args, session="reviewer", key=key)
+                self.assertEqual(self.path.read_bytes(), before)
 
     def test_scoped_list_reads_and_no_authority_from_workspaces(self):
         task = self.start()

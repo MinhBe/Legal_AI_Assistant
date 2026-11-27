@@ -2,6 +2,7 @@
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
+from enum import Enum, auto
 from hashlib import sha256
 import json
 import os
@@ -114,18 +115,30 @@ _FIELDS = {
 _REVIEW = {"verify", "decide"}
 
 
+class ReviewPermission(Enum):
+    """Private B02 fixture permits, not B01 operations or shared grants."""
+
+    VERIFY = auto()
+    APPROVE = auto()
+    REJECT = auto()
+
+
 class Workflow:
     """Configure only in a trusted test harness. Session-to-subject mapping must
     come from the SAME trusted seed as B01, never from body or workspace role.
     `opened` enumerates OPEN/cleared fixtures; cannot activate an INTAKE here.
     `evidence` is a synthetic fixture registry mapping scope -> ref -> as_of.
+    `review_permits` is a server-seeded (scope, subject, permission) -> expiry
+    map using the fixture clock. It is fixed for this instance and defaults to deny.
     """
 
-    def __init__(self, authority, store, *, subjects, opened, stage_lookup, evidence, clock):
+    def __init__(self, authority, store, *, subjects, opened, stage_lookup, evidence, clock,
+                 review_permits=None):
         self._acl, self._store = authority, store
         self._subjects, self._opened = dict(subjects), dict(opened)
         self._stage_lookup, self._evidence = stage_lookup, deepcopy(evidence)
         self._clock = clock
+        self._review_permits = dict(review_permits or {})
 
     @staticmethod
     def _partition(scope):
@@ -210,6 +223,17 @@ class Workflow:
             seat = self._seat(scope)
             actor = self._subjects.get(session)
             require(actor is not None and actor == (seat.reviewer if action in _REVIEW else seat.responsible), 404)
+            if action in _REVIEW:
+                if action == "verify":
+                    permission = ReviewPermission.VERIFY
+                else:
+                    decision = body["decision"]
+                    require(decision in ("APPROVE", "REJECT"), 422)
+                    permission = ReviewPermission.APPROVE if decision == "APPROVE" else ReviewPermission.REJECT
+                # B01 holds its fence here. Check the action mandate before any
+                # store access, including an exact retry of a committed command.
+                expires = self._review_permits.get((scope, actor, permission))
+                require(expires is not None and self._clock() < expires, 404)
             slot = packed([actor, action, task_id, key])
 
             def apply(row):
@@ -354,7 +378,6 @@ class Workflow:
             else:
                 require(observed == task["submission"], 412)
                 decision = body["decision"]
-                require(decision in ("APPROVE", "REJECT"), 422)
                 if decision == "APPROVE":
                     require(reason == "fixture-criteria-met" and version["verified_as_of"] ==
                             self._verify_fixture_evidence(scope, version), 409)
