@@ -88,6 +88,24 @@ def test_temporal_boundaries_amendment_and_rollback():
         db.as_of(None)
 
 
+def test_reversed_same_provision_edge_rejected_before_any_edge_exists():
+    db = store()
+    old = db.stage(src(), V1)
+    new = db.stage(src(V2, ref='fixture:v2', start=DAY2, end=None), V2)
+    older, newer = old.provisions[-1], new.provisions[-1]
+    assert older.key == newer.key and older.version_id != newer.version_id
+    approve(db, old)
+    approve(db, new)
+    initial = db.publish()
+    assert initial.amendments == ()
+    with pytest.raises(ValueError, match='temporal direction'):
+        db.add_amendment(Amendment(older.version_id, newer.version_id, old.receipt_id))
+    assert db.publish() is initial
+    forward = Amendment(newer.version_id, older.version_id, new.receipt_id)
+    db.add_amendment(forward)  # adjacent [from, to) intervals are allowed
+    assert db.publish().amendments == (forward,)
+
+
 @pytest.mark.parametrize('overrides,reason', [
     ({'valid_from': None}, 'MISSING_DATE'),
     ({'valid_to': None}, 'MISSING_DATE'),
@@ -167,6 +185,32 @@ def test_parser_failure_is_quarantined(raw):
     row = db.stage(src(raw), raw)
     assert db.issues(row.receipt_id) == ('PARSE_INVALID',)
     assert row.provisions == () and db.publish().receipts == ()
+
+
+@pytest.mark.parametrize('marker', ['2.Khoản hai', '2．Khoản hai', '2) Khoản hai', '2.'])
+def test_unrecognized_clause_marker_cannot_publish_wrong_point_parent(marker):
+    db = store()
+    # Clause 1 has no points, so a wrongly attached a) passes sequence validation.
+    text = V1.decode('utf-8-sig').split('a)')[0] + '{}\r\na) Điểm thuộc khoản hai.\r\n'
+    # Control: the supported marker yields the exact canonical parent chain.
+    supported = text.format('2．\u00a0Khoản hai').encode()
+    good = db.stage(src(supported), supported)
+    article, clause1, clause2, point2 = good.provisions
+    assert (article.key, clause1.key, clause2.key, point2.key) == (
+        'fixture-law-d1', 'fixture-law-d1-k1', 'fixture-law-d1-k2', 'fixture-law-d1-k2-a',
+    )
+    assert (clause1.parent, clause2.parent, point2.parent) == (article.key, article.key, clause2.key)
+
+    raw = text.format(marker).encode()
+    bad = db.stage(src(raw, ref='fixture:bad-marker'), raw)
+    assert db.issues(bad.receipt_id) == ('PARSE_INVALID',)
+    assert db.state(bad.receipt_id) == 'QUARANTINED' and bad.provisions == ()
+    assert db.raw(bad.raw_hash) == raw
+    with pytest.raises(ValueError, match='fixture review not allowed'):
+        approve(db, bad)
+    approve(db, good)
+    assert db.publish().receipts == (good.receipt_id,)
+    assert {p.key: p.parent for p, _ in db.as_of(DAY1)}[point2.key] == clause2.key
 
 
 def test_stub_ocr_is_bound_to_raw_hash_and_extraction():

@@ -94,14 +94,23 @@ def _parse(doc_id: str, text: str, revision: str) -> tuple[Provision, ...]:
     # Legacy parser NFC-normalizes, but can stop at a repeated Điều or swallow
     # an article suffix as body text. Check recognized headers independently.
     headers = []
+    in_article = False
     for line in unicodedata.normalize("NFC", text).splitlines():
         line = line.strip()
         if parser.RE_CLOSING.match(line) or parser.RE_APPENDIX.match(line):
             break
         if match := parser.RE_ARTICLE.match(line):
             headers.append(int(match[1]))
+            in_article = True
         elif re.match(r"^Điều\s+\d", line):
             raise ValueError("unsupported article heading")
+        elif parser.RE_CHAPTER.match(line) or parser.RE_SECTION.match(line):
+            in_article = False
+        elif (in_article and re.match(r"^\d+\s*[.．)]", line)
+              and not parser.RE_CLAUSE.match(line)):
+            # The legacy parser would append this line to the previous node,
+            # leaving the following points under the wrong clause.
+            raise ValueError("unsupported clause heading")
     articles = parser.parse_articles(text)
     parser.assign_ids(doc_id, articles)
     if not articles or headers != [a["number"] for a in articles]:
@@ -238,15 +247,18 @@ class FixtureStore:
 
     def add_amendment(self, edge: Amendment) -> None:
         evidence = self._candidates[edge.evidence_receipt]
-        if not self._eligible(edge.evidence_receipt) or not any(
-            p.version_id == edge.newer for p in evidence.provisions
-        ):
+        newer = next((p for p in evidence.provisions if p.version_id == edge.newer), None)
+        if not self._eligible(edge.evidence_receipt) or newer is None:
             raise ValueError("amendment evidence not approved or not bound to newer version")
-        if edge.newer == edge.older or not any(
-            p.version_id == edge.older for rid, c in self._candidates.items() if self._eligible(rid)
-            for p in c.provisions
-        ):
+        if edge.newer == edge.older:
             raise ValueError("invalid prior endpoint")
+        prior = next((
+            (c, p) for rid, c in self._candidates.items() if self._eligible(rid)
+            for p in c.provisions if p.version_id == edge.older
+        ), None)
+        if prior is None:
+            raise ValueError("invalid prior endpoint")
+        older_candidate, older = prior
         visited: set[str] = set()
         pending = [edge.older]
         while pending:
@@ -256,6 +268,11 @@ class FixtureStore:
             if endpoint not in visited:
                 visited.add(endpoint)
                 pending.extend(e.older for e in self._edges if e.newer == endpoint)
+        # Same-key succession is chronological; cross-provision links retain
+        # their existing evidence and cycle checks without date inference.
+        new_from, old_from = evidence.source.valid_from, older_candidate.source.valid_from
+        if newer.key == older.key and (new_from is None or old_from is None or new_from <= old_from):
+            raise ValueError("invalid amendment temporal direction")
         self._edges.add(edge)  # explicit, not inferred from similarity or dates
 
     def publish(self) -> Snapshot:
