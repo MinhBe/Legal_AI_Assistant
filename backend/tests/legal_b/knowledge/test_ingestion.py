@@ -213,6 +213,74 @@ def test_unrecognized_clause_marker_cannot_publish_wrong_point_parent(marker):
     assert {p.key: p.parent for p, _ in db.as_of(DAY1)}[point2.key] == clause2.key
 
 
+@pytest.mark.parametrize('level,marker,supported', [
+    pytest.param('clause', '2. Khoản hai', True, id='ascii-dot'),
+    pytest.param('clause', '2．\u00a0Khoản hai', True, id='fullwidth-dot-nbsp'),
+    pytest.param('clause', '２\u00a0．\u00a0Khoản hai', True, id='fullwidth-digit'),
+    pytest.param('clause', '٢.\u202fKhoản hai', True, id='arabic-indic-digit-narrow-nbsp'),
+    pytest.param('clause', '2) Khoản hai', False, id='ascii-close'),
+    pytest.param('clause', '2）\u00a0Khoản hai', False, id='validator-fullwidth-close'),
+    pytest.param('clause', '(2) Khoản hai', False, id='ascii-pair'),
+    pytest.param('clause', '（２）Khoản hai', False, id='fullwidth-pair'),
+    pytest.param('clause', '2。Khoản hai', False, id='ideographic-dot'),
+    pytest.param('clause', '2﹒ Khoản hai', False, id='small-dot'),
+    pytest.param('clause', '2-Khoản hai', False, id='hyphen'),
+    pytest.param('clause', '2\u00a0–\u00a0Khoản hai', False, id='en-dash-nbsp'),
+    pytest.param('clause', '２—Khoản hai', False, id='em-dash-fullwidth-digit'),
+    pytest.param('clause', '². Khoản hai', False, id='superscript-digit'),
+    pytest.param('clause', '2）', False, id='bare-fullwidth-close'),
+    pytest.param('point', 'a)Điểm thử.', True, id='ascii-point'),
+    pytest.param('point', 'a)\u00a0Điểm thử.', True, id='point-nbsp'),
+    pytest.param('point', 'đ) Điểm thử.', True, id='vietnamese-letter'),
+    pytest.param('point', 'a）Điểm thử.', False, id='fullwidth-point-close'),
+    pytest.param('point', '(a) Điểm thử.', False, id='ascii-point-pair'),
+    pytest.param('point', '（ａ）Điểm thử.', False, id='fullwidth-point-pair'),
+    pytest.param('point', 'a. Điểm thử.', False, id='point-dot'),
+    pytest.param('point', 'a．Điểm thử.', False, id='point-fullwidth-dot'),
+    pytest.param('point', 'a – Điểm thử.', False, id='point-en-dash'),
+    pytest.param('point', 'đ— Điểm thử.', False, id='point-em-dash'),
+    pytest.param('point', 'ａ) Điểm thử.', False, id='fullwidth-letter'),
+    pytest.param('point', 'α) Điểm thử.', False, id='greek-letter'),
+    pytest.param('point', 'a\u0301) Điểm thử.', False, id='decomposed-letter'),
+    pytest.param('point', 'a)', False, id='bare-point'),
+    pytest.param('article', 'Điều ２．\u00a0Phạm vi', True, id='article-supported-unicode'),
+    pytest.param('article', 'Điều 2）Phạm vi', False, id='article-fullwidth-close'),
+    pytest.param('article', 'Điều （2） Phạm vi', False, id='article-fullwidth-pair'),
+    pytest.param('article', 'Điều ²—Phạm vi', False, id='article-superscript-dash'),
+])
+def test_marker_variants_never_enter_projection_with_wrong_hierarchy(level, marker, supported):
+    base = V1.decode('utf-8-sig').split('a)')[0]
+    if level == 'clause':
+        text = base + f'{marker}\r\na) Điểm thuộc khoản hai.\r\n'
+        key, parent = 'fixture-law-d1-k2-a', 'fixture-law-d1-k2'
+    elif level == 'point':
+        # A dropped final point will not trip the legacy point-order validator.
+        prefix = 'a) Một\nb) Hai\nc) Ba\nd) Bốn\n' if marker.startswith('đ') else ''
+        text = base + '2. Khoản hai\n' + prefix + marker + '\n'
+        letter = 'đ' if prefix else 'a'
+        key, parent = f'fixture-law-d1-k2-{letter}', 'fixture-law-d1-k2'
+    else:
+        text = base.split('1. Viết')[0] + f'{marker}\r\n1. Khoản thuộc điều hai.\r\n'
+        key, parent = 'fixture-law-d2-k1', 'fixture-law-d2'
+
+    raw = text.encode()
+    db = store()
+    row = db.stage(src(raw), raw)
+    assert db.raw(row.raw_hash) == raw and row.extracted_hash == sha256(raw)
+    assert db.publish().receipts == () and db.as_of(DAY1) == ()
+    if supported:
+        assert db.state(row.receipt_id) == 'PENDING_REVIEW'
+        approve(db, row)
+        assert db.publish().receipts == (row.receipt_id,)
+        assert {p.key: p.parent for p, _ in db.as_of(DAY1)}[key] == parent
+    else:
+        assert row.errors == ('PARSE_INVALID',) and row.provisions == ()
+        assert db.state(row.receipt_id) == 'QUARANTINED'
+        with pytest.raises(ValueError, match='fixture review not allowed'):
+            approve(db, row)
+        assert db.publish().receipts == () and db.as_of(DAY1) == ()
+
+
 def test_stub_ocr_is_bound_to_raw_hash_and_extraction():
     db = store()
     raw = b'%PDF synthetic fixture, not a real PDF'

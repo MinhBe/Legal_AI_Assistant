@@ -90,27 +90,57 @@ def _flatten(articles: list[dict], revision: str) -> tuple[Provision, ...]:
     return tuple(rows)
 
 
+# Detection only: keep OCR compatibility folding out of provision text and hashes.
+_ARTICLE_LIKE = re.compile(r"^Điều\s+\(?\s*\d")
+_MARKER_SEPARATORS = frozenset("().。·‧∙…−")
+
+
+def _marker_kind(line: str) -> str | None:
+    if unicodedata.normalize("NFKC", line[:1]) == "(":
+        line = line[1:].lstrip()
+    label = line[:1]
+    end = 1
+    if label.isdigit():
+        kind = "clause"
+        while end < len(line) and line[end].isdigit():
+            end += 1
+    elif label.isalpha():
+        kind = "point"
+        while end < len(line) and unicodedata.category(line[end]).startswith("M"):
+            end += 1
+    else:
+        return None
+    sep = line[end:].lstrip()[:1]
+    if sep and (sep in _MARKER_SEPARATORS
+                or unicodedata.category(sep) == "Pd"
+                or unicodedata.normalize("NFKC", sep) in _MARKER_SEPARATORS):
+        return kind
+    return None
+
+
 def _parse(doc_id: str, text: str, revision: str) -> tuple[Provision, ...]:
-    # Legacy parser NFC-normalizes, but can stop at a repeated Điều or swallow
-    # an article suffix as body text. Check recognized headers independently.
+    # Legacy can stop at a repeated Điều or swallow an unsupported marker as
+    # body text. Check marker candidates independently, but only accept legacy syntax.
     headers = []
-    in_article = False
+    in_article = in_clause = False
     for line in unicodedata.normalize("NFC", text).splitlines():
         line = line.strip()
         if parser.RE_CLOSING.match(line) or parser.RE_APPENDIX.match(line):
             break
         if match := parser.RE_ARTICLE.match(line):
             headers.append(int(match[1]))
-            in_article = True
-        elif re.match(r"^Điều\s+\d", line):
+            in_article, in_clause = True, False
+        elif _ARTICLE_LIKE.match(unicodedata.normalize("NFKC", line)):
             raise ValueError("unsupported article heading")
         elif parser.RE_CHAPTER.match(line) or parser.RE_SECTION.match(line):
-            in_article = False
-        elif (in_article and re.match(r"^\d+\s*[.．)]", line)
-              and not parser.RE_CLAUSE.match(line)):
-            # The legacy parser would append this line to the previous node,
-            # leaving the following points under the wrong clause.
-            raise ValueError("unsupported clause heading")
+            in_article = in_clause = False
+        elif in_article:
+            if parser.RE_CLAUSE.match(line):
+                in_clause = True
+            elif (kind := _marker_kind(line)) == "clause":
+                raise ValueError("unsupported clause heading")
+            elif kind == "point" and not (in_clause and parser.RE_POINT.match(line)):
+                raise ValueError("unsupported or unparented point heading")
     articles = parser.parse_articles(text)
     parser.assign_ids(doc_id, articles)
     if not articles or headers != [a["number"] for a in articles]:
