@@ -982,6 +982,67 @@ def test_r11_scan_does_not_widen_literal_reference_exception(line):
     print(f'R11 fail-closed boundary: {line!r}')
 
 
+def _r12_cross_line_cases():
+    for separator, name in [(', ', 'reported-comma'), (' ', 'reported-no-punctuation')]:
+        yield pytest.param(f'Nội dung mở đầu{separator}Đl\nều 2. Nội dung mới', id=name)
+    # Split at every internal Unicode character boundary of each keyword;
+    # equal-length OCR variants keep those same splits. Cover two/three lines.
+    for name, word, label in [('article', 'Đlều', '2.'), ('clause', 'Khơản', '2.'),
+                              ('point', 'D1ểm', 'b)'), ('chapter', 'Chuơng', 'II:'),
+                              ('section', 'Mực', '2.')]:
+        for pos in range(1, len(word)):
+            left, right = word[:pos], word[pos:]
+            yield pytest.param(f'Mẫu {left}\n{right} {label} Nội dung mới',
+                               id=f'{name}-{pos}-pair')
+            yield pytest.param(f'Mẫu {left}\n{right}\n{label} Nội dung mới',
+                               id=f'{name}-{pos}-triple')
+    yield pytest.param('Đ\nl\nều 2. Nội dung mới', id='two-keyword-cuts')
+    yield pytest.param('Mẫu D1\r\nxù 2 Nội dung mới', id='crlf-edit-no-delimiter')
+    yield pytest.param('Mẫu D-1\réu 2 Nội dung mới', id='cr-edit-no-delimiter')
+    yield pytest.param('Mẫu Chư\nơng 2 Nội dung mới', id='chapter-decimal-no-delimiter')
+    yield pytest.param('Mẫu D1\nểm 2 Nội dung mới', id='point-decimal-no-delimiter')
+    yield pytest.param('Mẫu Đl\nều 1\n2. Nội dung mới', id='keyword-and-ordinal-cuts')
+    yield pytest.param('Chu\nơng', id='line-start-keyword-without-label')
+    yield pytest.param('1\n. Nội dung mới', id='line-start-number-delimiter')
+    yield pytest.param('a\n) Nội dung mới', id='line-start-letter-delimiter')
+    yield pytest.param('Mẫu 2\n) Nội dung mới', id='embedded-ordinal-delimiter')
+
+
+@pytest.mark.parametrize('boundary', list(_r12_cross_line_cases()))
+def test_r12_cross_line_is_unpublishable(boundary):
+    with pytest.raises(ValueError, match='cross-line heading'):
+        ingestion._verify_cross_line_headings(ingestion._physical_lines(boundary))
+    text = _R10_CONTROL.replace('1. Nội dung trước\n', '').replace(_R10_LAYOUT, boundary)
+    raw = b'%PDF synthetic r12 fixture'
+    db = store()
+    row = db.stage(replace(src(raw), media='application/pdf'), raw,
+                   fixture_extract=lambda _: text)
+    assert row.raw_hash == sha256(raw) and db.raw(row.raw_hash) == raw
+    assert row.extracted_hash == sha256(text.encode('utf-8'))
+    _assert_parse_invalid(db, row)
+    print(f'R12 PARSE_INVALID: {boundary!r}')
+
+
+def test_r12_clean_control_preserves_canonical_parents():
+    text = _R10_CONTROL.replace('1. Nội dung trước\n', '')
+    # A blank physical line adds no evidence to a complete marker below it.
+    ingestion._verify_cross_line_headings(['   ', '1. Nội dung sau', 'a) Mẫu thử nghiệm'])
+    raw = b'%PDF synthetic r12 fixture'
+    db = store()
+    row = db.stage(replace(src(raw), media='application/pdf'), raw,
+                   fixture_extract=lambda _: text)
+    assert row.raw_hash == sha256(raw) and db.raw(row.raw_hash) == raw
+    assert row.extracted_hash == sha256(text.encode('utf-8'))
+    assert row.errors == () and db.publish().receipts == ()
+    approve(db, row)
+    assert db.publish().receipts == (row.receipt_id,)
+    assert {p.key: p.parent for p, _ in db.as_of(DAY1)} == {
+        'fixture-law-d1': None, 'fixture-law-d2': None,
+        'fixture-law-d2-k1': 'fixture-law-d2', 'fixture-law-d2-k1-a': 'fixture-law-d2-k1',
+    }
+    print('R12 clean: canonical parentage')
+
+
 def test_stub_ocr_is_bound_to_raw_hash_and_extraction():
     db = store()
     raw = b'%PDF synthetic fixture, not a real PDF'

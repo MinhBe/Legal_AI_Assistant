@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import unicodedata
+from bisect import bisect_left
 from dataclasses import dataclass
 from datetime import date
 from typing import Callable
@@ -303,7 +304,9 @@ def _keyword_edits(word: str):
             yield word[:i] + char + word[i:]
 
 
-_FUZZY_KEYWORDS = frozenset(edit for keyword in _KEYWORD_LEVEL for edit in _keyword_edits(keyword))
+_FUZZY_BY_LEVEL = {level: frozenset(_keyword_edits(keyword))
+                   for keyword, level in _KEYWORD_LEVEL.items()}
+_FUZZY_KEYWORDS = frozenset().union(*_FUZZY_BY_LEVEL.values())
 _KEYWORD_LENGTHS = tuple(sorted(set(map(len, _FUZZY_KEYWORDS))))
 
 
@@ -372,7 +375,8 @@ _EMBEDDED_LABELS = {
 }
 
 
-def _has_split_or_lettered_keyword_heading(folded: str, following_clause: str = "") -> bool:
+def _has_split_or_lettered_keyword_heading(folded: str, following_clause: str = "", *,
+                                           crosses=None) -> bool:
     # The next clause's prefix is only eligible to complete a split article
     # heading, not e.g. to turn ordinary prose into an embedded clause label.
     view = (folded + following_clause).replace("đ", "d")
@@ -383,7 +387,8 @@ def _has_split_or_lettered_keyword_heading(folded: str, following_clause: str = 
         for _ in range(_MAX_KEYWORD_CHARS):
             for level in _keyword_levels(skeleton, prefix=False):
                 label = _EMBEDDED_LABELS[level].match(view, pos)
-                if label and (level == "article" or label.end() <= len(folded)):
+                if (label and (level == "article" or label.end() <= len(folded))
+                        and (crosses is None or crosses(start.start(1), label.end()))):
                     return True
             char = _EMBEDDED_KEYWORD_CHAR.match(view, pos)
             if not char:
@@ -391,6 +396,104 @@ def _has_split_or_lettered_keyword_heading(folded: str, following_clause: str = 
             skeleton += char[1]
             pos = char.end()
     return False
+
+
+_JOINED_START_MARKER = re.compile(rf"^\s*(\d+[ \t]*[.)]|[{parser.VN_LETTERS}][ \t]*\))")
+_JOINED_LABELS = (
+    (re.compile(r"\d+"), ("article", "clause", "section")),
+    # Require a complete Roman token, not e.g. the first D in a new Điều.
+    # A lookahead also finds labels attached directly to the keyword.
+    (re.compile(r"(?=([ivxlcdm]+)(?!\w))"), ("chapter", "section", "part")),
+    (re.compile(rf"[{parser.VN_LETTERS}][ \t]*\)"), ("point",)),
+)
+
+
+def _has_joined_fuzzy_heading(folded, crosses, protected) -> bool:
+    view = folded.replace("đ", "d")
+    positions = [m.start() for m in re.finditer(r"[a-z0-9]", view)]
+    ocr = "".join(view[i] for i in positions).translate(_KEYWORD_CONFUSABLES)
+    # The line-start probe also treats a bare heading keyword as suspicious.
+    # Require the keyword itself, not leading whitespace, to cross the cut.
+    if (len(ocr) >= 3 and ocr in _FUZZY_KEYWORDS
+            and crosses(positions[0], positions[-1] + 1)):
+        return True
+    for pattern, levels in _JOINED_LABELS:
+        for label in pattern.finditer(view):
+            a, b = label.span(label.lastindex or 0)
+            stop = bisect_left(positions, a)
+            end = bisect_left(positions, b)
+            for width in _KEYWORD_LENGTHS:
+                start = stop - width
+                if start < 0 or not crosses(positions[start], b) or protected(start, end):
+                    continue
+                # The whole-line detector also treats a number or Roman glyph
+                # as a cue for a malformed level/label pairing. Across lines,
+                # require the keyword itself to be split for those loose cues;
+                # prose ending in "chung" + a real new clause is not a heading.
+                candidates = (_FUZZY_BY_LEVEL if crosses(positions[start], positions[stop - 1] + 1)
+                              and "point" not in levels else levels)
+                if any(ocr[start:stop] in _FUZZY_BY_LEVEL[level] for level in candidates):
+                    return True
+    return False
+
+
+def _verify_cross_line_headings(lines: list[str]) -> None:
+    """Scan joined views for marker spans, never parse or repair the joined text."""
+    def protected(line):
+        # Exempt only complete markers witnessed on a physical line. Insertion
+        # fuzz can otherwise borrow a character before a real heading, e.g.
+        # "…đầu. | Điều 2." becomes the near keyword "udieu".
+        for match in _ARTICLE_REFERENCE.finditer(line):
+            for group in ("clause", "article"):
+                if match[group] is not None:
+                    yield match.span(group)
+        normalized = parser._normalize(line)
+        if normalized and any(grammar.fullmatch(normalized[0]) for kind, grammar in _HEADINGS
+                              if kind in {"chapter", "section", "article"}):
+            match = re.match(r"[\s\ufeff]*(?:Chương|Mục|Điều)\s+(?:\d+|[IVXLCDM]+)", line)
+            if match:
+                yield match.span()
+
+    spans = [list(protected(line)) for line in lines]
+    for i in range(len(lines) - 1):
+        for width in (2, 3):
+            window = lines[i:i + width]
+            if len(window) < width:
+                continue
+            for sep in ("", " "):
+                view = sep.join(window)
+                folded = _fold(view)
+                # The same physical cut has different offsets in each detector
+                # view. Keep the gap out of the evidence on both sides.
+                cuts, own = [], []
+                offset = 0
+                for j, line in enumerate(window):
+                    own.extend((offset + a, offset + b) for a, b in spans[i + j])
+                    offset += len(line)
+                    if j < width - 1:
+                        cuts.append((offset, offset + len(sep)))
+                    offset += len(sep)
+
+                def offsets(pairs, transform):
+                    return [(len(transform(view[:a])), len(transform(view[:b]))) for a, b in pairs]
+
+                edges, existing = offsets(cuts, _fold), offsets(own, _line_skeleton)
+
+                def cross_folded(start, end):
+                    return any(start < left and end > right for left, right in edges)
+
+                def protect_skeleton(start, end):
+                    return any(a - 1 <= start < a and a < end <= b for a, b in existing)
+
+                line_start = _JOINED_START_MARKER.match(folded)
+                if ((line_start and cross_folded(*line_start.span(1)))
+                        or _has_joined_fuzzy_heading(folded, cross_folded, protect_skeleton)
+                        or _has_split_or_lettered_keyword_heading(folded, crosses=cross_folded)
+                        or any(cross_folded(*m.span()) for _, pattern in _KEYWORD_FRAGMENTS
+                               for m in pattern.finditer(folded))
+                        or any(cross_folded(*m.span()) for pattern in (_EMBEDDED_CLAUSE, _EMBEDDED_POINT)
+                               for m in pattern.finditer(folded))):
+                    raise ValueError(f"cross-line heading in window at source line {i + 1}")
 
 
 def _verify_numbering(text: str) -> None:
@@ -476,6 +579,7 @@ def _verify_numbering(text: str) -> None:
 def _parse(doc_id: str, text: str) -> list[dict]:
     _verify_numbering(text)
     raw_lines = _physical_lines(text)
+    _verify_cross_line_headings(raw_lines)
     detected = set()
     tagged_lines = []
     expected = []
