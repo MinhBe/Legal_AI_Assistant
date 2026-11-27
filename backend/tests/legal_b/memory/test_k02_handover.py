@@ -246,6 +246,43 @@ class HandoverTests(unittest.TestCase):
         self.assertEqual(history["decisions"][-1]["reason"], "stale")
         self.assertEqual(self.flow.read_artifact("D", self.scope, self.ref), self.bytes)
 
+    def test_trusted_reconcile_quarantines_at_coincident_expiry(self):
+        cutoff = self.fixture["handover_expires"]
+        version = self.publish("B", cutoff)
+        self.transfer()
+        self.now = cutoff - 1
+        before = self.flow.review_history("R")
+        self.flow._reconcile_memory_expiry()
+        self.assertEqual(self.flow.review_history("R"), before)
+        self.assertEqual(self.flow.hint("D", self.scope)["version"], version)
+
+        self.now = cutoff
+        for session in ("B", "D"):
+            with self.assertRaises(Denied):
+                self.flow.hint(session, self.scope)
+        with self.assertRaises(Denied):
+            self.flow.review_history("D")
+        self.flow._reconcile_memory_expiry()
+        self.assertIsNone(self.flow._current)
+        after = self.flow.review_history("R")
+        self.assertEqual(after["memory_versions"],
+                         [{**before["memory_versions"][0], "state": "QUARANTINED"}])
+        self.assertEqual(after["decisions"][len(before["decisions"]):], [dict(
+            seq=len(before["decisions"]) + 1, action="MEMORY_QUARANTINED", at=cutoff,
+            version=version, reason="retention-expired")])
+        self.now += 1
+        self.flow._reconcile_memory_expiry()
+        self.assertEqual(self.flow.review_history("R"), after)
+
+    def test_review_history_reconciles_coincident_expiry_without_tick(self):
+        cutoff = self.fixture["handover_expires"]
+        self.publish("B", cutoff)
+        self.transfer()
+        self.now = cutoff
+        history = self.flow.review_history("R")
+        self.assertEqual(history["memory_versions"][0]["state"], "QUARANTINED")
+        self.assertEqual(history["decisions"][-1]["reason"], "retention-expired")
+
     def test_incoming_grant_and_run_are_fenced_at_handover_expiry(self):
         self.transfer()
         self.now = self.fixture["handover_expires"] - 1

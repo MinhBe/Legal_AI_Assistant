@@ -334,6 +334,17 @@ class Handover:
             self._current = None
         self._record("MEMORY_QUARANTINED", version=version, reason=reason)
 
+    def _expire_current_locked(self):
+        if self._current is not None:
+            row = self._version(self._current)
+            if self._clock() >= row["body"]["expires"]:
+                self._quarantine(row, "retention-expired")
+
+    def _reconcile_memory_expiry(self):
+        """Trusted fixture maintenance only; never bind to a request handler."""
+        with self._lock:
+            self._expire_current_locked()
+
     def quarantine_hint(self, session):
         with self._lock, self._acl._fence:
             self._reviewer_now(session)
@@ -352,4 +363,5 @@ class Handover:
     def review_history(self, session):
         with self._lock, self._acl._fence:
             self._reviewer_now(session)
+            self._expire_current_locked()
             return deepcopy({"decisions": self._history, "memory_versions": self._versions})
