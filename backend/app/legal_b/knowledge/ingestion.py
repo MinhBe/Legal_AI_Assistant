@@ -12,7 +12,7 @@ from typing import Callable
 from app.ingestion import parser
 
 
-PARSER_REVISION = "r01-legacy-parser-adapter-v1"
+PARSER_REVISION = "r01-legacy-parser-adapter-v2"
 
 
 def sha256(raw: bytes) -> str:
@@ -55,6 +55,7 @@ class Candidate:
     raw_hash: str
     extracted_hash: str | None
     extractor: str
+    tree_hash: str | None
     provisions: tuple[Provision, ...]
     errors: tuple[str, ...]
 
@@ -134,40 +135,56 @@ def _check_probe(raw_line: str) -> None:
                 raise ValueError("unsupported compatibility character")
 
 
-def _expected_level(raw_line: str) -> str | None:
-    # The skeleton detects missing headings, never repairs or parses them.
-    folded = unicodedata.normalize("NFD", unicodedata.normalize("NFKC", raw_line))
-    folded = "".join(c for c in folded if not unicodedata.category(c).startswith("M"))
-    skeleton = re.sub(r"[^a-z0-9]", "", folded.lower().replace("đ", "d")[:24])
+def _one_edit(left: str, right: str) -> bool:
+    if len(left) == len(right):
+        return sum(a != b for a, b in zip(left, right)) <= 1
+    if len(left) > len(right):
+        left, right = right, left
+    return len(right) == len(left) + 1 and any(
+        left == right[:i] + right[i + 1:] for i in range(len(right)))
+
+
+def _candidate_levels(raw_line: str) -> frozenset[str]:
+    # Independent of legacy grammar, normalization and tree state. Fold the
+    # entire line before taking prefixes, including arbitrary internal gaps.
+    compat = unicodedata.normalize("NFKC", raw_line)
+    folded = unicodedata.normalize("NFD", compat).lower().replace("đ", "d")
+    skeleton = re.sub(r"[^a-z0-9]", "", folded)
     for keyword, level in _KEYWORD_LEVEL.items():
         if skeleton.startswith(keyword):
-            return level
+            return frozenset({level})
 
-    # Test delimiters on the original line (after indentation). Keep the
-    # prior conservative coverage for punctuation prefixes and glued digits.
+    fuzzy = frozenset(level for keyword, level in _KEYWORD_LEVEL.items()
+                      if any(_one_edit(keyword, skeleton[:n])
+                             for n in range(len(keyword) - 1, len(keyword) + 2)))
+    # Enumerators keep their delimiters and Unicode in a separate view.
+    # Retain competing fuzzy levels so an ambiguous boundary fails closed.
     start = 0
-    while start < len(raw_line) and (raw_line[start].isspace()
-                                    or unicodedata.category(raw_line[start])[0] in "PS"):
+    while start < len(compat) and (compat[start].isspace()
+                                  or unicodedata.category(compat[start])[0] in "PS"):
         start += 1
-    label = raw_line[start:]
-    if not label:
-        return None
-    if label[0].isdigit():
-        return "clause"
-    if len(label) == 1 or not label[1].isalpha():
-        if label[0].isalpha():
-            # A single letter followed by ')' is the supported point syntax,
-            # even if that letter could also be read as a Roman numeral.
-            if label[1:2] == ")" or not _ROMAN_PREFIX.fullmatch(label[0]):
-                return "point"
+    label = compat[start:]
+    if label and (label[0].isdigit() or skeleton[:1].isdigit()):
+        return fuzzy | {"clause"}
+    if label[:1].isalpha() and label[1:2] == ")":
+        return fuzzy | {"point"}
+    if fuzzy:
+        return fuzzy
+    if (label[:1].isalpha() and not label[1:2].isalpha()
+            and not _ROMAN_PREFIX.fullmatch(label[0])):
+        return frozenset({"point"})
     roman = _ROMAN_PREFIX.match(label)
-    if roman and (roman.end() == len(label) or not label[roman.end()].isalpha()):
-        return "roman"  # a bare Roman heading has no matching legacy level
-    return None
+    if roman and not label[roman.end():roman.end() + 1].isalpha():
+        return frozenset({"roman"})  # no matching legacy level
+    return frozenset()
+
+
+_CORE_BOUNDARIES = frozenset({"article", "clause"})
 
 
 def _verify_line_map(articles: list[dict], tagged_lines: list[str],
-                     expected: list[tuple[int, str, tuple]]) -> None:
+                     expected: list[tuple[int, str, tuple]],
+                     detected: set[tuple[int, str]]) -> None:
     # The legacy return type has no offsets. A second parse places a unique
     # physical-line tag in each *expected* heading's payload. Require the tag
     # to come back on the right node, not as a continuation on its predecessor.
@@ -192,28 +209,35 @@ def _verify_line_map(articles: list[dict], tagged_lines: list[str],
             consume(clause, "text", "clause", c)
             for point in clause["points"]:
                 consume(point, "text", "point", (*c, point["letter"]))
+    if {(i, kind) for i, kind, _ in witnessed if kind in _CORE_BOUNDARIES} != detected:
+        raise ValueError("article/clause boundary sets disagree")
     if witnessed != expected or tagged != articles:
         raise ValueError("legacy tree does not match source line map")
 
 
-def _parse(doc_id: str, text: str, revision: str) -> tuple[Provision, ...]:
-    # Split only at LF/CRLF/CR, exactly like legacy. str.splitlines() would
-    # hide the forbidden controls and separators we need to quarantine.
-    raw_lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+def _physical_lines(text: str) -> list[str]:
+    # str.splitlines() would hide controls and separators legacy does not split.
+    return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
+def _parse(doc_id: str, text: str) -> list[dict]:
+    raw_lines = _physical_lines(text)
+    detected = set()
     tagged_lines = []
     expected = []
     article = clause = None
     chapter_title = past_cutoff = False
     for line_no, raw_line in enumerate(raw_lines, 1):
         _check_probe(raw_line)
-        level = _expected_level(raw_line)
+        levels = _candidate_levels(raw_line)
+        detected.update((line_no, level) for level in levels & _CORE_BOUNDARIES)
         normalized = parser._normalize(raw_line)
         if not normalized:
             continue
         line = normalized[0]
         kind, match = next(((kind, match) for kind, grammar in _HEADINGS
                             if (match := grammar.fullmatch(line))), (None, None))
-        if level is not None and level != kind:
+        if levels - _CORE_BOUNDARIES - {kind}:
             raise ValueError("heading has no matching legacy level")
         cutoff = parser.RE_CLOSING.match(line) or parser.RE_APPENDIX.match(line)
         address = None
@@ -252,12 +276,11 @@ def _parse(doc_id: str, text: str, revision: str) -> tuple[Provision, ...]:
     articles = parser.parse_articles(text)
     if not articles:
         raise ValueError("missing article headings")
-    _verify_line_map(articles, tagged_lines, expected)
+    _verify_line_map(articles, tagged_lines, expected, detected)
     parser.assign_ids(doc_id, articles)
-    rows = _flatten(articles, revision)
-    if parser.validate(articles, text) or any(not r.text for r in rows):
+    if parser.validate(articles, text):
         raise ValueError("legacy validation failed")
-    return rows
+    return articles
 
 
 class FixtureStore:
@@ -268,7 +291,9 @@ class FixtureStore:
         self._raw: dict[str, bytes] = {}
         self._texts: dict[str, str] = {}
         self._candidates: dict[str, Candidate] = {}
-        self._approvals: dict[str, str] = {}
+        self._approvals: dict[str, tuple[str, str]] = {}  # receipt -> (reviewer, tree hash)
+        self._parse_keys: dict[str, str] = {}  # receipt -> identity of parser input
+        self._current_revision: dict[str, str] = {}  # parser input -> latest revision
         self._rejections: set[str] = set()
         self._edges: set[Amendment] = set()
         self._snapshots: dict[str, Snapshot] = {}
@@ -317,25 +342,44 @@ class FixtureStore:
                 errors.append("EXTRACTION_FAILED")
 
         dates = (str(start), str(end), source.end_open)
-        revision = _id(source.doc_id, raw_hash, extracted_hash, extractor, PARSER_REVISION, dates)
-        rows = ()
+        parse_key = _id(source.doc_id, raw_hash, extracted_hash, extractor, dates)
+        articles = []
+        tree_hash = None
         if extracted_hash and "BAD_IDENTITY" not in errors:
             try:
-                rows = _parse(source.doc_id, self._texts[extracted_hash], revision)
+                articles = _parse(source.doc_id, self._texts[extracted_hash])
+                tree_hash = sha256(json.dumps(articles, sort_keys=True, ensure_ascii=False,
+                                             separators=(",", ":")).encode("utf-8"))
             except ValueError:
                 errors.append("PARSE_INVALID")
+        revision = _id(parse_key, PARSER_REVISION, tree_hash)
+        previous = self._current_revision.get(parse_key)
+        if previous is not None and previous != revision:
+            # Re-parsing the same input fences every mirror and historical
+            # snapshot, even if a subsequent re-parse returns to the old tree.
+            for rid in list(self._approvals):
+                if self._parse_keys[rid] == parse_key:
+                    del self._approvals[rid]
+        self._current_revision[parse_key] = revision
         receipt = _id(revision, source.source_ref, source.expected_sha256, source.media,
                       source.synthetic, errors)
+        self._parse_keys[receipt] = parse_key
         return self._candidates.setdefault(receipt, Candidate(
-            receipt, revision, source, raw_hash, extracted_hash, extractor, rows, tuple(errors)))
+            receipt, revision, source, raw_hash, extracted_hash, extractor, tree_hash,
+            _flatten(articles, revision), tuple(errors)))
+
+    def _is_current(self, candidate: Candidate) -> bool:
+        return self._current_revision[self._parse_keys[candidate.receipt_id]] == candidate.revision_id
 
     def issues(self, receipt: str) -> tuple[str, ...]:
         candidate = self._candidates[receipt]
+        if not self._is_current(candidate):
+            return tuple(sorted({*candidate.errors, "STALE_PARSE"}))
         a = candidate.source
         issues = set(candidate.errors)
         for other in self._candidates.values():
             b = other.source
-            if other.revision_id == candidate.revision_id:
+            if other.revision_id == candidate.revision_id or not self._is_current(other):
                 continue
             if a.source_ref == b.source_ref:
                 issues.add("SOURCE_CONFLICT")
@@ -367,15 +411,19 @@ class FixtureStore:
             return "QUARANTINED"
         if receipt in self._rejections:
             return "REJECTED"
-        if receipt in self._approvals:
+        candidate = self._candidates[receipt]
+        approval = self._approvals.get(receipt)
+        if approval is not None and candidate.tree_hash == approval[1]:
             return "APPROVED_FIXTURE"
-        return "PENDING_REVIEW" if self._candidates[receipt].source.synthetic else "QUARANTINED"
+        return "PENDING_REVIEW" if candidate.source.synthetic and candidate.tree_hash else "QUARANTINED"
 
     def review(self, receipt: str, reviewer: str, *, approve: bool) -> None:
         if reviewer not in self._reviewers or self.state(receipt) != "PENDING_REVIEW":
             raise ValueError("fixture review not allowed")
         if approve is True:
-            self._approvals[receipt] = reviewer
+            tree_hash = self._candidates[receipt].tree_hash
+            assert tree_hash is not None  # PENDING_REVIEW requires a parsed tree
+            self._approvals[receipt] = (reviewer, tree_hash)
         elif approve is False:
             self._rejections.add(receipt)
         else:

@@ -5,6 +5,7 @@ from datetime import date
 
 import pytest
 
+from app.legal_b.knowledge import ingestion
 from app.legal_b.knowledge.ingestion import Amendment, FixtureStore, Source, sha256
 
 DAY1, DAY2 = date(2020, 1, 1), date(2021, 1, 1)
@@ -629,6 +630,103 @@ def test_probe_seeded_fuzz_preserves_canonical_tree_or_quarantines():
     print(f'R01 fuzz seed={seed}: {counts.total()} cases; {counts["canonical"]} canonical; '
           f'{counts["quarantined"]} PARSE_INVALID and unpublishable; '
           f'extended={dict(extended)}')
+
+
+@pytest.mark.parametrize('heading,canonical', [
+    ('Điều 2. Phạm vi mới', True),
+    ('Dỉều 2. Phạm vi mới', False),  # exact after stripping diacritics
+    ('Đỉiều 2. Phạm vi mới', False),  # insertion
+    ('Đlều 2. Phạm vi mới', False),  # substitution (OCR l/i)
+    ('Đều 2. Phạm vi mới', False),  # deletion
+    ('Đ i ề u 2. Phạm vi mới', False),
+    ('*' * 40 + 'Đl ều 2. Phạm vi mới', False),
+])
+def test_dual_segmentation_article_keeps_parent_or_quarantines(heading, canonical):
+    # Silently losing this heading leaves consecutively numbered clauses 1, 2
+    # under Điều 1, so the legacy numbering validator alone cannot catch it.
+    text = ('Điều 1. Phạm vi\n' + heading
+            + '\n1. Quy định chung\n2. Quy định riêng\na) Nội dung thử nghiệm\n')
+    raw = b'%PDF synthetic fixture'
+    db = store()
+    row = db.stage(replace(src(raw), media='application/pdf'), raw,
+                   fixture_extract=lambda _: text)
+    assert db.raw(row.raw_hash) == raw and row.extracted_hash == sha256(text.encode())
+    if not canonical:
+        _assert_parse_invalid(db, row)
+        return
+    assert db.publish().receipts == ()
+    approve(db, row)
+    assert db.publish().receipts == (row.receipt_id,)
+    assert {p.key: p.parent for p, _ in db.as_of(DAY1)} == {
+        'fixture-law-d1': None, 'fixture-law-d2': None,
+        'fixture-law-d2-k1': 'fixture-law-d2', 'fixture-law-d2-k2': 'fixture-law-d2',
+        'fixture-law-d2-k2-a': 'fixture-law-d2-k2',
+    }
+
+
+@pytest.mark.parametrize('heading', ['Khoan 2.', 'Kho an 2.', 'Kboản 2.', 'Khoa 2.'])
+def test_dual_segmentation_flags_extra_clause(heading):
+    raw = (f'Điều 1. Phạm vi\n1. Quy định chung\n{heading} Quy định riêng\n'
+           'a) Nội dung thử nghiệm\n').encode()
+    db = store()
+    _assert_parse_invalid(db, db.stage(src(raw), raw))
+
+
+@pytest.mark.parametrize('level', ['article', 'clause'])
+def test_dual_segmentation_flags_detector_omission(monkeypatch, level):
+    detect = ingestion._candidate_levels
+    monkeypatch.setattr(ingestion, '_candidate_levels', lambda line: detect(line) - {level})
+    db = store()
+    _assert_parse_invalid(db, db.stage(src(), V1))
+
+
+@pytest.mark.parametrize('invalid', [False, True], ids=['changed-tree', 'invalid-reparse'])
+def test_reparse_voids_tree_approval_and_fences_published_mirrors(monkeypatch, invalid):
+    db = store()
+    source, mirror = src(), src(ref='fixture:mirror')
+    first, alias = db.stage(source, V1), db.stage(mirror, V1)
+    approve(db, first)
+    approve(db, alias)
+    old_snapshot = db.publish()
+    assert first.tree_hash == alias.tree_hash and len(first.tree_hash) == 64
+    assert db.stage(source, V1) is first and db.publish() is old_snapshot
+
+    parse = ingestion._parse
+
+    def reparse(doc_id, text):
+        if invalid:
+            raise ValueError('invalid after reparse')
+        tree = parse(doc_id, text)
+        tree[0]['clauses'][0]['points'][0]['text'] += ' Bổ sung.'
+        return tree
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ingestion, '_parse', reparse)
+        changed = db.stage(source, V1)
+        assert (changed.raw_hash, changed.extracted_hash) == (first.raw_hash, first.extracted_hash)
+        assert changed.tree_hash != first.tree_hash and changed.revision_id != first.revision_id
+        for retired in (first, alias):
+            assert db.issues(retired.receipt_id) == ('STALE_PARSE',)
+            with pytest.raises(ValueError, match='fixture review not allowed'):
+                approve(db, retired)
+        assert db.as_of(DAY1) == () and db.publish().receipts == ()
+        with pytest.raises(ValueError, match='snapshot no longer eligible'):
+            db.rollback(old_snapshot.snapshot_id)
+        if invalid:
+            _assert_parse_invalid(db, changed)
+        else:
+            assert db.state(changed.receipt_id) == 'PENDING_REVIEW'
+            approve(db, changed)
+            assert db.as_of(DAY1) == ()
+            assert db.publish().receipts == (changed.receipt_id,)
+            assert {s for _, sources in db.as_of(DAY1) for s in sources} == {changed}
+    # Reverting to the original bytes/tree does not resurrect old approvals.
+    for original in (first, alias):
+        assert db.stage(original.source, V1) is original
+        assert db.state(original.receipt_id) == 'PENDING_REVIEW'
+    assert db.as_of(DAY1) == () and db.publish().receipts == ()
+    approve(db, first)
+    assert db.publish().receipts == (first.receipt_id,)
 
 
 def test_stub_ocr_is_bound_to_raw_hash_and_extraction():
