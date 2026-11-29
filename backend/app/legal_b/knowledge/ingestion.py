@@ -8,7 +8,7 @@ import unicodedata
 from bisect import bisect_left
 from dataclasses import dataclass
 from datetime import date
-from typing import Callable
+from typing import Callable, Literal
 
 from app.ingestion import parser
 
@@ -35,6 +35,8 @@ class Source:
     valid_to: date | None
     end_open: bool = False  # unknown end is not open-ended
     synthetic: bool = False
+    # Provenance supplied by the fixture steward for these exact raw bytes.
+    origin: Literal["born-digital", "ocr"] | None = None
 
 
 @dataclass(frozen=True)
@@ -685,13 +687,18 @@ class FixtureStore:
         text = None
         extractor = "none"
         extracted_hash = None
-        if "HASH_MISMATCH" not in errors:
+        if source.origin == "ocr" or fixture_extract is not None:
+            errors.append("OCR_OUT_OF_SCOPE")
+        elif source.origin != "born-digital":
+            errors.append("UNVERIFIED_SOURCE_ORIGIN")
+        elif source.media != "text/plain":
+            # The fixture adapter consumes canonical legal text. Native
+            # document formats require an integrator-owned structured adapter.
+            errors.append("UNSUPPORTED_SOURCE_FORMAT")
+        elif "HASH_MISMATCH" not in errors:
             try:
-                if source.media == "text/plain" and fixture_extract is None:
-                    extractor, text = "utf8-sig-v1", raw.decode("utf-8-sig")
-                elif source.media == "application/pdf" and source.synthetic and fixture_extract:
-                    extractor, text = "fixture-ocr-v1", fixture_extract(raw)
-                if not isinstance(text, str) or not text.strip():
+                extractor, text = "utf8-sig-v1", raw.decode("utf-8-sig")
+                if not text.strip():
                     errors.append("NO_EXTRACTION")
                 else:
                     extracted_hash = sha256(text.encode("utf-8"))
@@ -720,7 +727,7 @@ class FixtureStore:
                     del self._approvals[rid]
         self._current_revision[parse_key] = revision
         receipt = _id(revision, source.source_ref, source.expected_sha256, source.media,
-                      source.synthetic, errors)
+                      source.synthetic, source.origin, errors)
         self._parse_keys[receipt] = parse_key
         return self._candidates.setdefault(receipt, Candidate(
             receipt, revision, source, raw_hash, extracted_hash, extractor, tree_hash,
@@ -775,12 +782,15 @@ class FixtureStore:
             return "APPROVED_FIXTURE"
         return "PENDING_REVIEW" if candidate.source.synthetic and candidate.tree_hash else "QUARANTINED"
 
-    def review(self, receipt: str, reviewer: str, *, approve: bool) -> None:
+    def review(self, receipt: str, reviewer: str, *, approve: bool,
+               raw_hash: str | None = None, tree_hash: str | None = None) -> None:
+        """Approval attests the reviewer compared this exact tree to the original bytes."""
         if reviewer not in self._reviewers or self.state(receipt) != "PENDING_REVIEW":
             raise ValueError("fixture review not allowed")
         if approve is True:
-            tree_hash = self._candidates[receipt].tree_hash
-            assert tree_hash is not None  # PENDING_REVIEW requires a parsed tree
+            candidate = self._candidates[receipt]
+            if raw_hash != candidate.raw_hash or tree_hash is None or tree_hash != candidate.tree_hash:
+                raise ValueError("review must match the original and parsed tree")
             self._approvals[receipt] = (reviewer, tree_hash)
         elif approve is False:
             self._rejections.add(receipt)

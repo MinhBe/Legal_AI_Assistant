@@ -18,7 +18,8 @@ V2 = V1.replace(b'fixture', b'fixture moi')
 
 
 def src(raw=V1, *, ref='fixture:v1', start=DAY1, end=DAY2, doc='fixture-law'):
-    return Source(doc, ref, sha256(raw), 'text/plain', start, end, end is None, True)
+    return Source(doc, ref, sha256(raw), 'text/plain', start, end, end is None, True,
+                  origin='born-digital')
 
 
 def store():
@@ -26,7 +27,8 @@ def store():
 
 
 def approve(db, row):
-    db.review(row.receipt_id, 'fixture-expert', approve=True)
+    db.review(row.receipt_id, 'fixture-expert', approve=True,
+              raw_hash=row.raw_hash, tree_hash=row.tree_hash)
 
 
 def test_replay_keeps_raw_and_canonical_keys():
@@ -137,7 +139,8 @@ def test_only_eligible_review_and_publication_exposes_rows():
     reject = db.stage(src(doc='fixture-other-law', ref='fixture:reject'), V1)
     assert db.state(pending.receipt_id) == 'PENDING_REVIEW'
     with pytest.raises(ValueError):
-        db.review(pending.receipt_id, 'unknown', approve=True)
+        db.review(pending.receipt_id, 'unknown', approve=True,
+                  raw_hash=pending.raw_hash, tree_hash=pending.tree_hash)
     with pytest.raises(ValueError):
         approve(db, legacy)
     db.review(reject.receipt_id, 'fixture-expert', approve=False)
@@ -652,10 +655,9 @@ def test_dual_segmentation_article_keeps_parent_or_quarantines(heading, canonica
     # under Điều 1, so the legacy numbering validator alone cannot catch it.
     text = ('Điều 1. Nội dung\n' + heading
             + '\n1. Quy định chung\n2. Quy định riêng\na) Nội dung thử nghiệm\n')
-    raw = b'%PDF synthetic fixture'
+    raw = text.encode('utf-8')
     db = store()
-    row = db.stage(replace(src(raw), media='application/pdf'), raw,
-                   fixture_extract=lambda _: text)
+    row = db.stage(src(raw), raw)
     assert db.raw(row.raw_hash) == raw and row.extracted_hash == sha256(text.encode())
     if not canonical:
         _assert_parse_invalid(db, row)
@@ -722,6 +724,10 @@ def test_reparse_voids_tree_approval_and_fences_published_mirrors(monkeypatch, i
             _assert_parse_invalid(db, changed)
         else:
             assert db.state(changed.receipt_id) == 'PENDING_REVIEW'
+            with pytest.raises(ValueError, match='review must match'):
+                db.review(changed.receipt_id, 'fixture-expert', approve=True,
+                          raw_hash=first.raw_hash, tree_hash=first.tree_hash)
+            assert db.publish().receipts == ()
             approve(db, changed)
             assert db.as_of(DAY1) == ()
             assert db.publish().receipts == (changed.receipt_id,)
@@ -858,10 +864,9 @@ def test_r10_red_team(strategy, boundary, clause, first_clause):
     text = text.replace('1. Nội dung sau', f'{clause} Nội dung sau')
     if not first_clause:
         text = text.replace('1. Nội dung trước\n', '')
-    raw = b'%PDF synthetic r10 fixture'
+    raw = text.encode('utf-8')
     db = store()
-    row = db.stage(replace(src(raw), media='application/pdf'), raw,
-                   fixture_extract=lambda _: text)
+    row = db.stage(src(raw), raw)
     assert db.raw(row.raw_hash) == raw and row.extracted_hash == sha256(text.encode())
     if not strategy.startswith('clean'):
         _assert_parse_invalid(db, row)
@@ -934,10 +939,9 @@ def test_r11_red_team(separator, marker):
     line = f'Nội dung mở đầu{separator}{marker} Nội dung mới'
     text = _R10_CONTROL.replace('1. Nội dung trước\n', '').replace(_R10_LAYOUT, line)
     assert ingestion._has_embedded_keyword_heading(line)
-    raw = b'%PDF synthetic r11 fixture'
+    raw = text.encode('utf-8')
     db = store()
-    row = db.stage(replace(src(raw), media='application/pdf'), raw,
-                   fixture_extract=lambda _: text)
+    row = db.stage(src(raw), raw)
     assert db.raw(row.raw_hash) == raw and row.extracted_hash == sha256(text.encode())
     _assert_parse_invalid(db, row)
     print(f'R11 PARSE_INVALID: {line!r}')
@@ -949,10 +953,9 @@ def test_r11_red_team(separator, marker):
 ])
 def test_r11_control_keeps_own_headings_and_literal_references(reference):
     text = _R10_CONTROL.replace('1. Nội dung trước\n', '').replace('Nội dung mở đầu.', reference)
-    raw = b'%PDF synthetic r11 fixture'
+    raw = text.encode('utf-8')
     db = store()
-    row = db.stage(replace(src(raw), media='application/pdf'), raw,
-                   fixture_extract=lambda _: text)
+    row = db.stage(src(raw), raw)
     assert row.errors == () and db.publish().receipts == ()
     approve(db, row)
     assert db.publish().receipts == (row.receipt_id,)
@@ -1013,10 +1016,9 @@ def test_r12_cross_line_is_unpublishable(boundary):
     with pytest.raises(ValueError, match='cross-line heading'):
         ingestion._verify_cross_line_headings(ingestion._physical_lines(boundary))
     text = _R10_CONTROL.replace('1. Nội dung trước\n', '').replace(_R10_LAYOUT, boundary)
-    raw = b'%PDF synthetic r12 fixture'
+    raw = text.encode('utf-8')
     db = store()
-    row = db.stage(replace(src(raw), media='application/pdf'), raw,
-                   fixture_extract=lambda _: text)
+    row = db.stage(src(raw), raw)
     assert row.raw_hash == sha256(raw) and db.raw(row.raw_hash) == raw
     assert row.extracted_hash == sha256(text.encode('utf-8'))
     _assert_parse_invalid(db, row)
@@ -1027,10 +1029,9 @@ def test_r12_clean_control_preserves_canonical_parents():
     text = _R10_CONTROL.replace('1. Nội dung trước\n', '')
     # A blank physical line adds no evidence to a complete marker below it.
     ingestion._verify_cross_line_headings(['   ', '1. Nội dung sau', 'a) Mẫu thử nghiệm'])
-    raw = b'%PDF synthetic r12 fixture'
+    raw = text.encode('utf-8')
     db = store()
-    row = db.stage(replace(src(raw), media='application/pdf'), raw,
-                   fixture_extract=lambda _: text)
+    row = db.stage(src(raw), raw)
     assert row.raw_hash == sha256(raw) and db.raw(row.raw_hash) == raw
     assert row.extracted_hash == sha256(text.encode('utf-8'))
     assert row.errors == () and db.publish().receipts == ()
@@ -1043,19 +1044,50 @@ def test_r12_clean_control_preserves_canonical_parents():
     print('R12 clean: canonical parentage')
 
 
-def test_stub_ocr_is_bound_to_raw_hash_and_extraction():
+@pytest.mark.parametrize('raw_digest,tree_digest', [
+    (None, None), ('original', None), (None, 'tree'),
+    ('wrong', 'tree'), ('original', 'wrong'),
+])
+def test_approval_requires_reviewed_original_and_tree(raw_digest, tree_digest):
     db = store()
-    raw = b'%PDF synthetic fixture, not a real PDF'
-    source = replace(src(raw), media='application/pdf')
-    missing = db.stage(replace(source, source_ref='fixture:no-extractor'), raw)
-    assert db.issues(missing.receipt_id) == ('NO_EXTRACTION',)
-    def ocr(payload):
-        assert payload == raw
-        return V1.decode('utf-8-sig')
-    row = db.stage(source, raw, fixture_extract=ocr)
-    assert row.raw_hash == sha256(raw) and row.extracted_hash == sha256(ocr(raw).encode())
-    assert row.extractor == 'fixture-ocr-v1' and len(row.provisions) == 3
-    assert db.state(row.receipt_id) == 'PENDING_REVIEW' and db.publish().receipts == ()
-    different = db.stage(source, raw, fixture_extract=lambda _: V2.decode('utf-8-sig'))
-    assert row.raw_hash == different.raw_hash and row.revision_id != different.revision_id
-    assert 'SOURCE_CONFLICT' in db.issues(row.receipt_id)
+    row = db.stage(src(), V1)
+    digests = {None: None, 'original': row.raw_hash, 'tree': row.tree_hash, 'wrong': '0' * 64}
+    with pytest.raises(ValueError, match='review must match'):
+        db.review(row.receipt_id, 'fixture-expert', approve=True,
+                  raw_hash=digests[raw_digest], tree_hash=digests[tree_digest])
+    assert db.state(row.receipt_id) == 'PENDING_REVIEW'
+    assert db.publish().receipts == () and db.as_of(DAY1) == ()
+    approve(db, row)
+    assert db.publish().receipts == (row.receipt_id,)
+
+
+@pytest.mark.parametrize('origin,media,with_extractor,reason', [
+    ('ocr', 'application/pdf', True, 'OCR_OUT_OF_SCOPE'),
+    ('ocr', 'text/plain', False, 'OCR_OUT_OF_SCOPE'),
+    ('born-digital', 'text/plain', True, 'OCR_OUT_OF_SCOPE'),
+    ('born-digital', 'application/pdf', False, 'UNSUPPORTED_SOURCE_FORMAT'),
+    (None, 'text/plain', False, 'UNVERIFIED_SOURCE_ORIGIN'),
+])
+@pytest.mark.parametrize('text_kind', ['clean', 'r12-split-blank-lines'])
+def test_out_of_scope_input_is_quarantined_before_extraction(
+    origin, media, with_extractor, reason, text_kind, monkeypatch,
+):
+    text = _R10_CONTROL.replace('1. Nội dung trước\n', '')
+    if text_kind == 'r12-split-blank-lines':
+        text = text.replace(_R10_LAYOUT, 'Nội dung mở đầu, Đl\n\n\nều 2. Nội dung mới')
+    raw = b'%PDF synthetic fixture' if media == 'application/pdf' else text.encode()
+    source = replace(src(raw), media=media, origin=origin)
+
+    def unexpected_call(*args):
+        pytest.fail('quarantined input must not be extracted or parsed')
+
+    monkeypatch.setattr(ingestion, '_parse', unexpected_call)
+    db = store()
+    row = db.stage(source, raw, fixture_extract=unexpected_call if with_extractor else None)
+    assert db.raw(row.raw_hash) == raw and row.errors == (reason,)
+    assert row.extractor == 'none' and row.extracted_hash is None
+    assert row.tree_hash is None and row.provisions == ()
+    assert db.state(row.receipt_id) == 'QUARANTINED'
+    with pytest.raises(ValueError, match='fixture review not allowed'):
+        approve(db, row)
+    assert db.publish().receipts == () and db.as_of(DAY1) == ()
