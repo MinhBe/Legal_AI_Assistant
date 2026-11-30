@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Script from "next/script";
 import Link from "next/link";
 
+import AppShell from "@/components/AppShell";
 import FilterChips from "@/components/graph/FilterChips";
 import GraphToolbar from "@/components/graph/GraphToolbar";
 import RelationshipMap from "@/components/graph/RelationshipMap";
@@ -151,100 +152,114 @@ function GraphPageInner() {
   const togglePanel = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
   const focusNode = focusId ? raw.nodes.find((n) => n.id === focusId) : null;
 
-  return (
+  // Header for AppShell - reuse kgv-topbar content
+  const header = (
+    <>
+      <Link href="/" className="kgv-back">← Chat</Link>
+      <span className="kgv-title">{MODE_TEXT[mode].graphTitle}</span>
+      <span className="kgv-counts">
+        <b>{view.nodes.length}</b>/{raw.nodes.length} nodes · <b>{view.edges.length}</b>/{raw.edges.length} edges
+      </span>
+    </>
+  );
+
+  // Graph content (what goes in AppShell's main content area)
+  const graphContent = (
     <>
       <Script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"
         strategy="afterInteractive" onLoad={() => setD3Ready(true)} />
 
-      <div className="kgv-shell">
-        <div className="kgv-topbar">
-          <Link href="/" className="kgv-back">← Chat</Link>
-          <span className="kgv-title">{MODE_TEXT[mode].graphTitle}</span>
-          <span className="kgv-counts">
-            <b>{view.nodes.length}</b>/{raw.nodes.length} nodes · <b>{view.edges.length}</b>/{raw.edges.length} edges
-          </span>
+      {docId && (
+        <div className="kgv-doc-banner" style={{
+          display: "flex", alignItems: "center", gap: 8, padding: "6px 12px",
+          fontSize: 13, background: "var(--card)", borderBottom: "1px solid var(--border)",
+        }}>
+          Đang xem tài liệu tải lên: <b>{docInfo?.filename || docId}</b>
+          {docInfo?.status ? ` — ${DOC_STATUS[docInfo.status] ?? docInfo.status}` : ""}
+          {/* thẻ a thường: tải lại trang để bỏ hẳn doc_id (Link giữ nguyên state) */}
+          <a href="/graph" className="kgv-back">Bỏ lọc</a>
+        </div>
+      )}
+
+      {activeFilter && (
+        <FilterChips
+          filterTriplet={filterTriplet} highlight={highlight}
+          hiddenNodeTypes={hiddenNodeTypes} hiddenEdgeTypes={hiddenEdgeTypes}
+          focusLabel={focusId ? (focusNode?.label ?? "") : null}
+          onClearFilter={() => setFilterTriplet(null)} onClearHighlight={() => setHighlight(null)}
+          onToggleNodeType={toggleNodeType} onToggleEdgeType={toggleEdgeType}
+          onClearFocus={() => setFocusId(null)} />
+      )}
+
+      <div className="kgv-body">
+        <div className="kgv-canvas-wrap">
+          {loading && <div className="kgv-loading">Đang tải đồ thị…</div>}
+          {!loading && !view.nodes.length && (
+            <div className="kgv-loading">Không còn node nào — bộ lọc đang quá chặt.</div>
+          )}
+          <svg ref={svgRef} className="kgv-svg" />
+
+          <GraphToolbar
+            activeFilter={activeFilter} groupBy={groupBy} colorBy={colorBy}
+            onZoom={(k) => zoomBy(graphRef.current, k)}
+            onFit={() => zoomFit(graphRef.current, svgRef.current)}
+            onReset={resetAll} onGroupBy={setGroupBy} onColorBy={setColorBy} onSearch={setQuery} />
         </div>
 
-        {docId && (
-          <div className="kgv-doc-banner" style={{
-            display: "flex", alignItems: "center", gap: 8, padding: "6px 12px",
-            fontSize: 13, background: "var(--card)", borderBottom: "1px solid var(--border)",
-          }}>
-            Đang xem tài liệu tải lên: <b>{docInfo?.filename || docId}</b>
-            {docInfo?.status ? ` — ${DOC_STATUS[docInfo.status] ?? docInfo.status}` : ""}
-            {/* thẻ a thường: tải lại trang để bỏ hẳn doc_id (Link giữ nguyên state) */}
-            <a href="/graph" className="kgv-back">Bỏ lọc</a>
-          </div>
-        )}
-
-        {activeFilter && (
-          <FilterChips
-            filterTriplet={filterTriplet} highlight={highlight}
-            hiddenNodeTypes={hiddenNodeTypes} hiddenEdgeTypes={hiddenEdgeTypes}
-            focusLabel={focusId ? (focusNode?.label ?? "") : null}
-            onClearFilter={() => setFilterTriplet(null)} onClearHighlight={() => setHighlight(null)}
-            onToggleNodeType={toggleNodeType} onToggleEdgeType={toggleEdgeType}
-            onClearFocus={() => setFocusId(null)} />
-        )}
-
-        <div className="kgv-body">
-          <div className="kgv-canvas-wrap">
-            {loading && <div className="kgv-loading">Đang tải đồ thị…</div>}
-            {!loading && !view.nodes.length && (
-              <div className="kgv-loading">Không còn node nào — bộ lọc đang quá chặt.</div>
+        {panel && (<>
+          <div className="kgv-side-resize" title="Kéo để đổi chiều rộng"
+            onPointerDown={(e) => {
+              const w0 = sideW;
+              let w = w0;
+              startDrag(e, (dx) => {
+                w = Math.max(300, Math.min(window.innerWidth - 320, w0 - dx));
+                setSideW(w);
+              }, () => saveNumber("kgv_sideW", w));
+            }} />
+          <div className="kgv-side" style={{ width: sideW }}>
+            {panel === "onto" && (
+              <RelationshipMap
+                ontology={ontology} positions={ontoPos} typeCounts={typeCounts}
+                hiddenNodeTypes={hiddenNodeTypes} hiddenEdgeTypes={hiddenEdgeTypes}
+                filterTriplet={filterTriplet} highlight={highlight} activeFilter={activeFilter}
+                panelWidth={sideW}
+                onHighlight={setHighlight}
+                onFilter={(t) => { setFilterTriplet(t); setHighlight(null); }}
+                onToggleNodeType={toggleNodeType} onToggleEdgeType={toggleEdgeType}
+                onReset={resetAll} />
             )}
-            <svg ref={svgRef} className="kgv-svg" />
-
-            <GraphToolbar
-              activeFilter={activeFilter} groupBy={groupBy} colorBy={colorBy}
-              onZoom={(k) => zoomBy(graphRef.current, k)}
-              onFit={() => zoomFit(graphRef.current, svgRef.current)}
-              onReset={resetAll} onGroupBy={setGroupBy} onColorBy={setColorBy} onSearch={setQuery} />
+            {panel === "detail" && (
+              <DetailPanel selected={selected} focused={!!selected && focusId === selected.id}
+                onToggleFocus={() => selected && setFocusId((p) => (p === selected.id ? null : selected.id))} />
+            )}
+            {panel === "filter" && (
+              <LookupPanel types={ontology.types}
+                query={lookup} onQuery={setLookup} type={lookupType} onType={setLookupType}
+                hits={lookupHits} onPick={(n) => { setSelected(n); setFocusId(n.id); }} />
+            )}
+            {panel === "help" && <HelpPanel relations={ontology.edges} />}
           </div>
+        </>)}
 
-          {panel && (<>
-            <div className="kgv-side-resize" title="Kéo để đổi chiều rộng"
-              onPointerDown={(e) => {
-                const w0 = sideW;
-                let w = w0;
-                startDrag(e, (dx) => {
-                  w = Math.max(300, Math.min(window.innerWidth - 320, w0 - dx));
-                  setSideW(w);
-                }, () => saveNumber("kgv_sideW", w));
-              }} />
-            <div className="kgv-side" style={{ width: sideW }}>
-              {panel === "onto" && (
-                <RelationshipMap
-                  ontology={ontology} positions={ontoPos} typeCounts={typeCounts}
-                  hiddenNodeTypes={hiddenNodeTypes} hiddenEdgeTypes={hiddenEdgeTypes}
-                  filterTriplet={filterTriplet} highlight={highlight} activeFilter={activeFilter}
-                  panelWidth={sideW}
-                  onHighlight={setHighlight}
-                  onFilter={(t) => { setFilterTriplet(t); setHighlight(null); }}
-                  onToggleNodeType={toggleNodeType} onToggleEdgeType={toggleEdgeType}
-                  onReset={resetAll} />
-              )}
-              {panel === "detail" && (
-                <DetailPanel selected={selected} focused={!!selected && focusId === selected.id}
-                  onToggleFocus={() => selected && setFocusId((p) => (p === selected.id ? null : selected.id))} />
-              )}
-              {panel === "filter" && (
-                <LookupPanel types={ontology.types}
-                  query={lookup} onQuery={setLookup} type={lookupType} onType={setLookupType}
-                  hits={lookupHits} onPick={(n) => { setSelected(n); setFocusId(n.id); }} />
-              )}
-              {panel === "help" && <HelpPanel relations={ontology.edges} />}
-            </div>
-          </>)}
-
-          <div className="kgv-tabs">
-            <button className={panel === "onto" ? "on" : ""} onClick={() => togglePanel("onto")}>Bản đồ mối quan hệ</button>
-            <button className={panel === "detail" ? "on" : ""} onClick={() => togglePanel("detail")}>Chi tiết</button>
-            <button className={panel === "filter" ? "on" : ""} onClick={() => togglePanel("filter")}>Bộ lọc</button>
-            <button className={panel === "help" ? "on" : ""} onClick={() => togglePanel("help")}>Tương tác</button>
-          </div>
+        <div className="kgv-tabs">
+          <button className={panel === "onto" ? "on" : ""} onClick={() => togglePanel("onto")}>Bản đồ mối quan hệ</button>
+          <button className={panel === "detail" ? "on" : ""} onClick={() => togglePanel("detail")}>Chi tiết</button>
+          <button className={panel === "filter" ? "on" : ""} onClick={() => togglePanel("filter")}>Bộ lọc</button>
+          <button className={panel === "help" ? "on" : ""} onClick={() => togglePanel("help")}>Tương tác</button>
         </div>
       </div>
     </>
+  );
+
+  return (
+    <AppShell
+      header={header}
+      sidebar={undefined} // No sidebar for graph page
+      defaultSidebarOpen={false}
+      className="kgv-app-shell"
+      contentClassName="kgv-content"
+    >
+      {graphContent}
+    </AppShell>
   );
 }

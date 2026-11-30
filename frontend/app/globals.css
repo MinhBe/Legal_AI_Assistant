@@ -1,112 +1,4 @@
-/* Giao diện theo phong cách template agentailor (shadcn/ui, Tailwind v4):
-   nền sáng trung tính, sidebar trắng, thẻ bo góc, viền mảnh. Dùng token oklch
-   như bản gốc, viết bằng CSS thuần (không cần Tailwind). */
-
-:root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --app-bg: oklch(0.985 0.002 247.839);
-  --foreground: oklch(0.13 0.028 261.692);
-  --card: oklch(1 0 0);
-  --primary: oklch(0.21 0.034 264.665);
-  --primary-foreground: oklch(0.985 0.002 247.839);
-  --muted: oklch(0.967 0.003 264.542);
-  --muted-foreground: oklch(0.551 0.027 264.364);
-  --accent: oklch(0.967 0.003 264.542);
-  --border: oklch(0.928 0.006 264.531);
-  --ring: oklch(0.707 0.022 261.325);
-  --chip: oklch(0.967 0.003 264.542);
-  --destructive: oklch(0.577 0.245 27.325);
-  /* Approval card — dùng tông trung tính đồng bộ với UI */
-  --appr-bg:     var(--card);
-  --appr-border: var(--border);
-  --appr-head:   var(--muted);
-  --appr-title:  var(--foreground);
-  --appr-badge-bg: var(--muted);
-  --appr-badge-border: var(--border);
-  --appr-badge-text:   var(--muted-foreground);
-  --appr-actions-bg:   var(--muted);
-  --appr-actions-border: var(--border);
-  --appr-btn: var(--primary);
-  --appr-btn-hover: oklch(from var(--primary) calc(l - 0.05) c h);
-  /* Approved */
-  --appr-ok-bg:     var(--muted);
-  --appr-ok-border: var(--border);
-  --appr-ok-head:   var(--accent);
-  --appr-ok-title:  var(--foreground);
-  --appr-ok-icon:   var(--muted-foreground);
-}
-
-/* Dark mode — via OS preference */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --background: oklch(0.21 0.034 264.665);
-    --app-bg: oklch(0.13 0.028 261.692);
-    --foreground: oklch(0.985 0.002 247.839);
-    --card: oklch(0.21 0.034 264.665);
-    --primary: oklch(0.928 0.006 264.531);
-    --primary-foreground: oklch(0.21 0.034 264.665);
-    --muted: oklch(0.278 0.033 256.848);
-    --muted-foreground: oklch(0.707 0.022 261.325);
-    --accent: oklch(0.278 0.033 256.848);
-    --border: oklch(1 0 0 / 12%);
-    --ring: oklch(0.551 0.027 264.364);
-    --chip: oklch(0.278 0.033 256.848);
-    /* Approval card inherits neutral tokens — no overrides needed */
-  }
-}
-
-/* Dark mode — via JS toggle */
-:root[data-theme="dark"] {
-  --background: oklch(0.21 0.034 264.665);
-  --app-bg: oklch(0.13 0.028 261.692);
-  --foreground: oklch(0.985 0.002 247.839);
-  --card: oklch(0.21 0.034 264.665);
-  --primary: oklch(0.928 0.006 264.531);
-  --primary-foreground: oklch(0.21 0.034 264.665);
-  --muted: oklch(0.278 0.033 256.848);
-  --muted-foreground: oklch(0.707 0.022 261.325);
-  --accent: oklch(0.278 0.033 256.848);
-  --border: oklch(1 0 0 / 12%);
-  --ring: oklch(0.551 0.027 264.364);
-  --chip: oklch(0.278 0.033 256.848);
-  --appr-bg:     oklch(0.22 0.025 75);
-  --appr-border: oklch(0.55 0.14 75);
-  --appr-head:   oklch(0.20 0.028 75);
-  --appr-title:  oklch(0.82 0.14 75);
-  --appr-badge-bg: oklch(0.25 0.03 75);
-  --appr-badge-border: oklch(0.50 0.12 75);
-  --appr-badge-text: oklch(0.82 0.14 75);
-  --appr-actions-bg: oklch(0.20 0.028 75);
-  --appr-actions-border: oklch(0.40 0.08 75);
-  /* Approval card inherits neutral tokens — no overrides needed */
-}
-
-/* Light mode — via JS toggle (overrides OS dark) */
-:root[data-theme="light"] {
-  --background: oklch(1 0 0);
-  --app-bg: oklch(0.985 0.002 247.839);
-  --foreground: oklch(0.13 0.028 261.692);
-  --card: oklch(1 0 0);
-  --primary: oklch(0.21 0.034 264.665);
-  --primary-foreground: oklch(0.985 0.002 247.839);
-  --muted: oklch(0.967 0.003 264.542);
-  --muted-foreground: oklch(0.551 0.027 264.364);
-  --accent: oklch(0.967 0.003 264.542);
-  --border: oklch(0.928 0.006 264.531);
-  --ring: oklch(0.707 0.022 261.325);
-  --chip: oklch(0.967 0.003 264.542);
-  --appr-bg:     oklch(0.985 0.018 80);
-  --appr-border: oklch(0.78  0.13  75);
-  --appr-head:   oklch(0.975 0.022 80);
-  --appr-title:  oklch(0.52  0.16  75);
-  --appr-badge-bg: oklch(0.96 0.04 80);
-  --appr-badge-border: oklch(0.82 0.08 75);
-  --appr-badge-text: oklch(0.52 0.16 75);
-  --appr-actions-bg: oklch(0.975 0.022 80);
-  --appr-actions-border: oklch(0.88 0.06 75);
-  /* Approval card inherits neutral tokens */
-}
+@import "./tokens.css";
 
 * { box-sizing: border-box; }
 
@@ -1932,3 +1824,2857 @@ a.calc-chip:hover { color: var(--foreground); background: var(--muted); }
 .dg-field { display: flex; flex-direction: column; gap: 4px; }
 .dg-out { display: flex; flex-direction: column; gap: 8px; }
 @media (max-width: 860px) { .dg-layout { grid-template-columns: 1fr; } }
+
+/* ================================================================
+   AppShell — khung dùng chung (UI-001b)
+   Scope: [data-app-shell]
+   Tokens: --shell-sidebar (288px), --shell-rail (72px), --shell-header (60px),
+           --shell-chat-max (920px), --target-touch (44px)
+   < 1200px: sidebar là drawer phủ, đóng mặc định, mở bằng hamburger.
+   >= 1200px: sidebar 288px hoặc rail 72px trong luồng trang.
+   >= 1440px: vùng chat/composer rộng tối đa --shell-chat-max, căn giữa.
+   ================================================================ */
+
+[data-app-shell] {
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--app-bg);
+}
+
+/* Hiển thị của sidebar/rail do CSS quyết định (data-state / data-collapsed),
+   không dựa vào JS đo màn hình, để lần vẽ đầu tiên đã đúng bên. */
+
+/* ---- Sidebar: drawer phủ ở < 1200px, đóng mặc định ---- */
+[data-app-shell] .app-shell-sidebar {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 60;
+  width: min(var(--shell-sidebar), 100vw);
+  display: none;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-16) var(--space-12);
+  background: var(--background);
+  border-right: 1px solid var(--border);
+  box-shadow: 0 12px 32px oklch(0 0 0 / 18%);
+  overflow: hidden;
+}
+
+[data-app-shell] .app-shell-sidebar[data-state="drawer-open"] { display: flex; }
+
+/* ---- Sidebar: cột trong luồng ở >= 1200px ---- */
+@media (min-width: 1200px) {
+  [data-app-shell] .app-shell-sidebar {
+    position: static;
+    width: var(--shell-sidebar);
+    height: auto;
+    z-index: auto;
+    box-shadow: none;
+    display: flex;
+  }
+
+  [data-app-shell] .app-shell-sidebar[data-collapsed="true"] { display: none; }
+}
+
+[data-app-shell] .app-shell-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding-bottom: var(--space-12);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+[data-app-shell] .app-shell-drawer-title {
+  font-weight: 600;
+  font-size: var(--font-label);
+  color: var(--foreground);
+}
+
+[data-app-shell] .app-shell-drawer-close,
+[data-app-shell] .app-shell-sidebar-close {
+  width: var(--target-touch);
+  height: var(--target-touch);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: var(--radius);
+  border: none;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+[data-app-shell] .app-shell-drawer-close:hover,
+[data-app-shell] .app-shell-sidebar-close:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+/* Nút thu gọn chỉ có nghĩa ở desktop; dưới 1200px đã ẩn bằng display:none. */
+[data-app-shell] .app-shell-sidebar-close { display: none; }
+
+@media (min-width: 1200px) {
+  [data-app-shell] .app-shell-drawer-header { display: none; }
+
+  [data-app-shell] .app-shell-sidebar-close {
+    display: grid;
+    margin-top: auto;
+    align-self: center;
+  }
+}
+
+/* Vùng cuộn duy nhất của sidebar (không lồng cuộn với danh sách thread). */
+[data-app-shell] .app-shell-sidebar-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+[data-app-shell] .app-shell-sidebar-body > * { flex-shrink: 0; }
+
+/* ---- Nội dung sidebar (brand, tài khoản, link, thread) ---- */
+[data-app-shell] .sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-4) 0;
+}
+
+[data-app-shell] .sidebar-logo {
+  width: var(--space-32);
+  height: var(--space-32);
+  border-radius: var(--space-8);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+
+[data-app-shell] .sidebar-name { font-weight: 600; font-size: var(--font-label); line-height: 1.2; }
+[data-app-shell] .sidebar-sub { font-size: 11px; color: var(--muted-foreground); }
+
+[data-app-shell] .sidebar-auth {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-8) 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+[data-app-shell] .sidebar-auth-who {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+[data-app-shell] .sidebar-auth-role { font-weight: 400; color: var(--muted-foreground); }
+
+[data-app-shell] .sidebar-auth-tag {
+  font-size: 9px;
+  letter-spacing: .06em;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+[data-app-shell] .sidebar-auth-tag.vip { background: var(--appr-btn); }
+
+[data-app-shell] .sidebar-auth-logout,
+[data-app-shell] .sidebar-auth-login {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-touch);
+  padding: 0 var(--space-12);
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--muted);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+[data-app-shell] .sidebar-auth-logout:hover,
+[data-app-shell] .sidebar-auth-login:hover { background: var(--accent); }
+
+[data-app-shell] .sidebar-auth-quota,
+[data-app-shell] .sidebar-auth-banner {
+  width: 100%;
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+
+[data-app-shell] .sidebar-auth-banner { font-style: italic; }
+
+[data-app-shell] .sidebar-new-chat {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  width: 100%;
+  min-height: var(--target-touch);
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--font-label);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+[data-app-shell] .sidebar-new-chat:hover { background: var(--muted); }
+
+[data-app-shell] .sidebar-quick-links {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+[data-app-shell] .sidebar-quick-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--target-touch);
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+  font-size: var(--font-label);
+  text-decoration: none;
+}
+
+[data-app-shell] .sidebar-quick-btn:hover { background: var(--muted); color: var(--foreground); }
+
+[data-app-shell] .sidebar-intel-badge {
+  margin-left: auto;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--destructive);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 18px;
+}
+
+[data-app-shell] .sidebar-label {
+  padding: 0 var(--space-4);
+  font-size: 11px;
+  color: var(--muted-foreground);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+[data-app-shell] .sidebar-thread-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: visible;
+}
+
+[data-app-shell] .sidebar-thread-empty {
+  padding: var(--space-8) var(--space-4);
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+
+[data-app-shell] .sidebar-thread-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: var(--target-touch);
+  padding: 0 var(--space-8);
+  border-radius: var(--space-8);
+  font-size: 13.5px;
+  color: var(--muted-foreground);
+}
+
+[data-app-shell] .sidebar-thread-item:hover,
+[data-app-shell] .sidebar-thread-item.active { background: var(--muted); color: var(--foreground); }
+[data-app-shell] .sidebar-thread-item.active { font-weight: 500; }
+
+[data-app-shell] .sidebar-thread-title {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-8) 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+[data-app-shell] .sidebar-thread-del {
+  width: var(--target-touch);
+  height: var(--target-touch);
+  flex-shrink: 0;
+  border: none;
+  border-radius: var(--space-4);
+  background: none;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  letter-spacing: 1px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+[data-app-shell] .sidebar-thread-del:hover { background: var(--border); color: var(--destructive); }
+
+[data-app-shell] .sidebar-foot {
+  margin-top: auto;
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+/* ---- Rail 72px (desktop, sidebar thu gọn) ---- */
+[data-app-shell] .app-shell-rail {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  width: var(--shell-rail);
+  flex-shrink: 0;
+  padding: var(--space-8) 0;
+  background: var(--background);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+@media (min-width: 1200px) {
+  [data-app-shell] .app-shell-rail[data-collapsed="true"] { display: flex; }
+}
+
+[data-app-shell] .app-shell-rail-toggle,
+[data-app-shell] .sidebar-rail-new-chat {
+  width: var(--target-touch);
+  height: var(--target-touch);
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+[data-app-shell] .app-shell-rail-toggle:hover,
+[data-app-shell] .sidebar-rail-new-chat:hover { background: var(--muted); color: var(--foreground); }
+
+/* ---- Vùng nội dung chính ---- */
+[data-app-shell] .app-shell-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+[data-app-shell] .app-shell-header {
+  height: var(--shell-header);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: 0 var(--space-16);
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in oklch, var(--app-bg) 80%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+[data-app-shell] .app-shell-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-24) var(--space-16);
+}
+
+/* ---- Vùng chat: cột dọc, chỉ danh sách tin nhắn cuộn ---- */
+[data-app-shell] .app-shell-content.chat-column {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+[data-app-shell] .app-shell-content.chat-column > * { flex-shrink: 0; }
+
+[data-app-shell] .app-shell-content.chat-column > .messages {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* ---- Vùng đồ thị: cột dọc, .kgv-body lấp phần chiều cao còn lại ---- */
+[data-app-shell] .app-shell-content.kgv-content {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  min-height: 0;
+}
+
+[data-app-shell] .app-shell-content.kgv-content > * { flex-shrink: 0; }
+
+[data-app-shell] .app-shell-content.kgv-content > .kgv-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+[data-app-shell] .app-shell-header .kgv-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- Drawer overlay ---- */
+[data-app-shell] .app-shell-drawer-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: oklch(0 0 0 / 45%);
+  animation: app-shell-fade-in 0.15s ease-out;
+}
+
+@keyframes app-shell-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ---- Nút trong header ---- */
+[data-app-shell] .app-shell-menu-btn {
+  width: var(--target-touch);
+  height: var(--target-touch);
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius);
+  border: none;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+[data-app-shell] .app-shell-menu-btn:hover { background: var(--muted); color: var(--foreground); }
+
+[data-app-shell] .app-shell-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  font-size: var(--font-label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-app-shell] .app-shell-demo-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* Nhóm action phụ: cuộn ngang trong chính nhóm, vẫn Tab/chạm được. */
+[data-app-shell] .app-shell-nav-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  overflow-x: auto;
+  padding-bottom: var(--space-4);
+  margin-bottom: calc(var(--space-4) * -1);
+}
+
+[data-app-shell] .app-shell-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--target-touch);
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--muted-foreground);
+  font-size: var(--font-label);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+[data-app-shell] .app-shell-nav-btn:hover { background: var(--muted); color: var(--foreground); }
+
+[data-app-shell] .app-shell-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--target-touch);
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: var(--font-label);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+[data-app-shell] .app-shell-theme-btn:hover { background: var(--muted); color: var(--foreground); }
+
+/* ---- Composer trong shell: vùng bấm 44px + safe-area ---- */
+[data-app-shell] .send,
+[data-app-shell] .tool-btn,
+[data-app-shell] .mic-btn {
+  width: var(--target-touch);
+  height: var(--target-touch);
+  flex-shrink: 0;
+}
+
+[data-app-shell] .composer-wrap { padding-bottom: env(safe-area-inset-bottom); }
+[data-app-shell] .composer .box { min-width: 0; border-radius: var(--radius-composer); }
+[data-app-shell] .composer-tools { flex-shrink: 0; flex-wrap: wrap; }
+
+/* ================================================================
+   Responsive
+   ================================================================ */
+
+/* Nút hamburger: hiện ở < 1200px, ẩn ở desktop. */
+@media (min-width: 1200px) {
+  [data-app-shell] .app-shell-menu-btn { display: none; }
+}
+
+/* Tablet 768–1199px: drawer rộng hơn mobile một chút. */
+@media (min-width: 768px) and (max-width: 1199px) {
+  [data-app-shell] .app-shell-sidebar { width: min(320px, 100vw); }
+}
+
+/* Mobile < 768px: header gọn, composer sát mép hơn. */
+@media (max-width: 767px) {
+  [data-app-shell] .app-shell-header { gap: var(--space-8); padding: 0 var(--space-12); }
+  [data-app-shell] .app-shell-header .kgv-counts { display: none; }
+  [data-app-shell] .composer { padding: var(--space-8) var(--space-12) var(--space-12); gap: var(--space-8); }
+}
+
+/* Mobile <= 375px: giảm gap thao tác, không thu vùng bấm dưới 44px. */
+@media (max-width: 375px) {
+  [data-app-shell] .app-shell-header { gap: var(--space-4); padding: 0 var(--space-8); }
+  [data-app-shell] .app-shell-nav-btn,
+  [data-app-shell] .app-shell-theme-btn { padding: var(--space-6) var(--space-8); font-size: 13px; }
+  [data-app-shell] .composer { gap: var(--space-4); padding: var(--space-8); }
+}
+
+/* Wide >= 1440px: vùng chat/composer rộng tối đa 920px, căn giữa. */
+@media (min-width: 1440px) {
+  [data-app-shell] .app-shell-content.chat-column > * {
+    width: 100%;
+    max-width: var(--shell-chat-max);
+    margin-inline: auto;
+  }
+}
+
+[data-app-shell] *:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-app-shell] .app-shell-drawer-overlay { animation: none; }
+}
+
+/* ---- Onboarding cục bộ (/ui-preview) ----
+   Scope: [data-v55-preview][data-onboarding] — root wizard mang cả hai marker nên chỉ
+   đọc token khai báo trong tokens.css, không hard-code màu/kích thước. Nhờ vậy chế độ
+   tối ([data-v55-preview][data-theme="dark"]) và các mốc ≤520px / ≤690px do tokens.css
+   khai báo tự áp dụng; route thật không mang marker nên giữ nguyên. */
+[data-v55-preview][data-onboarding] {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  overflow: auto;
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  font-family: var(--v55-font-sans);
+  font-size: var(--v55-font-body);
+  line-height: var(--v55-line-body);
+}
+[data-v55-preview][data-onboarding] .onboard-layout {
+  width: min(100% - var(--v55-onboard-gutter), var(--v55-onboard-max));
+  min-height: 100dvh;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+[data-v55-preview][data-onboarding] .onboard-head {
+  height: var(--v55-onboard-head);
+  display: flex;
+  align-items: center;
+  gap: var(--v55-space-4);
+}
+[data-v55-preview][data-onboarding] .onboard-progress {
+  display: flex;
+  gap: 7px;
+  width: 100%;
+}
+[data-v55-preview][data-onboarding] .onboard-progress span {
+  height: 5px;
+  border-radius: var(--v55-radius-btn);
+  background: var(--v55-soft2);
+  flex: 1;
+}
+[data-v55-preview][data-onboarding] .onboard-progress span.done {
+  background: var(--v55-strong);
+}
+[data-v55-preview][data-onboarding] .onboard-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: var(--v55-space-6) 0;
+  min-height: 320px;
+}
+[data-v55-preview][data-onboarding] .onboard-body h1 {
+  font-size: var(--v55-font-h1);
+  font-weight: 650;
+  line-height: var(--v55-line-heading);
+  letter-spacing: -0.038em;
+  margin: var(--v55-space-2) 0 var(--v55-space-4);
+}
+[data-v55-preview][data-onboarding] .onboard-body h1:focus { outline: none; }
+[data-v55-preview][data-onboarding] .onboard-body h1:focus-visible {
+  outline: var(--v55-focus-width) solid var(--v55-focus-ring);
+  outline-offset: 4px;
+}
+[data-v55-preview][data-onboarding] .onboard-body p {
+  font-size: var(--v55-font-body);
+  line-height: var(--v55-line-body);
+  color: var(--v55-muted);
+  margin: 0 auto var(--v55-space-5);
+  max-width: var(--v55-onboard-text-max);
+}
+[data-v55-preview][data-onboarding] .onboard-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--v55-space-3);
+  padding: 18px 0 max(30px, env(safe-area-inset-bottom));
+  margin-top: auto;
+}
+[data-v55-preview][data-onboarding] .onboard-footer button {
+  min-height: var(--v55-onboard-btn-min);
+  border-radius: var(--v55-radius-onboard);
+  font-weight: 570;
+  flex: 1;
+  padding: 10px 16px;
+  font-size: var(--v55-font-body);
+  cursor: pointer;
+  border: 0;
+}
+[data-v55-preview][data-onboarding] .onboard-footer .primary {
+  background: var(--v55-strong);
+  color: var(--v55-inverse);
+}
+[data-v55-preview][data-onboarding] .onboard-footer .secondary {
+  background: var(--v55-soft2);
+  color: var(--v55-text);
+}
+[data-v55-preview][data-onboarding] .onboard-footer button:disabled {
+  opacity: var(--v55-disabled-opacity);
+  cursor: not-allowed;
+}
+[data-v55-preview][data-onboarding] button:focus-visible {
+  outline: var(--v55-focus-width) solid var(--v55-focus-ring);
+  outline-offset: var(--v55-focus-offset);
+}
+[data-v55-preview][data-onboarding] .welcome-hand {
+  font-size: 72px;
+  line-height: 1;
+  margin-bottom: var(--v55-space-6);
+}
+[data-v55-preview][data-onboarding] .onboard-mark {
+  width: 82px;
+  height: 82px;
+  border-radius: 23px;
+  background: var(--v55-soft);
+  color: var(--v55-strong);
+  display: grid;
+  place-items: center;
+  margin-bottom: var(--v55-onboard-mark-gap);
+}
+[data-v55-preview][data-onboarding] .onboard-mark .onboard-icon {
+  width: 40px;
+  height: 40px;
+}
+[data-v55-preview][data-onboarding] .onboard-icon {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+[data-v55-preview][data-onboarding] .role-choice-list,
+[data-v55-preview][data-onboarding] .feature-choice-list {
+  display: grid;
+  gap: 11px;
+  width: 100%;
+  margin-top: var(--v55-space-4);
+  max-height: 54dvh;
+  overflow: auto;
+  padding: 3px;
+}
+[data-v55-preview][data-onboarding] .role-choice,
+[data-v55-preview][data-onboarding] .feature-choice,
+[data-v55-preview][data-onboarding] .language-choice {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: var(--v55-space-4);
+  border-radius: var(--v55-radius-onboard);
+  border: 1px solid var(--v55-line);
+  padding: var(--v55-onboard-choice-pad-y) var(--v55-onboard-choice-pad-x);
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  min-height: var(--v55-onboard-choice-min);
+  width: 100%;
+  cursor: pointer;
+  transition: background var(--v55-motion-fast) var(--v55-motion-ease),
+    border-color var(--v55-motion-fast) var(--v55-motion-ease);
+}
+[data-v55-preview][data-onboarding] .role-choice:hover,
+[data-v55-preview][data-onboarding] .feature-choice:hover,
+[data-v55-preview][data-onboarding] .language-choice:hover {
+  background: var(--v55-choice-hover-bg);
+}
+[data-v55-preview][data-onboarding] .role-choice.selected,
+[data-v55-preview][data-onboarding] .feature-choice.selected,
+[data-v55-preview][data-onboarding] .language-choice.selected {
+  border: var(--v55-selected-border-width) solid var(--v55-choice-selected-border);
+  background: var(--v55-choice-selected-bg);
+}
+[data-v55-preview][data-onboarding] .choice-symbol {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--v55-soft);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+[data-v55-preview][data-onboarding] .choice-label {
+  font-size: var(--v55-font-body);
+  font-weight: 520;
+  flex: 1;
+}
+[data-v55-preview][data-onboarding] .role-check {
+  width: 23px;
+  height: 23px;
+  border: 1.8px solid var(--v55-muted);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+[data-v55-preview][data-onboarding] .role-check .onboard-icon {
+  width: 15px;
+  height: 15px;
+}
+[data-v55-preview][data-onboarding] .selected .role-check {
+  border-color: var(--v55-strong);
+  background: var(--v55-strong);
+  color: var(--v55-inverse);
+}
+[data-v55-preview][data-onboarding] .feature-choice .role-check { border-radius: 7px; }
+[data-v55-preview][data-onboarding] .language-wrap {
+  width: 100%;
+  display: grid;
+  gap: 10px;
+  margin: var(--v55-space-5) 0;
+}
+[data-v55-preview][data-onboarding] .language-choice { min-height: 63px; }
+[data-v55-preview][data-onboarding] .language-choice .locale-code {
+  width: 35px;
+  font-weight: 600;
+  color: var(--v55-muted);
+}
+[data-v55-preview][data-onboarding] .warm-percent {
+  font-size: clamp(66px, 12vw, 100px);
+  letter-spacing: -0.06em;
+  color: var(--v55-muted);
+  font-weight: 440;
+  margin-bottom: 18px;
+}
+[data-v55-preview][data-onboarding] .warm-track {
+  height: 7px;
+  border-radius: var(--v55-radius-btn);
+  overflow: hidden;
+  background: var(--v55-soft2);
+  width: 100%;
+  margin: 23px 0 var(--v55-space-5);
+}
+[data-v55-preview][data-onboarding] .warm-fill {
+  height: 100%;
+  background: var(--v55-strong);
+  width: 0%;
+  transition: width var(--v55-motion-slow) var(--v55-motion-ease);
+}
+[data-v55-preview][data-onboarding] .warm-list {
+  width: 100%;
+  display: grid;
+  gap: 9px;
+  text-align: left;
+}
+[data-v55-preview][data-onboarding] .warm-row {
+  background: var(--v55-panel);
+  border-radius: var(--v55-radius-btn);
+  padding: 14px 18px;
+  display: flex;
+  gap: 15px;
+  align-items: center;
+}
+[data-v55-preview][data-onboarding] .warm-row.pending { color: var(--v55-muted); }
+[data-v55-preview][data-onboarding] .warm-row.complete { color: var(--v55-text); }
+[data-v55-preview][data-onboarding] .warm-note {
+  font-size: 13px;
+  color: var(--v55-muted);
+  margin: var(--v55-space-4) auto 0;
+}
+
+/* Toast (coming soon) — scoped to preview page only */
+[data-v55-preview] .toast {
+  position: fixed;
+  bottom: 113px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  border: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: var(--shadow);
+  border-radius: 12px;
+  padding: 13px 17px;
+  font-size: 14px;
+  max-width: min(92vw, 480px);
+  text-align: center;
+  line-height: 1.5;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+/* Toast là thông báo thuần, không có nút: luôn không nhận chuột để không chặn
+   CTA ở hai mép màn hình khi vùng toast chồng lên footer (giống HTML: `.toast`
+   không có nút nào). */
+[data-v55-preview] .toast:not(.hide) {
+  opacity: 1;
+}
+
+[data-v55-preview] .toast.soon {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  background: #fffdf5;
+  color: #1f1f1f;
+  border: 2px solid #1f1f1f;
+  box-shadow: 3px 3px 0 #1f1f1f;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 700;
+}
+
+[data-v55-preview] .toast.soon .soon-ic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1.5px solid #1f1f1f;
+  border-radius: 8px;
+  background: #cfe8b4;
+}
+
+[data-v55-preview] .toast.soon .soon-ic .icon {
+  width: 18px;
+  height: 18px;
+}
+
+[data-v55-preview] .toast.soon small {
+  display: block;
+  font-weight: 500;
+  font-size: 12px;
+  opacity: .75;
+}
+
+[data-v55-preview][data-onboarding] .welcome-screen .onboard-body { padding-top: 10vh; }
+[data-v55-preview][data-onboarding] .welcome-screen .onboard-footer {
+  padding-bottom: 36px;
+}
+
+/* Đích tạm sau khi hoàn tất wizard (UI-002b thay thế). */
+.ui-preview-workspace {
+  min-height: 100dvh;
+  padding: max(32px, env(safe-area-inset-top)) 20px max(32px, env(safe-area-inset-bottom));
+  background: var(--app-bg);
+  color: var(--foreground);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+}
+.ui-preview-badge {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+  margin: 0;
+}
+.ui-preview-workspace h1 { font-size: clamp(24px, 4vw, 34px); margin: 0; }
+.ui-preview-lead { max-width: 560px; color: var(--muted-foreground); margin: 8px auto 16px; }
+.ui-preview-facts { display: grid; gap: 12px; width: min(100%, 560px); margin: 0; }
+.ui-preview-facts > div {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 12px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  text-align: left;
+}
+.ui-preview-facts dt { color: var(--muted-foreground); font-size: var(--font-label); }
+.ui-preview-facts dd { margin: 0; font-weight: 500; }
+.ui-preview-loading { min-height: 100dvh; background: #ffffff; }
+
+/* Màn hẹp/thấp: nội dung và CTA vẫn tới được.
+   Cỡ chữ và mốc 520px/690px do tokens.css khai báo. */
+@media (max-width: 520px) {
+  [data-v55-preview][data-onboarding] .onboard-layout {
+    width: calc(100% - var(--v55-onboard-gutter));
+  }
+  [data-v55-preview][data-onboarding] .role-choice-list,
+  [data-v55-preview][data-onboarding] .feature-choice-list { max-height: 57dvh; }
+  /* V5.5 giữ hai nút cuối cạnh nhau ở màn hẹp (một hàng, mỗi nút `flex: 1`),
+     chỉ siết padding dưới như HTML chuẩn để cả hai CTA còn trong tầm mắt. */
+  [data-v55-preview][data-onboarding] .onboard-footer {
+    padding-bottom: max(17px, env(safe-area-inset-bottom));
+  }
+}
+@media (max-height: 690px) {
+  [data-v55-preview][data-onboarding] .onboard-head { height: 56px; }
+  [data-v55-preview][data-onboarding] .onboard-body {
+    padding: var(--v55-space-4) 0;
+    min-height: 240px;
+  }
+  [data-v55-preview][data-onboarding] .welcome-hand {
+    font-size: 48px;
+    margin-bottom: 18px;
+  }
+  [data-v55-preview][data-onboarding] .warm-percent {
+    font-size: clamp(44px, 9vw, 64px);
+    margin-bottom: var(--v55-space-3);
+  }
+  [data-v55-preview][data-onboarding] .warm-track { margin: 14px 0 var(--v55-space-4); }
+  [data-v55-preview][data-onboarding] .onboard-footer { padding-top: var(--v55-space-3); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-v55-preview][data-onboarding] *,
+  [data-v55-preview][data-onboarding] *::before,
+  [data-v55-preview][data-onboarding] *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ================================================================
+   Preview V5.5 — lớp nền/kiểu chữ của root preview (UI-001a-v55)
+   Scope: [data-v55-preview]. Chỉ đọc token khai báo trong tokens.css;
+   route thật không mang marker này nên theme hiện có giữ nguyên.
+   ================================================================ */
+
+[data-v55-preview] {
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  font-family: var(--v55-font-sans);
+  font-size: var(--v55-font-body);
+  line-height: var(--v55-line-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ================================================================
+   Preview V5.5 — khung shell (UI-001b-v55)
+   Scope: [data-v55-preview] (root của PreviewShell). Dùng lại cấu trúc
+   AppShell (sidebar/rail/header/content) nhưng đổi kích thước theo token
+   --v55-*: sidebar 302px (255px ở 841–1180px), rail 74px, drawer
+   min(315px, 87vw) ở ≤840px, topbar 74/60px. Biên 840/841px khớp với
+   matchMedia của variant v55-preview trong AppShell.
+   Variant mặc định của AppShell (1200px, rail 72px, sidebar 288px) giữ nguyên.
+   ================================================================ */
+
+[data-v55-preview].preview-shell-root {
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+[data-v55-preview] .app-shell {
+  background: var(--v55-bg);
+  color: var(--v55-text);
+}
+
+/* ---- Sidebar: drawer phủ ở ≤ 840px ---- */
+[data-v55-preview] .app-shell-sidebar {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 60;
+  width: var(--v55-drawer);
+  display: none;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  background: var(--v55-panel);
+  border-right: 1px solid var(--v55-line);
+  box-shadow: var(--v55-shadow);
+  overflow: hidden;
+}
+
+[data-v55-preview] .app-shell-sidebar[data-state="drawer-open"] { display: flex; }
+
+[data-v55-preview] .app-shell-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--v55-space-2);
+  min-height: var(--v55-sidebar-top-min);
+  padding: 0 var(--v55-pad-sidebar-content);
+  border-bottom: 1px solid var(--v55-line);
+  flex-shrink: 0;
+}
+
+[data-v55-preview] .app-shell-drawer-title {
+  font-size: var(--v55-font-nav);
+  font-weight: 600;
+  color: var(--v55-text);
+}
+
+[data-v55-preview] .app-shell-drawer-close {
+  width: var(--v55-round-btn);
+  height: var(--v55-round-btn);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border: none;
+  border-radius: var(--v55-radius-btn);
+  background: transparent;
+  color: var(--v55-muted);
+  cursor: pointer;
+}
+
+[data-v55-preview] .app-shell-drawer-close:hover {
+  background: var(--v55-soft2);
+  color: var(--v55-text);
+}
+
+/* Nút thu gọn mặc định của AppShell không dùng ở V5.5: nút thu gọn nằm ở đầu
+   sidebar (desktop) và ở rail khi đã thu gọn. */
+[data-v55-preview] .app-shell-sidebar-close { display: none; }
+
+/* ---- Rail 74px (desktop, sidebar thu gọn) ---- */
+[data-v55-preview] .app-shell-rail {
+  width: var(--v55-rail);
+  padding: var(--v55-space-2) 0;
+  gap: var(--v55-space-2);
+  background: var(--v55-panel);
+  border-right: 1px solid var(--v55-line);
+}
+
+[data-v55-preview] .app-shell-rail-toggle {
+  width: var(--v55-round-btn);
+  height: var(--v55-round-btn);
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: var(--v55-radius-btn);
+  background: transparent;
+  color: var(--v55-muted);
+  cursor: pointer;
+}
+
+[data-v55-preview] .app-shell-rail-toggle:hover {
+  background: var(--v55-soft2);
+  color: var(--v55-text);
+}
+
+/* ---- Topbar 74/60px và vùng nội dung ---- */
+[data-v55-preview] .app-shell-header {
+  height: var(--v55-top);
+  padding: 0 var(--v55-pad-topbar-x-end) 0 var(--v55-pad-topbar-x-start);
+  gap: var(--v55-space-2);
+  border-bottom: 1px solid var(--v55-line);
+  background: var(--v55-bg);
+  backdrop-filter: none;
+}
+
+[data-v55-preview] .app-shell-content {
+  padding: var(--v55-space-5) var(--v55-space-4);
+  background: var(--v55-bg);
+}
+
+[data-v55-preview] .app-shell-drawer-overlay { background: var(--v55-overlay); }
+
+/* ---- Desktop ≥ 841px: sidebar trong luồng, rail theo nút thu gọn ---- */
+@media (min-width: 841px) {
+  [data-v55-preview] .app-shell-sidebar {
+    position: static;
+    width: var(--v55-sidebar);
+    height: auto;
+    z-index: auto;
+    box-shadow: none;
+    border-right: 1px solid var(--v55-line);
+    display: flex;
+  }
+
+  [data-v55-preview] .app-shell-sidebar[data-collapsed="true"] { display: none; }
+  [data-v55-preview] .app-shell-rail[data-collapsed="true"] { display: flex; }
+  [data-v55-preview] .app-shell-drawer-header { display: none; }
+}
+
+/* ---- Nội dung sidebar ---- */
+[data-v55-preview] .app-shell-sidebar-body {
+  flex: 1;
+  min-height: 0;
+  gap: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+[data-v55-preview] .preview-shell-sidebar-inner {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+[data-v55-preview] .preview-shell-brand-row {
+  display: flex;
+  align-items: center;
+  gap: var(--v55-space-3);
+  padding: 17px var(--v55-pad-sidebar) 20px;
+  min-height: var(--v55-sidebar-top-min);
+  flex-shrink: 0;
+}
+
+[data-v55-preview] .preview-shell-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--v55-font-title);
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+
+[data-v55-preview] .preview-shell-brand-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-v55-preview] .preview-shell-round-btn {
+  display: grid;
+  place-items: center;
+  width: var(--v55-round-btn);
+  height: var(--v55-round-btn);
+  flex: none;
+  border: none;
+  border-radius: var(--v55-radius-btn);
+  background: transparent;
+  color: var(--v55-muted);
+  cursor: pointer;
+}
+
+[data-v55-preview] .preview-shell-round-btn.small {
+  width: 32px;
+  height: 32px;
+}
+
+[data-v55-preview] .preview-shell-round-btn:hover {
+  background: var(--v55-soft2);
+  color: var(--v55-text);
+}
+
+[data-v55-preview] .preview-shell-nav {
+  display: grid;
+  gap: 2px;
+  padding: 4px var(--v55-pad-sidebar-content) 0;
+  flex-shrink: 0;
+}
+
+[data-v55-preview] .preview-shell-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  width: 100%;
+  min-height: var(--v55-nav-min);
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--v55-radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--v55-font-nav);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+[data-v55-preview] .preview-shell-nav-link:hover { background: var(--v55-soft2); }
+
+[data-v55-preview] .preview-shell-nav-link.active {
+  background: var(--v55-soft2);
+  font-weight: 560;
+}
+
+[data-v55-preview] .preview-shell-icon { flex: none; }
+
+[data-v55-preview] .preview-shell-nav-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-v55-preview] .preview-shell-divider {
+  border: 0;
+  border-top: 1px solid var(--v55-line);
+  margin: 19px 9px;
+  flex-shrink: 0;
+}
+
+[data-v55-preview] .preview-shell-recents {
+  display: grid;
+  gap: 2px;
+  padding: 0 var(--v55-pad-sidebar-content) 18px;
+  flex-shrink: 0;
+}
+
+[data-v55-preview] .preview-shell-recents-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--v55-space-2);
+  padding-right: 8px;
+}
+
+[data-v55-preview] .preview-shell-sidebar-label {
+  font-size: 13px;
+  color: var(--v55-muted);
+  padding: 9px 12px;
+}
+
+[data-v55-preview] .preview-shell-recents-empty {
+  margin: 0;
+  padding: 9px 13px;
+  font-size: 13px;
+  color: var(--v55-muted);
+}
+
+[data-v55-preview] .preview-shell-recent-link {
+  width: 100%;
+  padding: 9px 13px;
+  border: none;
+  border-radius: var(--v55-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+[data-v55-preview] .preview-shell-recent-link:hover { background: var(--v55-soft2); }
+
+[data-v55-preview] .preview-shell-sidebar-bottom {
+  margin-top: auto;
+  position: relative;
+  padding: 11px var(--v55-pad-sidebar-content) 18px;
+  border-top: 1px solid var(--v55-line);
+  flex-shrink: 0;
+}
+
+/* ---- Rail: danh sách icon (có nhãn truy cập) ---- */
+[data-v55-preview] .preview-shell-rail-nav {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 0 var(--v55-space-2);
+}
+
+[data-v55-preview] .preview-shell-rail-link {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: var(--v55-nav-min);
+  border: none;
+  border-radius: var(--v55-radius-md);
+  background: transparent;
+  color: var(--v55-muted);
+  cursor: pointer;
+}
+
+
+[data-v55-preview] .preview-shell-rail-link:hover,
+[data-v55-preview] .preview-shell-rail-link.active {
+  background: var(--v55-soft2);
+  color: var(--v55-text);
+}
+
+/* ---- Topbar ---- */
+[data-v55-preview] .preview-shell-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--v55-space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+[data-v55-preview] .preview-shell-mode {
+  position: relative;
+  min-width: 0;
+}
+
+[data-v55-preview] .preview-shell-header-mode {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--v55-radius-btn);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--v55-font-title);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+[data-v55-preview] .preview-shell-header-mode:hover { background: var(--v55-soft2); }
+
+[data-v55-preview] .preview-shell-header-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-v55-preview] .preview-shell-chevron {
+  display: grid;
+  place-items: center;
+  color: var(--v55-muted);
+  transition: transform var(--v55-motion-fast) var(--v55-motion-ease);
+}
+
+[data-v55-preview] .preview-shell-chevron.open { transform: rotate(180deg); }
+
+[data-v55-preview] .preview-shell-mode-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 30;
+  min-width: 230px;
+  max-width: min(320px, calc(100vw - 72px));
+  display: grid;
+  gap: 2px;
+  padding: var(--v55-space-2);
+  background: var(--v55-bg);
+  border: 1px solid var(--v55-line);
+  border-radius: var(--v55-radius-md);
+  box-shadow: var(--v55-shadow);
+}
+
+[data-v55-preview] .preview-shell-mode-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 8px 11px;
+  border: none;
+  border-radius: var(--v55-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+[data-v55-preview] .preview-shell-mode-item:hover { background: var(--v55-soft); }
+[data-v55-preview] .preview-shell-mode-item.active { background: var(--v55-soft2); font-weight: 560; }
+
+[data-v55-preview] .preview-shell-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  margin-left: auto;
+  flex: none;
+}
+
+/* ---- Role switcher (popover mở lên ở đáy sidebar) ---- */
+[data-v55-preview] .role-switcher { position: relative; }
+
+[data-v55-preview] .role-switcher-trigger {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 11px;
+  border: none;
+  border-radius: var(--v55-radius-btn);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+[data-v55-preview] .role-switcher-trigger:hover { background: var(--v55-soft2); }
+
+[data-v55-preview] .role-switcher-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-v55-preview] .role-switcher-arrow {
+  display: grid;
+  place-items: center;
+  color: var(--v55-muted);
+}
+
+[data-v55-preview] .role-switcher-popover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 9px);
+  z-index: 25;
+  max-height: min(70vh, 420px);
+  overflow-y: auto;
+  padding: var(--v55-space-2);
+  background: var(--v55-bg);
+  border: 1px solid var(--v55-line);
+  border-radius: var(--v55-radius-lg);
+  box-shadow: var(--v55-shadow);
+}
+
+[data-v55-preview] .role-switcher-title {
+  padding: 12px 13px 7px;
+  font-size: 13px;
+  color: var(--v55-muted);
+}
+
+[data-v55-preview] .role-switcher-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 41px;
+  padding: 8px 11px;
+  border: none;
+  border-radius: var(--v55-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+[data-v55-preview] .role-switcher-item:hover { background: var(--v55-soft); }
+[data-v55-preview] .role-switcher-item.active { background: var(--v55-soft2); font-weight: 560; }
+
+[data-v55-preview] .role-switcher-item-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-v55-preview] .role-switcher-item-icon,
+[data-v55-preview] .role-switcher-item-check {
+  display: grid;
+  place-items: center;
+  color: var(--v55-strong);
+}
+
+[data-v55-preview] .role-switcher-sep {
+  height: 1px;
+  margin: 7px;
+  background: var(--v55-line);
+}
+
+[data-v55-preview] .role-switcher-confirm { padding: 10px 11px; }
+
+[data-v55-preview] .role-switcher-confirm-text {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--v55-muted);
+}
+
+[data-v55-preview] .role-switcher-confirm-actions {
+  display: flex;
+  gap: var(--v55-space-2);
+}
+
+[data-v55-preview] .role-switcher-btn {
+  flex: 1;
+  min-height: var(--v55-round-btn);
+  padding: 0 12px;
+  border: 1px solid var(--v55-line);
+  border-radius: var(--v55-radius-btn);
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+[data-v55-preview] .role-switcher-btn.primary {
+  background: var(--v55-strong);
+  border-color: var(--v55-strong);
+  color: var(--v55-inverse);
+}
+
+/* ---- Vùng nội dung khi chưa nối trang thật ---- */
+[data-v55-preview] .preview-shell-fallback {
+  max-width: var(--v55-workspace-max);
+  margin: 0 auto;
+  padding: var(--v55-space-4) 0;
+}
+
+[data-v55-preview] .preview-shell-fallback-title {
+  margin: 0 0 var(--v55-space-2);
+  font-size: var(--v55-font-h1);
+  line-height: var(--v55-line-heading);
+  letter-spacing: -0.02em;
+}
+
+[data-v55-preview] .preview-shell-fallback-text {
+  margin: 0;
+  color: var(--v55-muted);
+}
+
+/* ---- Trạng thái (không hỗ trợ/thất bại fullscreen) ---- */
+[data-v55-preview] .preview-shell-status {
+  position: absolute;
+  left: 50%;
+  bottom: var(--v55-space-3);
+  transform: translateX(-50%);
+  z-index: 40;
+  max-width: 90vw;
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: var(--v55-radius-pill);
+  background: var(--v55-soft2);
+  color: var(--v55-text);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+[data-v55-preview] .preview-shell-status:empty { display: none; }
+
+/* ---- Viền focus theo token V5.5; chuyển động giảm qua --v55-motion-* ---- */
+[data-v55-preview] button:focus-visible,
+[data-v55-preview] [tabindex]:focus-visible {
+  outline: var(--v55-focus-width) solid var(--v55-focus-ring);
+  outline-offset: var(--v55-focus-offset);
+}
+
+[data-v55-preview] .preview-shell-chevron,
+[data-v55-preview] .role-switcher-trigger,
+[data-v55-preview] .preview-shell-nav-link {
+  transition-duration: var(--v55-motion-fast);
+}
+
+/* ================================================================
+   Preview V5.5 — Chat & Tra cứu của Khách (UI-003b2)
+   Scope: [data-v55-preview] .v55-chat-workspace
+   Nguồn: docs/ba/LawVN_UIUX_Demo.html (#chatShell, #chatView, .chat-intro, .hero-*,
+   .suggestion-*, .carousel-arrow, .chat-feed, .message, .composer*).
+   Chỉ dùng token --v55-*; route thật (.composer, .message) không mang marker nên giữ nguyên.
+   ================================================================ */
+
+/* Vùng nội dung của shell khi có workspace chat: bỏ padding + cuộn ngoài để
+   intro/feed cuộn trong .v55-chat-view và composer ghim dưới như HTML chuẩn. */
+[data-v55-preview] .app-shell-content:has(> .v55-chat-workspace) {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+[data-v55-preview] .v55-chat-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /* Bộ phận dùng lại của chat thật (CitationList, TimeFrameBox) đọc biến cũ:
+     ánh xạ sang token V5.5 để chip/khung thời gian đúng theme sáng/tối. */
+  --border: var(--v55-line);
+  --chip: var(--v55-soft);
+  --foreground: var(--v55-text);
+  --card: var(--v55-bg);
+  --muted: var(--v55-soft);
+  --muted-foreground: var(--v55-muted);
+  --accent: var(--v55-soft2);
+  --ring: var(--v55-focus-ring);
+  --primary: var(--v55-strong);
+}
+
+[data-v55-preview] .v55-chat-shell {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---- Vùng cuộn: intro (rỗng) hoặc feed ---- */
+[data-v55-preview] .v55-chat-view {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0 28px;
+  scrollbar-width: thin;
+}
+
+/* ---- Intro / hero ---- */
+[data-v55-preview] .v55-chat-intro {
+  width: min(100%, var(--v55-intro-max));
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: var(--v55-intro-pad-top) 0 var(--v55-intro-pad-bottom);
+}
+
+[data-v55-preview] .v55-hero-logo {
+  width: 94px;
+  height: 94px;
+  /* V5.5 giữ logo nền #191919, biểu tượng trắng ở cả hai theme */
+  background: #191919;
+  color: #fff;
+  border-radius: 25px;
+  display: grid;
+  place-items: center;
+  margin: 2px auto 28px;
+}
+
+[data-v55-preview] .v55-hero-heading {
+  font-size: var(--v55-hero-title);
+  font-weight: 660;
+  line-height: 1.18;
+  letter-spacing: -0.045em;
+  margin: 0 0 23px;
+}
+
+[data-v55-preview] .v55-hero-sub {
+  font-size: var(--v55-hero-sub);
+  color: var(--v55-muted);
+  line-height: 1.64;
+  margin: 0 0 36px;
+}
+
+/* ---- Carousel gợi ý ---- */
+[data-v55-preview] .v55-suggestion-area {
+  position: relative;
+  width: 100%;
+  max-width: var(--v55-suggestions-max);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+[data-v55-preview] .v55-suggestion-viewport {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  mask-image: linear-gradient(90deg, transparent 0, #000 15px, #000 calc(100% - 15px), transparent 100%);
+}
+
+[data-v55-preview] .v55-suggestion-viewport::-webkit-scrollbar { display: none; }
+
+[data-v55-preview] .v55-suggestion-track {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  padding: 5px 13px;
+  min-width: max-content;
+}
+
+[data-v55-preview] .v55-suggestion {
+  flex: none;
+  max-width: 310px;
+  min-width: 220px;
+  border: 1px solid var(--v55-line);
+  border-radius: 24px;
+  padding: 18px 19px;
+  text-align: left;
+  line-height: 1.35;
+  font-size: 15px;
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background var(--v55-motion-fast) var(--v55-motion-ease);
+}
+
+[data-v55-preview] .v55-suggestion:hover { background: var(--v55-soft); }
+
+[data-v55-preview] .v55-suggestion-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: currentColor;
+}
+
+[data-v55-preview] .v55-carousel-arrow {
+  height: 39px;
+  width: 39px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: none;
+  background: transparent;
+  color: var(--v55-text);
+  cursor: pointer;
+}
+
+[data-v55-preview] .v55-carousel-arrow:hover { background: var(--v55-soft); }
+
+[data-v55-preview] .v55-carousel-arrow .v55-icon { height: 18px; width: 18px; }
+
+/* ---- Lối điền câu mẫu có bản ghi ---- */
+[data-v55-preview] .v55-samples {
+  margin-top: 26px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--v55-muted);
+}
+
+[data-v55-preview] .v55-sample-chip {
+  border: 1px solid var(--v55-line);
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  border-radius: var(--v55-radius-pill);
+  padding: 5px 12px;
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background var(--v55-motion-fast) var(--v55-motion-ease);
+}
+
+[data-v55-preview] .v55-sample-chip:hover { background: var(--v55-soft); }
+
+[data-v55-preview] .v55-samples-note { flex-basis: 100%; }
+
+/* ---- Feed ---- */
+[data-v55-preview] .v55-chat-feed {
+  width: min(100%, var(--v55-chat-max));
+  margin: 0 auto;
+  padding: 30px 0 170px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+[data-v55-preview] .v55-message {
+  max-width: 90%;
+  font-size: 16px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+[data-v55-preview] .v55-message.v55-user {
+  align-self: flex-end;
+  background: var(--v55-soft);
+  padding: 11px 17px;
+  border-radius: 23px;
+}
+
+[data-v55-preview] .v55-message.v55-system {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 8px 0;
+}
+
+[data-v55-preview] .v55-assistant-title {
+  font-size: 13px;
+  font-weight: 630;
+  color: var(--v55-muted);
+  margin-bottom: 7px;
+}
+
+[data-v55-preview] .v55-answer { white-space: pre-wrap; }
+
+[data-v55-preview] .v55-step {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--v55-muted);
+}
+
+[data-v55-preview] .v55-recording-badge {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 2px 9px;
+  border-radius: var(--v55-radius-pill);
+  font-size: 12px;
+  background: var(--v55-soft);
+  color: var(--v55-muted);
+  border: 1px solid var(--v55-line);
+}
+
+/* ---- Lỗi: thử lại hoặc điền câu mẫu ---- */
+[data-v55-preview] .v55-error {
+  margin-top: 12px;
+  border: 1px solid var(--v55-line);
+  border-radius: var(--v55-radius-md);
+  padding: 10px 12px;
+  font-size: 14px;
+  color: var(--v55-text);
+  background: var(--v55-soft);
+}
+
+[data-v55-preview] .v55-error p { margin: 0; }
+
+[data-v55-preview] .v55-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+[data-v55-preview] .v55-error-label { color: var(--v55-muted); font-size: 13px; }
+
+[data-v55-preview] .v55-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: var(--v55-radius-pill);
+  border: 1px solid var(--v55-line);
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+[data-v55-preview] .v55-btn:hover { background: var(--v55-soft2); }
+
+/* ---- Composer ---- */
+[data-v55-preview] .v55-composer-container {
+  width: min(calc(100% - var(--v55-composer-gutter)), var(--v55-composer-max));
+  margin: 0 auto;
+  padding-bottom: max(21px, env(safe-area-inset-bottom));
+  flex: none;
+  z-index: 3;
+}
+
+[data-v55-preview] .v55-composer {
+  border: 1px solid var(--v55-line);
+  background: var(--v55-bg);
+  border-radius: 28px;
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.025);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+[data-v55-preview] .v55-composer textarea {
+  resize: none;
+  width: 100%;
+  min-height: 34px;
+  max-height: 170px;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  padding: 8px 9px;
+  font-size: 16px;
+  line-height: 1.5;
+  font-family: inherit;
+  color: var(--v55-text);
+  overflow-y: auto;
+}
+
+[data-v55-preview] .v55-composer textarea::placeholder { color: var(--v55-muted); }
+
+[data-v55-preview] .v55-composer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+[data-v55-preview] .v55-composer-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+[data-v55-preview] .v55-composer-btn {
+  height: 38px;
+  width: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--v55-text);
+  cursor: pointer;
+  transition: background var(--v55-motion-fast) var(--v55-motion-ease);
+}
+
+[data-v55-preview] .v55-composer-btn:hover { background: var(--v55-soft); }
+[data-v55-preview] .v55-composer-btn .v55-icon { width: 21px; height: 21px; }
+
+/* Mic đang mở/chốt (UI-003b3): nút sáng nhẹ như trạng thái "đang nghe" của bản chuẩn. */
+[data-v55-preview] .v55-mic-btn.v55-mic-active {
+  background: var(--v55-strong);
+  color: var(--v55-inverse);
+}
+
+[data-v55-preview] .v55-mic-btn.v55-mic-active:hover { background: var(--v55-strong); opacity: 0.9; }
+
+[data-v55-preview] .v55-mic-btn.v55-mic-error {
+  color: #b42318;
+  background: rgba(180, 35, 24, 0.12);
+}
+
+[data-v55-preview] .v55-mic-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+[data-v55-preview] .v55-mic-error-text { color: #b42318; }
+
+[data-v55-preview] .v55-send-btn {
+  background: var(--v55-strong);
+  color: var(--v55-inverse);
+  border-radius: 50%;
+  width: 39px;
+  height: 39px;
+  display: grid;
+  place-items: center;
+  border: none;
+  cursor: pointer;
+  transition: opacity var(--v55-motion-fast) var(--v55-motion-ease);
+}
+
+[data-v55-preview] .v55-send-btn:hover:not(:disabled) { opacity: 0.83; }
+
+[data-v55-preview] .v55-send-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+[data-v55-preview] .v55-send-btn .v55-icon { width: 20px; height: 20px; }
+
+[data-v55-preview] .v55-composer-help {
+  font-size: 12px;
+  color: var(--v55-muted);
+  padding-top: 2px;
+  margin: 0;
+}
+
+[data-v55-preview] .v55-composer-notice {
+  display: block;
+  margin-top: 3px;
+  color: var(--v55-text);
+}
+
+/* ---- Tệp đính kèm cục bộ trong composer (UI-003b4) ---- */
+[data-v55-preview] .v55-composer.v55-dragover {
+  outline: 3px dashed #707070;
+  background: var(--v55-soft);
+}
+
+[data-v55-preview] .v55-files-preview {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 0 6px;
+}
+
+[data-v55-preview] .v55-file-pill {
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--v55-soft);
+  border: 1px solid var(--v55-line);
+  padding: 6px 9px;
+  border-radius: 11px;
+  font-size: 12px;
+  color: var(--v55-text);
+}
+
+[data-v55-preview] .v55-file-pill > span {
+  white-space: nowrap;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-v55-preview] .v55-file-pill .v55-icon { flex: none; }
+
+[data-v55-preview] .v55-file-pill button {
+  display: grid;
+  place-items: center;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+[data-v55-preview] .v55-file-pill button .v55-icon { height: 13px; width: 13px; }
+
+[data-v55-preview] .v55-file-player { width: min(100%, 270px); height: 32px; }
+
+/* Như #fileInput.sr-only của HTML: ẩn khỏi mắt nhưng vẫn bấm được bằng JS. */
+[data-v55-preview] .v55-file-input { display: none; }
+
+[data-v55-preview] .v55-attachments-notice { color: var(--v55-text); }
+
+/* Ranh giới focus nhìn thấy được cho mọi nút của workspace. */
+[data-v55-preview] .v55-chat-workspace button:focus-visible {
+  outline: var(--v55-focus-width) solid var(--v55-focus-ring);
+  outline-offset: var(--v55-focus-offset);
+}
+
+/* ---- Màn hẹp/thấp: mốc khớp HTML chuẩn (840/520/690) ---- */
+@media (max-width: 840px) {
+  [data-v55-preview] .v55-chat-view { padding: 0 15px; }
+}
+
+@media (max-width: 520px) {
+  [data-v55-preview] .v55-suggestion-area { gap: 1px; }
+  [data-v55-preview] .v55-suggestion {
+    min-width: 184px;
+    max-width: 235px;
+    padding: 12px 14px;
+  }
+  [data-v55-preview] .v55-carousel-arrow { height: 29px; width: 29px; }
+  [data-v55-preview] .v55-composer { border-radius: 25px; padding: 8px 10px; }
+  [data-v55-preview] .v55-composer textarea { font-size: 15px; }
+  [data-v55-preview] .v55-message { font-size: 15px; }
+  [data-v55-preview] .v55-samples { margin-top: 18px; }
+  /* HTML ẩn .composer-help ở màn hẹp; ở đây giữ lại vì đó là cảnh báo
+     "demo gọi máy chủ thật — đừng nhập dữ liệu cá nhân" trước khi gửi. */
+  [data-v55-preview] .v55-composer-help { font-size: 11px; }
+}
+
+@media (max-height: 690px) {
+  [data-v55-preview] .v55-suggestion { padding: 10px 13px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-v55-preview] .v55-chat-workspace *,
+  [data-v55-preview] .v55-chat-workspace *::before,
+  [data-v55-preview] .v55-chat-workspace *::after {
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* V5.5: logo hero và composer ở màn ≤840px / thấp ≤690px */
+@media (max-width: 840px) {
+  [data-v55-preview] .v55-hero-logo { width: 78px; height: 78px; border-radius: 20px; margin: 4px 0 22px; }
+  [data-v55-preview] .v55-hero-logo svg { width: 47px; height: 47px; }
+  [data-v55-preview] .v55-composer-container { padding-bottom: max(13px, env(safe-area-inset-bottom)); }
+}
+@media (max-height: 690px) {
+  [data-v55-preview] .v55-hero-logo { width: 67px; height: 67px; margin-bottom: 11px; }
+  [data-v55-preview] .v55-hero-logo svg { width: 40px; height: 40px; }
+}
+
+/* ================================================================
+   Preview V5.5 — Soạn văn bản & Kiểm tra hợp đồng của Khách (UI-003b5)
+   Scope: [data-v55-preview] .v55-doc-content
+   Nguồn: docs/ba/LawVN_UIUX_Demo.html (.workspace-page, .page-head, .doc-layout,
+   .doc-sidebar, .doc-preview, .doc-page, .doc-tabbar, .surface-card, .field,
+   .action-button, .ghost-button, .notice, .result-box, .split-actions).
+   Chỉ dùng token --v55-*; route thật không mang marker nên giữ nguyên.
+   ================================================================ */
+
+/* Vùng nội dung: trang tài liệu tự cuộn như `.workspace-page` của HTML. */
+[data-v55-preview] .app-shell-content:has(> .v55-doc-content) {
+  padding: 0;
+}
+
+[data-v55-preview] .v55-doc-content {
+  padding: 26px 36px 45px;
+}
+
+[data-v55-preview] .v55-doc-wrap {
+  max-width: 1050px;
+  margin: 0 auto;
+}
+
+[data-v55-preview] .v55-doc-page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  margin: 40px 0 24px;
+}
+
+[data-v55-preview] .v55-doc-page-head h1 {
+  font-size: 32px;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  margin: 0 0 8px;
+}
+
+[data-v55-preview] .v55-doc-page-head p {
+  font-size: 15px;
+  color: var(--v55-muted);
+  margin: 0;
+  line-height: 1.6;
+}
+
+[data-v55-preview] .v55-doc-tag {
+  flex: none;
+  padding: 5px 9px;
+  font-size: 12px;
+  border-radius: 9px;
+  background: var(--v55-soft);
+  color: var(--v55-muted);
+  white-space: nowrap;
+}
+
+[data-v55-preview] .v55-doc-tabbar { display: none; }
+
+[data-v55-preview] .v55-doc-layout {
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+[data-v55-preview] .v55-doc-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  min-width: 0;
+}
+
+[data-v55-preview] .v55-doc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border: 1px solid var(--v55-line);
+  border-radius: var(--v55-radius-lg);
+  padding: 22px;
+  background: var(--v55-bg);
+}
+
+[data-v55-preview] .v55-doc-card h2 {
+  font-size: 18px;
+  margin: 0;
+}
+
+[data-v55-preview] .v55-doc-hint,
+[data-v55-preview] .v55-doc-muted {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--v55-muted);
+}
+
+[data-v55-preview] .v55-doc-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #b42318;
+}
+
+[data-v55-preview][data-theme="dark"] .v55-doc-error { color: #ff9b9b; }
+
+[data-v55-preview] .v55-doc-error p { margin: 0; }
+[data-v55-preview] .v55-doc-error-text { color: #b42318; }
+[data-v55-preview][data-theme="dark"] .v55-doc-error-text { color: #ff9b9b; }
+
+[data-v55-preview] .v55-doc-errors {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #b42318;
+}
+
+[data-v55-preview][data-theme="dark"] .v55-doc-errors { color: #ff9b9b; }
+
+[data-v55-preview] .v55-doc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+[data-v55-preview] .v55-doc-field label {
+  font-size: 14px;
+  font-weight: 560;
+}
+
+[data-v55-preview] .v55-doc-field input,
+[data-v55-preview] .v55-doc-field select,
+[data-v55-preview] .v55-doc-field textarea {
+  width: 100%;
+  min-height: 43px;
+  padding: 12px 13px;
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  border: 1px solid var(--v55-line);
+  border-radius: 11px;
+  font: inherit;
+  font-size: 14px;
+}
+
+[data-v55-preview] .v55-doc-field textarea {
+  min-height: 90px;
+  resize: vertical;
+}
+
+[data-v55-preview] .v55-doc-field input:focus-visible,
+[data-v55-preview] .v55-doc-field select:focus-visible,
+[data-v55-preview] .v55-doc-field textarea:focus-visible,
+[data-v55-preview] .v55-doc-editor:focus-visible {
+  outline: var(--v55-focus-width) solid var(--v55-focus-ring);
+  outline-offset: var(--v55-focus-offset);
+}
+
+[data-v55-preview] .v55-doc-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 580px;
+  min-width: 0;
+  padding: 26px 33px;
+  background: var(--v55-bg);
+  border: 1px solid var(--v55-line);
+  border-radius: var(--v55-radius-lg);
+}
+
+[data-v55-preview] .v55-doc-actions {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+[data-v55-preview] .v55-doc-file-input { display: none; }
+
+[data-v55-preview] .v55-doc-editor {
+  width: 100%;
+  min-height: 450px;
+  padding: 29px;
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  border: 1px solid var(--v55-line);
+  border-radius: 9px;
+  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.03);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.9;
+  resize: vertical;
+}
+
+[data-v55-preview] .v55-doc-editor::placeholder { color: var(--v55-muted); }
+
+[data-v55-preview] .v55-action-button {
+  align-self: flex-start;
+  background: var(--v55-strong);
+  color: var(--v55-inverse);
+  border: none;
+  border-radius: var(--v55-radius-btn);
+  padding: 11px 18px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 560;
+  cursor: pointer;
+}
+
+[data-v55-preview] .v55-ghost-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--v55-line);
+  background: transparent;
+  color: var(--v55-text);
+  border-radius: var(--v55-radius-btn);
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+[data-v55-preview] .v55-ghost-button:hover { background: var(--v55-soft); }
+
+[data-v55-preview] .v55-action-button:disabled,
+[data-v55-preview] .v55-ghost-button:disabled {
+  opacity: var(--v55-disabled-opacity-strong);
+  cursor: not-allowed;
+}
+
+[data-v55-preview] .v55-doc-icon { flex: none; }
+
+[data-v55-preview] .v55-doc-notice {
+  padding: 15px;
+  border: 1px solid var(--v55-line);
+  border-radius: var(--v55-radius-md);
+  color: var(--v55-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+[data-v55-preview] .v55-doc-result {
+  background: var(--v55-soft);
+  border-radius: var(--v55-radius-md);
+  padding: 18px;
+  line-height: 1.7;
+  font-size: 14px;
+}
+
+/* Cảnh báo kết quả rà soát thuộc bản văn bản trước (UI-003b5). */
+[data-v55-preview] .v55-doc-stale {
+  padding: 12px 14px;
+  border: 1px solid #f2c37c;
+  border-radius: var(--v55-radius-md);
+  background: #fff8ec;
+  color: #b54708;
+}
+
+[data-v55-preview][data-theme="dark"] .v55-doc-stale {
+  border-color: #6d4a1d;
+  background: #2a2114;
+  color: #ffc17a;
+}
+
+[data-v55-preview] .v55-doc-result h2 {
+  font-size: 18px;
+  margin: 0 0 10px;
+}
+
+[data-v55-preview] .v55-doc-result h3 {
+  font-size: 15px;
+  margin: 12px 0 6px;
+}
+
+[data-v55-preview] .v55-doc-result p { margin: 0 0 10px; }
+
+[data-v55-preview] .v55-doc-result ol {
+  margin: 0 0 10px;
+  padding-left: 20px;
+}
+
+[data-v55-preview] .v55-doc-result li { margin-bottom: 14px; }
+
+[data-v55-preview] .v55-doc-result blockquote {
+  margin: 4px 0;
+  color: var(--v55-muted);
+}
+
+[data-v55-preview] .v55-doc-basis {
+  margin: 0;
+  padding-left: 20px;
+}
+
+[data-v55-preview] .v55-doc-sev { font-weight: 600; }
+[data-v55-preview] .v55-doc-sev.high { color: #b42318; }
+[data-v55-preview] .v55-doc-sev.medium { color: #b54708; }
+[data-v55-preview] .v55-doc-sev.low { color: var(--v55-muted); }
+[data-v55-preview][data-theme="dark"] .v55-doc-sev.high { color: #ff9b9b; }
+[data-v55-preview][data-theme="dark"] .v55-doc-sev.medium { color: #ffc17a; }
+
+/* Màn hẹp: một cột, tab Văn bản/Trợ lý như `.doc-tabbar` của HTML. */
+@media (max-width: 840px) {
+  [data-v55-preview] .v55-doc-content { padding: 18px 16px 35px; }
+  [data-v55-preview] .v55-doc-page-head { margin: 18px 0 21px; }
+  [data-v55-preview] .v55-doc-page-head h1 { font-size: 28px; }
+  [data-v55-preview] .v55-doc-layout { grid-template-columns: 1fr; }
+  [data-v55-preview] .v55-doc-sidebar { display: none; }
+  [data-v55-preview] .v55-doc-sidebar.v55-doc-mobile-visible { display: flex; }
+  [data-v55-preview] .v55-doc-preview.v55-doc-mobile-hidden { display: none; }
+  [data-v55-preview] .v55-doc-tabbar {
+    display: flex;
+    gap: 8px;
+    margin: 0 0 15px;
+  }
+  [data-v55-preview] .v55-doc-tabbar button {
+    flex: 1;
+    justify-content: center;
+  }
+  [data-v55-preview] .v55-doc-tabbar button.active {
+    background: var(--v55-soft);
+    border-color: var(--v55-strong);
+  }
+}
+
+@media (max-width: 520px) {
+  [data-v55-preview] .v55-doc-preview { padding: 18px; }
+  [data-v55-preview] .v55-doc-editor { min-height: 320px; padding: 18px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-v55-preview] .v55-doc-content *,
+  [data-v55-preview] .v55-doc-content *::before,
+  [data-v55-preview] .v55-doc-content *::after {
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ================================================================
+   Workspace Luật sư — hàng đợi và bàn duyệt hồ sơ (UI-003c1)
+   Nguồn: docs/ba/LawVN_UIUX_Demo.html (.role-ui, .role-head, .role-tab,
+   .role-layout, .role-card, .role-list-item, .role-preview, .role-steps,
+   .role-check, .role-field, .role-hint, .role-inline). Chỉ áp dưới
+   [data-v55-preview], map màu sang token --v55-*; giữ breakpoint
+   1160/840/520px tương ứng. Route thật không mang marker nên giữ nguyên.
+   ================================================================ */
+
+/* Vùng nội dung: trang vai tự đệm như `.workspace-page` của HTML. */
+[data-v55-preview] .app-shell-content:has(> .v55-role-ui) {
+  padding: 26px 36px 45px;
+}
+
+[data-v55-preview] .v55-role-ui {
+  max-width: 1250px;
+  margin: 0 auto;
+  padding: 0 0 30px;
+  display: grid;
+  gap: 19px;
+  color: var(--v55-text);
+}
+
+[data-v55-preview] .v55-role-ui .role-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin: 18px 0 8px;
+}
+
+[data-v55-preview] .v55-role-ui .role-head h1 {
+  margin: 0 0 7px;
+  font-size: clamp(25px, 3vw, 32px);
+  font-weight: 660;
+  letter-spacing: -0.035em;
+}
+
+[data-v55-preview] .v55-role-ui .role-head p {
+  margin: 0;
+  color: var(--v55-muted);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+[data-v55-preview] .v55-role-ui .role-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+[data-v55-preview] .v55-role-ui .role-btn {
+  border: 1px solid var(--v55-line);
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  border-radius: 11px;
+  padding: 10px 14px;
+  min-height: 41px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: inherit;
+  font-weight: 540;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+[data-v55-preview] .v55-role-ui .role-btn:hover,
+[data-v55-preview] .v55-role-ui .role-tab:hover {
+  background: var(--v55-soft);
+}
+
+[data-v55-preview] .v55-role-ui .role-btn.primary {
+  background: var(--v55-strong);
+  border-color: var(--v55-strong);
+  color: var(--v55-inverse);
+}
+
+[data-v55-preview] .v55-role-ui .role-btn:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+[data-v55-preview] .v55-role-ui .role-btn .icon {
+  width: 17px;
+  height: 17px;
+}
+
+[data-v55-preview] .v55-role-ui .role-card {
+  background: var(--v55-bg);
+  border: 1px solid var(--v55-line);
+  border-radius: 18px;
+  padding: 19px;
+  min-width: 0;
+}
+
+[data-v55-preview] .v55-role-ui .role-card h2 {
+  margin: 0 0 14px;
+  font-size: 17px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+}
+
+[data-v55-preview] .v55-role-ui .role-card p {
+  margin: 6px 0 0;
+  color: var(--v55-muted);
+  line-height: 1.6;
+  font-size: 14px;
+}
+
+[data-v55-preview] .v55-role-ui .role-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.38fr) minmax(290px, 0.82fr);
+  gap: 17px;
+  align-items: start;
+}
+
+[data-v55-preview] .v55-role-ui .role-top-tabs {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  scrollbar-width: thin;
+}
+
+[data-v55-preview] .v55-role-ui .role-tab {
+  background: var(--v55-bg);
+  color: var(--v55-muted);
+  border: 1px solid var(--v55-line);
+  border-radius: 12px;
+  padding: 10px 15px;
+  white-space: nowrap;
+  font-family: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+[data-v55-preview] .v55-role-ui .role-tab.active {
+  color: var(--v55-inverse);
+  background: var(--v55-strong);
+  border-color: var(--v55-strong);
+}
+
+[data-v55-preview] .v55-role-ui .role-list {
+  display: grid;
+  gap: 8px;
+}
+
+[data-v55-preview] .v55-role-ui .role-list-item {
+  border: 1px solid var(--v55-line);
+  border-radius: 13px;
+  padding: 13px 15px;
+  background: var(--v55-bg);
+  min-width: 0;
+}
+
+[data-v55-preview] .v55-role-ui button.role-list-item {
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+[data-v55-preview] .v55-role-ui button.role-list-item:hover,
+[data-v55-preview] .v55-role-ui button.role-list-item.active {
+  background: var(--v55-soft);
+  border-color: var(--v55-muted);
+}
+
+[data-v55-preview] .v55-role-ui .role-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+[data-v55-preview] .v55-role-ui .role-row > div {
+  min-width: 0;
+}
+
+[data-v55-preview] .v55-role-ui .role-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+[data-v55-preview] .v55-role-ui .role-muted {
+  font-size: 13px;
+  color: var(--v55-muted);
+  line-height: 1.6;
+  margin-top: 5px;
+}
+
+[data-v55-preview] .v55-role-ui .role-badge {
+  padding: 5px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--v55-line);
+  background: var(--v55-soft);
+  font-size: 12px;
+  color: var(--v55-muted);
+  white-space: nowrap;
+}
+
+[data-v55-preview] .v55-role-ui .role-badge.strong {
+  background: var(--v55-strong);
+  color: var(--v55-inverse);
+  border-color: var(--v55-strong);
+}
+
+[data-v55-preview] .v55-role-ui .role-preview {
+  background: var(--v55-soft);
+  border: 1px solid var(--v55-line);
+  border-radius: 13px;
+  padding: 14px;
+  margin-top: 12px;
+}
+
+[data-v55-preview] .v55-role-ui .role-preview p {
+  font-size: 14px;
+  color: var(--v55-text);
+  margin: 0;
+}
+
+[data-v55-preview] .v55-role-ui .role-check {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  width: 100%;
+  height: auto;
+  min-height: 45px;
+  padding: 12px 0;
+  border: 0;
+  border-top: 1px solid var(--v55-line);
+  border-radius: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+[data-v55-preview] .v55-role-ui .role-check:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+[data-v55-preview] .v55-role-ui .role-check input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--v55-strong);
+  margin: 2px 0 0;
+  flex: none;
+}
+
+[data-v55-preview] .v55-role-ui .role-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 14px;
+}
+
+[data-v55-preview] .v55-role-ui .role-step {
+  border: 1px solid var(--v55-line);
+  border-radius: 11px;
+  padding: 10px 7px;
+  text-align: center;
+  color: var(--v55-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+[data-v55-preview] .v55-role-ui .role-step.done {
+  background: var(--v55-soft);
+  color: var(--v55-text);
+}
+
+[data-v55-preview] .v55-role-ui .role-step strong {
+  display: block;
+  font-size: 17px;
+  margin-bottom: 3px;
+  font-weight: 600;
+}
+
+[data-v55-preview] .v55-role-ui .role-field {
+  display: grid;
+  gap: 7px;
+  margin: 13px 0;
+}
+
+[data-v55-preview] .v55-role-ui .role-field label {
+  font-size: 14px;
+  font-weight: 550;
+}
+
+[data-v55-preview] .v55-role-ui .role-field input,
+[data-v55-preview] .v55-role-ui .role-field textarea,
+[data-v55-preview] .v55-role-ui .role-field select {
+  border: 1px solid var(--v55-line);
+  border-radius: 11px;
+  padding: 11px 12px;
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  width: 100%;
+  font-size: 14px;
+  min-width: 0;
+  font-family: inherit;
+}
+
+[data-v55-preview] .v55-role-ui .role-field textarea {
+  min-height: 86px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+[data-v55-preview] .v55-role-ui .role-hint {
+  color: var(--v55-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+[data-v55-preview] .v55-role-ui .role-inline {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* Khoảng đệm dùng lại trong hai màn (thay style inline của HTML). */
+[data-v55-preview] .v55-role-ui .role-tab-body { margin-top: 17px; }
+[data-v55-preview] .v55-role-ui .role-list-spaced { margin-top: 12px; }
+[data-v55-preview] .v55-role-ui .role-inline-spaced { margin-top: 16px; }
+[data-v55-preview] .v55-role-ui .role-hint-spaced { margin-top: 12px; }
+
+[data-v55-preview] .v55-role-ui .role-sources {
+  margin: 7px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--v55-muted);
+}
+
+[data-v55-preview] .v55-role-ui button:focus-visible,
+[data-v55-preview] .v55-role-ui input:focus-visible,
+[data-v55-preview] .v55-role-ui textarea:focus-visible {
+  outline: var(--v55-focus-width) solid var(--v55-focus-ring);
+  outline-offset: var(--v55-focus-offset);
+}
+
+/* Báo "Chưa tích hợp" cho các CTA chưa nối; không phải trạng thái thành công. */
+[data-v55-preview] .v55-role-toast {
+  position: fixed;
+  bottom: 113px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  border: 1px solid var(--v55-line);
+  background: var(--v55-bg);
+  color: var(--v55-text);
+  box-shadow: var(--v55-shadow);
+  border-radius: 12px;
+  padding: 13px 17px;
+  font-size: 14px;
+  max-width: min(92vw, 480px);
+  text-align: center;
+  line-height: 1.5;
+}
+
+@media (max-width: 1160px) {
+  [data-v55-preview] .v55-role-ui .role-layout { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 840px) {
+  [data-v55-preview] .app-shell-content:has(> .v55-role-ui) { padding: 18px 16px 35px; }
+  [data-v55-preview] .v55-role-ui .role-head { margin-top: 3px; }
+  [data-v55-preview] .v55-role-ui .role-card { padding: 17px; }
+}
+
+@media (max-width: 520px) {
+  [data-v55-preview] .app-shell-content:has(> .v55-role-ui) { padding: 12px 13px 25px; }
+  [data-v55-preview] .v55-role-ui .role-head h1 { font-size: 26px; }
+  [data-v55-preview] .v55-role-ui .role-head p { font-size: 14px; }
+  [data-v55-preview] .v55-role-ui .role-steps { grid-template-columns: repeat(2, 1fr); }
+}

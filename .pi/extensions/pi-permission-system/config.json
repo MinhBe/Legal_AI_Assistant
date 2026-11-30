@@ -1,0 +1,50 @@
+{
+  "permission": {
+    "edit": "allow",
+    "write": "allow",
+    "bash": {
+      "*": "allow",
+      "git push*": "deny",
+      "git reset --hard*": "deny",
+      "git clean*": "deny",
+      "git rebase*": "ask",
+      "git filter-*": "deny",
+      "rm -rf*": "ask",
+      "docker compose down*": "ask",
+      "docker rm*": "ask",
+      "docker volume*": "ask",
+      "*.env*": "deny",
+      "*.dahl.env*": "deny",
+      "*keys/*": "deny",
+      "*auth.json*": "deny",
+      "*.env.example*": "allow",
+      "git stash*": "deny",
+      "git restore*": "deny",
+      "git checkout -- *": "deny",
+      "git checkout .*": "deny"
+    },
+    "path": {
+      "*": "allow",
+      "*.env": "deny",
+      "*.env.*": "deny",
+      ".env*": "deny",
+      "*/.env*": "deny",
+      "C:/Users/Admin/Documents/pi/keys": "deny",
+      "C:/Users/Admin/Documents/pi/keys/*": "deny",
+      "/c/Users/Admin/Documents/pi/keys": "deny",
+      "/c/Users/Admin/Documents/pi/keys/*": "deny",
+      "C:/Users/Admin/Documents/pi-dev/keys": "deny",
+      "C:/Users/Admin/Documents/pi-dev/keys/*": "deny",
+      "/c/Users/Admin/Documents/pi-dev/keys": "deny",
+      "/c/Users/Admin/Documents/pi-dev/keys/*": "deny",
+      "*/keys/*.keys": "deny",
+      "auth.json": "deny",
+      "*/auth.json": "deny",
+      "*/.dahl.env": "deny",
+      ".dahl.env": "deny",
+      "*/.env.example": "allow",
+      ".env.example": "allow"
+    },
+    "external_directory": "ask"
+  }
+}

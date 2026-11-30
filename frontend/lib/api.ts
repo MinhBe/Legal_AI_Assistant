@@ -54,12 +54,35 @@ export function authHeaders(): Record<string, string> {
   return headers;
 }
 
+/** Lựa chọn danh tính cho lời gọi; mặc định false để giữ nguyên hành vi cũ. */
+export type ApiOptions = {
+  /* Khách công khai (workspace Khách): chỉ X-Client-Id, không đọc token đăng nhập,
+     không gửi cookie. Dùng cho người dùng không mang phiên đăng nhập sản xuất. */
+  anonymous?: boolean;
+};
+
+/** Headers danh tính của khách công khai: đúng mã trình duyệt, không Authorization. */
+export function anonymousHeaders(): Record<string, string> {
+  return { "X-Client-Id": clientId() };
+}
+
 /** fetch có kèm Authorization + X-Client-Id; `path` là "/api/..." (hoặc URL tuyệt đối). */
-export function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+export function apiFetch(
+  path: string,
+  init: RequestInit = {},
+  opts: ApiOptions = {},
+): Promise<Response> {
   const url = path.startsWith("http") ? path : `${API_BASE}${path}`;
   const headers = new Headers(init.headers);
-  for (const [name, value] of Object.entries(authHeaders())) {
+  const identity = opts.anonymous ? anonymousHeaders() : authHeaders();
+  for (const [name, value] of Object.entries(identity)) {
     if (!headers.has(name)) headers.set(name, value);
+  }
+  if (opts.anonymous) {
+    // credentials: 'omit' thắng cả khi init có credentials riêng — không gửi cookie phiên.
+    // Bỏ Authorization do bên gọi tự đặt: khách công khai không bao giờ mang token đăng nhập.
+    headers.delete("Authorization");
+    return fetch(url, { ...init, headers, credentials: "omit" });
   }
   return fetch(url, { ...init, headers });
 }

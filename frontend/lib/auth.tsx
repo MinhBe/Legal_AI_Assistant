@@ -6,6 +6,7 @@ Quyền thật do máy chủ quyết định; ở đây chỉ để giao diện 
 */
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 
 import { apiFetch, setToken } from "@/lib/api";
@@ -33,7 +34,7 @@ type AuthValue = {
 
 const AuthContext = createContext<AuthValue | null>(null);
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+function AuthProviderInner({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User>(ANON);
   const [ready, setReady] = useState(false);
 
@@ -79,6 +80,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       {children}
     </AuthContext.Provider>
   );
+}
+
+/** Preview cục bộ không mount provider nên không có request `/api/auth/*`; route khác giữ nguyên. */
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  if (pathname === "/ui-preview") return <>{children}</>;
+  return <AuthProviderInner>{children}</AuthProviderInner>;
 }
 
 export function useAuth(): AuthValue {
