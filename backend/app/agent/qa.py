@@ -235,7 +235,7 @@ def _hit_domains(db, hits: list[dict]) -> dict[str, str]:
 
 def _issue_hits(
     db, issues: list[str], whole: list[dict], *, include_uploads: bool = False,
-    domains: list[str] | None = None,
+    domains: list[str] | None = None, as_of: date | None = None,
 ) -> list[dict]:
     """Mỗi vấn đề góp vài kết quả đầu, rồi tới kết quả của cả đoạn; bỏ trùng."""
     out: list[dict] = []
@@ -244,7 +244,7 @@ def _issue_hits(
     if domains:
         extra["domains"] = domains
     groups = [
-        search_nodes(db, q, top_k=_HITS_PER_ISSUE, **extra) for q in issues
+        search_nodes(db, q, top_k=_HITS_PER_ISSUE, as_of=as_of, **extra) for q in issues
     ] + [whole]
     for group in groups:
         for h in group:
@@ -263,15 +263,24 @@ _RETRY_LINE = (
 
 
 def _run_verify(result: dict, hits: list[dict], as_of: date) -> dict:
-    """Verifier (T5) chạy trên một phiên DB riêng; kho hỏng thì không chặn câu trả lời."""
-    db = SessionLocal()
+    """Unavailable verification must not be represented as a verified answer."""
+    db = None
     try:
-        return verify(db, result, hits, as_of)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("Verifier không chạy được: {}", exc)
-        return {"ok": True, "checked": 0, "problems": [], "dropped": []}
+        db = SessionLocal()
+        v = verify(db, result, hits, as_of)
+        if not v.get("checked"):
+            v.update(ok=False, status="NO_EVIDENCE")
+        else:
+            v["status"] = "VERIFIED" if v.get("ok") else "REJECTED"
+        return v
+    except Exception:  # do not log raw provider/database content
+        logger.warning("Verifier unavailable")
+        return {"ok": False, "status": "UNAVAILABLE", "checked": 0,
+                "problems": [{"check": "availability", "message": "Verifier unavailable"}],
+                "dropped": [h["node_id"] for h in hits if "node_id" in h]}
     finally:
-        db.close()
+        if db is not None:
+            db.close()
 
 
 def _retry_answer(router, messages: list[dict], hits: list[dict], v: dict, as_of: date):
@@ -344,7 +353,7 @@ def answer_with_citations(
         if issues is not None:
             yield ("step", {"name": "split", "label": "Đang tách các vấn đề pháp lý trong tình huống"})
             hits = _issue_hits(db, issues.result(), hits, include_uploads=use_uploads,
-                               domains=domains)
+                               domains=domains, as_of=event or today)
         upload_titles = _upload_hits(db, hits) if use_uploads else {}
         ext_domains = _hit_domains(db, hits)
     finally:
@@ -408,11 +417,18 @@ def answer_with_citations(
     if calcs:
         yield ("calc", {"items": calcs})
     v = _run_verify(result, hits, as_of)
-    if not v["ok"] and get_data_class() == "C":
+    if not v["ok"] and v.get("status") not in {"UNAVAILABLE", "NO_EVIDENCE"} and get_data_class() == "C":
         yield ("step", {"name": "verify", "label": "Đang kiểm tra lại căn cứ và hiệu lực"})
         better = call(_retry_answer, router, answer_messages, hits, v, as_of)
         if better:
             result, v = better
+
+    # Local candidate fix: do not disclose unverified legal answer text.
+    if not v.get("ok") or not v.get("checked"):
+        yield ("verifier", v)
+        yield ("token", {"text": REFUSAL})
+        yield ("done", {"uses_uploads": bool(upload_titles), "language": get_answer_lang()})
+        return
 
     # Hỗ trợ cả schema cũ (answer) lẫn schema mới (summary + sections)
     summary = (result.get("summary") or result.get("answer") or "").strip()

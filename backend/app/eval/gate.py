@@ -7,6 +7,7 @@ Mỗi chỉ số là một dict: value, n (số ca), n_reviewed (số ca đã du
 from __future__ import annotations
 
 import subprocess
+import math
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
@@ -192,6 +193,21 @@ def compare(current: dict[str, Any], baseline: dict[str, Any] | None) -> list[st
     """Danh sách lỗi cổng. Chuỗi rỗng nghĩa là đạt."""
     base = _metrics(baseline)
     fails: list[str] = []
+
+    # Required measurements cannot silently disappear from the comparator.
+    for label, source, names in (
+        ("current", current, ("recall@5", "recall@8", "mrr", "version_correct",
+                              "injection_block", "pii_leak", "upload_isolation")),
+        ("baseline", base, ("recall@5", "recall@8", "mrr", "injection_block")),
+    ):
+        for name in names:
+            row = source.get(name) or {}
+            val = row.get("value")
+            n = row.get("n")
+            if not isinstance(val, (int, float)) or not math.isfinite(val) or not isinstance(n, int) or n <= 0:
+                fails.append(f"INCOMPLETE {label}.{name}")
+    if fails:
+        return fails
 
     for name in ("recall@5", "recall@8", "mrr"):
         cur, old = current.get(name) or {}, base.get(name) or {}

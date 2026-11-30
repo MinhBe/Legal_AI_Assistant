@@ -11,6 +11,8 @@ Function có filesystem chỉ đọc và không cài underthesea/pickle cache.
 from __future__ import annotations
 
 import math
+import hashlib
+import json
 import pickle
 import threading
 from collections import Counter, defaultdict
@@ -70,14 +72,21 @@ class _Bm25:
 _TOKENS: dict[str, list[list[str]]] = {}
 
 
-def _doc_tokens(db, tokenizer: str) -> tuple[list[str], list[list[str]]]:
-    """Token của từng node, cache trong bộ nhớ và trên đĩa theo số node. Tách từ là phần
-    tốn thời gian nhất (underthesea), nên độc lập với k1/b — đổi k1/b không tách lại.
-
-    Bản demo chỉ dùng cache bộ nhớ: không đọc/ghi pickle, không stat, không tạo thư mục."""
-    rows = db.execute(text(
+def _content_rows(db):
+    return db.execute(text(
         "SELECT node_id, coalesce(heading,'') || ' ' || text FROM legal_node ORDER BY node_id")).all()
-    key = f"tok_{tokenizer}_{len(rows)}"
+
+
+def _content_fingerprint(rows):
+    payload = json.dumps([(str(r[0]), r[1]) for r in rows],
+                         ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _doc_tokens(db, tokenizer: str, rows=None) -> tuple[list[str], list[list[str]]]:
+    """Cache identity includes node IDs and content; equal counts are insufficient."""
+    rows = _content_rows(db) if rows is None else rows
+    key = f"tok_{tokenizer}_{_content_fingerprint(rows)}"
     if key in _TOKENS:
         return [r[0] for r in rows], _TOKENS[key]
     if settings.vercel_demo:
@@ -100,8 +109,8 @@ def _doc_tokens(db, tokenizer: str) -> tuple[list[str], list[list[str]]]:
     return [r[0] for r in rows], docs
 
 
-def _build(db, tokenizer: str) -> _Bm25:
-    ids, docs = _doc_tokens(db, tokenizer)
+def _build(db, tokenizer: str, rows=None) -> _Bm25:
+    ids, docs = _doc_tokens(db, tokenizer, rows)
     return _Bm25(ids, docs, settings.bm25_k1, settings.bm25_b)
 
 
@@ -109,11 +118,11 @@ def search_bm25(db, query: str, k: int, allowed: set[str] | None,
                 tokenizer: str | None = None) -> list[tuple[str, float]]:
     # Demo: luôn âm tiết, bỏ qua cấu hình/đối số underthesea (không có trong bundle).
     tok = "syllable" if settings.vercel_demo else (tokenizer or settings.bm25_tokenizer)
-    n = db.execute(text("SELECT count(*) FROM legal_node")).scalar() or 0
-    cache_key = f"{tok}:{n}:{settings.bm25_k1}:{settings.bm25_b}"
+    rows = _content_rows(db)
+    cache_key = f"{tok}:{_content_fingerprint(rows)}:{settings.bm25_k1}:{settings.bm25_b}"
     with _LOCK:
         if cache_key not in _INDEX:
             _INDEX.clear()
-            _INDEX[cache_key] = _build(db, tok)
+            _INDEX[cache_key] = _build(db, tok, rows)
         idx = _INDEX[cache_key]
     return idx.top(tokens(query, tok), k, allowed)
