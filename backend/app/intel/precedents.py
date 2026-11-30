@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from collections.abc import Callable
-from typing import Any
+from typing import Any, TYPE_CHECKING
 from urllib.parse import urlparse
 
 from loguru import logger
@@ -29,8 +29,9 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db.models import PrecedentCatalog
 from app.intel import sources
-from app.intel.fetch import Fetcher
-from app.upload import service as upload_service
+
+if TYPE_CHECKING:
+    from app.intel.fetch import Fetcher  # noqa: F401
 
 LIST_URL = "https://anle.toaan.gov.vn/webcenter/portal/anle/anle?selectedPage={page}&docType=AnLe"
 DETAIL_URL = "https://anle.toaan.gov.vn/webcenter/portal/anle/chitietanle?dDocName={key}"
@@ -183,8 +184,10 @@ def crawl(render: Render, fetcher: Fetcher, db: Session, max_pages: int = 10) ->
     return counts
 
 
-def fetch_texts(fetcher: Fetcher, db: Session) -> int:
+def fetch_texts(fetcher: "Fetcher", db: Session) -> int:
     """Tải toàn văn cho án lệ chưa có tệp: án lệ lao động trước, tối đa 10 tệp mỗi lượt."""
+    from app.upload import service as upload_service
+
     limit = max(int(get_settings().intel_fulltext_max_mb), 1) * 1024 * 1024
     rows = list(
         db.scalars(select(PrecedentCatalog).where(PrecedentCatalog.upload_id.is_(None))).all()

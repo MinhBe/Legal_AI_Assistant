@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from collections import deque
 from pathlib import Path
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import StreamingResponse
@@ -22,20 +24,25 @@ from app.auth import accounts as auth_accounts
 from app.auth import deps as auth
 from app.auth import quota, tokens
 from app.auth.roles import ROLES
+from app.gateway.classify import gate
 from app.gateway.pii import mask
 from app.config import get_settings
 from app.obs import metrics
 from app.db.base import SessionLocal, get_db
 from app.db.models import LegalDocument, LegalNode, ReviewCase, Thread
 from app.graph.builder import build_graph
-from app.intel import analyze as intel_analyze
+from typing import TYPE_CHECKING
+
 from app.intel import impact as intel_impact
-from app.intel import inbox as intel_inbox
-from app.intel import precedents as intel_precedents
-from app.intel import scheduler as intel_scheduler
 from app.intel import store as intel_store
 from app.intel import watchlist as intel_watchlist
-from app.llm.router import get_router
+
+if TYPE_CHECKING:
+    from app.intel import analyze as intel_analyze  # noqa: F401
+    from app.intel import inbox as intel_inbox  # noqa: F401
+    from app.intel import precedents as intel_precedents  # noqa: F401
+    from app.intel import scheduler as intel_scheduler  # noqa: F401
+from app.llm.router import DEMO_LLM_BUDGET_S, demo_deadline_scope, get_router
 from app.pv.library import LAYERS, load_library
 from app.pv.chat import run_pv_chat
 from app.pv.graph import build_pv_graph
@@ -54,6 +61,25 @@ REVIEW = [Depends(auth.require("review"))]
 UPLOAD = [Depends(auth.require("upload"))]
 DEV = [Depends(auth.require("dev"))]
 HISTORY = [Depends(auth.require_history)]
+
+# Giờ Việt Nam cho bản tin: hằng số thay cho scheduler.TZ (module đó không nạp ở bản online).
+_VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+
+
+def _demo_blocked() -> None:
+    """Trả 501 nếu chạy bản Vercel demo."""
+    if get_settings().vercel_demo:
+        raise HTTPException(status_code=501, detail="Chưa hỗ trợ trên bản online")
+
+
+# Thông báo dùng chung cho bản demo; không chứa cấu hình hay lỗi thô của SDK.
+_DEMO_501 = "Chưa hỗ trợ trên bản online"
+_DEMO_PII = (
+    "Bản online chỉ trả lời câu hỏi pháp luật chung, không hỗ trợ câu hỏi có dữ liệu cá nhân. "
+    "Vui lòng bỏ thông tin cá nhân rồi gửi lại."
+)
+_DEMO_NO_CLOUD = "Bản online đang thiếu tuyến mô hình trả lời. Vui lòng thử lại sau."
+_DEMO_LLM_ERROR = "Không nhận được câu trả lời từ mô hình. Vui lòng thử lại."
 
 
 # ---------- Health ----------
@@ -383,37 +409,67 @@ def chat(
     db: Session = Depends(get_db),
 ):
     history = [{"role": m.role, "content": m.content} for m in req.history]
+    settings = get_settings()
+    demo_mode = settings.vercel_demo
+    if demo_mode:
+        # Biến thể chat ngoài demo trả 501 trước khi đọc quota/pipeline/model.
+        if req.mode != "law" or req.use_uploads:
+            raise HTTPException(status_code=501, detail=_DEMO_501)
+        # Mức B (dữ liệu cá nhân) không được gửi lên mây; mức A đã bị chặn qua nhánh uploads.
+        if gate(req.message, history).data_class != "C":
+            raise HTTPException(status_code=422, detail=_DEMO_PII)
+        if settings.cloud_route() is None:
+            raise HTTPException(status_code=503, detail=_DEMO_NO_CLOUD)
     # Hạn mức ngày (AUTH1) tính trước khi mở luồng; quá hạn -> HTTP 429 ngay.
     remaining = quota.check_and_count(db, user)
     cloud_first = ROLES.get(user["role"], ROLES["anonymous"])["cloud_first"]
-    demo = req.demo and req.message.strip() in _demo_questions()
+    demo = not demo_mode and req.demo and req.message.strip() in _demo_questions()
     if demo:
         cloud_first = True  # không nạp mô hình trong máy cho buổi demo
 
     def gen():
         thread_id = req.thread_id or uuid.uuid4().hex
         yield sse("start", {"thread_id": thread_id, "remaining": remaining})
+        # Bản online: một ngân sách thời gian chung cho cả lượt, mỗi bước next() đặt lại
+        # ContextVar để luồng worker (metrics.submit) của router cùng thấy hạn chót.
+        deadline = time.monotonic() + DEMO_LLM_BUDGET_S if demo_mode else None
         ctx = None
         events: list[tuple[str, object]] = []
         failed = False
         try:
             ctx = metrics.start_request(
                 "chat", mode=req.mode, prompt_version=prompts.active_version("qa_answer"),
-                search_mode=get_settings().search_mode, question=req.message,
+                search_mode=settings.search_mode, question=req.message,
             )
-            for event, data in metrics.traced(
+            it = metrics.traced(
                 run_chat(
                     req.message, history, req.mode,
                     cloud_first=cloud_first, no_local=demo,
                     **{"use_uploads": True} if req.use_uploads else {},
                 ),
                 ctx,
-            ):
+            )
+            while True:
+                try:
+                    if deadline is None:
+                        event, data = next(it)
+                    else:
+                        with demo_deadline_scope(deadline):
+                            event, data = next(it)
+                except StopIteration:
+                    break
                 events.append((event, data))
                 yield sse(event, data)
         except Exception as exc:  # noqa: BLE001
             failed = True
-            yield sse("error", {"message": str(exc)})
+            if demo_mode:
+                logger.warning("Chat demo lỗi sau start: {}", exc)
+                yield sse("error", {"message": _DEMO_LLM_ERROR})
+            else:
+                yield sse("error", {"message": str(exc)})
+        # Bản online không tạo hồ sơ/ca duyệt hay phát ID hồ sơ từ chat demo.
+        if demo_mode:
+            return
         # Hồ sơ câu trả lời (T7): ghi sau khi luồng xong, hỏng thì bỏ qua, không làm gãy chat.
         if ctx is None or failed:
             return
@@ -670,6 +726,8 @@ def graph_route(
     """Knowledge graph quanh kết quả tra cứu. Cách dựng: app/graph/builder.py,
     chế độ ẩn pv: app/pv/graph.py. `doc_id`: xem đồ thị của một văn bản tải lên;
     `uploads`: cho phép văn bản đã duyệt lọt vào kết quả tra cứu."""
+    if get_settings().vercel_demo and (mode != "law" or uploads or (doc_id or "").strip()):
+        raise HTTPException(status_code=501, detail=_DEMO_501)
     if mode == "pv":
         return build_pv_graph(db, query, top_k)
     return build_graph(db, query, top_k, doc_id=doc_id, include_uploads=uploads)
@@ -1069,6 +1127,9 @@ def dev_logs(n: int = 100):
 @router.post("/api/intel/scan", status_code=202, dependencies=REVIEW)
 def intel_scan(background: BackgroundTasks):
     """Chạy một lượt quét tay ở luồng nền; 409 nếu đang có lượt khác."""
+    _demo_blocked()
+    from app.intel import scheduler as intel_scheduler
+
     if intel_scheduler.is_running():
         raise HTTPException(status_code=409, detail="Đang có vòng quét chạy")
     background.add_task(intel_scheduler.run_scan, "manual")
@@ -1078,18 +1139,27 @@ def intel_scan(background: BackgroundTasks):
 @router.get("/api/intel/status", dependencies=REVIEW)
 def intel_status():
     """Chu kỳ quét tự động và mốc quét kế tiếp."""
+    _demo_blocked()
+    from app.intel import scheduler as intel_scheduler
+
     return intel_scheduler.status()
 
 
 @router.get("/api/intel/inbox", dependencies=REVIEW)
 def intel_inbox_status():
     """Thư mục inbox (LI4): tệp đang chờ, lượt quét gần nhất và 50 kết quả cuối."""
+    _demo_blocked()
+    from app.intel import inbox as intel_inbox
+
     return intel_inbox.status(get_settings().inbox_dir)
 
 
 @router.post("/api/intel/inbox/scan", dependencies=REVIEW)
 def intel_inbox_scan(db: Session = Depends(get_db)):
     """Quét thư mục inbox ngay (đồng bộ; mỗi lượt chỉ vài tệp)."""
+    _demo_blocked()
+    from app.intel import inbox as intel_inbox
+
     counts = intel_inbox.scan_inbox(db, get_settings().inbox_dir)
     return {**intel_inbox.status(get_settings().inbox_dir), "counts": counts}
 
@@ -1145,6 +1215,9 @@ def intel_ignore(
 @router.post("/api/intel/items/{item_id}/analyse")
 def intel_analyse(item_id: str, db: Session = Depends(get_db), _=Depends(auth.require("review"))):
     """Phân tích lại một tin (ví dụ sau khi đã có toàn văn)."""
+    _demo_blocked()
+    from app.intel import analyze as intel_analyze
+
     item = _intel_item_or_404(db, item_id)
     ok = intel_analyze.analyse(db, item)
     db.refresh(item)
@@ -1202,14 +1275,14 @@ def intel_digest(days: int = 7, db: Session = Depends(get_db)):
     """Bản tin theo ngày (giờ Việt Nam), ngày mới nhất trước, ảnh hưởng cao trước trong ngày."""
     from datetime import datetime, timedelta
 
-    since = datetime.now(intel_scheduler.TZ) - timedelta(days=max(1, min(days, 90)))
+    since = datetime.now(_VN_TZ) - timedelta(days=max(1, min(days, 90)))
     numbers = intel_watchlist.corpus_numbers(db)
     by_day: dict[str, list[dict]] = {}
     for item in intel_store.items(db, limit=500):
         if item.first_seen is None or item.first_seen < since:
             continue
         analysis = _item_analysis(item)
-        day = item.first_seen.astimezone(intel_scheduler.TZ).date().isoformat()
+        day = item.first_seen.astimezone(_VN_TZ).date().isoformat()
         by_day.setdefault(day, []).append(_intel_brief(db, item, analysis, numbers))
     for rows in by_day.values():
         rows.sort(key=lambda row: _IMPACT_RANK.get(str(row["impact"]), 3))
@@ -1220,6 +1293,8 @@ def intel_digest(days: int = 7, db: Session = Depends(get_db)):
 @router.get("/api/intel/precedents", dependencies=REVIEW)
 def intel_precedents_list(limit: int = 500, db: Session = Depends(get_db)):
     """Danh mục án lệ công khai của anle.toaan.gov.vn, kèm trạng thái và tệp toàn văn."""
+    from app.intel import precedents as intel_precedents
+
     return [
         intel_precedents.catalog_dict(row)
         for row in intel_precedents.rows(db, max(1, min(limit, 1000)))
@@ -1229,6 +1304,9 @@ def intel_precedents_list(limit: int = 500, db: Session = Depends(get_db)):
 @router.post("/api/intel/precedents/crawl", status_code=202, dependencies=REVIEW)
 def intel_precedents_crawl(background: BackgroundTasks):
     """Quét lại danh mục án lệ ở luồng nền; 409 nếu đang có lượt khác."""
+    _demo_blocked()
+    from app.intel import scheduler as intel_scheduler
+
     if intel_scheduler.is_running():
         raise HTTPException(status_code=409, detail="Đang có vòng quét chạy")
     background.add_task(intel_scheduler.run_catalog, "catalog-manual")

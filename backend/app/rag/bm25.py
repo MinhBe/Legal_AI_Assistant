@@ -3,6 +3,9 @@
 Kho khoảng 3.000 node nên chấm điểm toàn kho mỗi câu hỏi chỉ mất vài mili giây.
 Tách từ underthesea cho cả kho mất vài chục giây, nên chỉ mục được lưu vào
 data/cache và chỉ dựng lại khi số node hoặc tham số đổi.
+
+Bản Vercel (VERCEL_DEMO=true) luôn tách theo âm tiết và chỉ cache trong bộ nhớ:
+Function có filesystem chỉ đọc và không cài underthesea/pickle cache.
 """
 
 from __future__ import annotations
@@ -69,12 +72,19 @@ _TOKENS: dict[str, list[list[str]]] = {}
 
 def _doc_tokens(db, tokenizer: str) -> tuple[list[str], list[list[str]]]:
     """Token của từng node, cache trong bộ nhớ và trên đĩa theo số node. Tách từ là phần
-    tốn thời gian nhất (underthesea), nên độc lập với k1/b — đổi k1/b không tách lại."""
+    tốn thời gian nhất (underthesea), nên độc lập với k1/b — đổi k1/b không tách lại.
+
+    Bản demo chỉ dùng cache bộ nhớ: không đọc/ghi pickle, không stat, không tạo thư mục."""
     rows = db.execute(text(
         "SELECT node_id, coalesce(heading,'') || ' ' || text FROM legal_node ORDER BY node_id")).all()
     key = f"tok_{tokenizer}_{len(rows)}"
     if key in _TOKENS:
         return [r[0] for r in rows], _TOKENS[key]
+    if settings.vercel_demo:
+        docs = [tokens(r[1], tokenizer) for r in rows]
+        _TOKENS.clear()
+        _TOKENS[key] = docs
+        return [r[0] for r in rows], docs
     path = _CACHE_DIR / f"{key}.pkl"
     if path.exists():
         with path.open("rb") as f:
@@ -97,7 +107,8 @@ def _build(db, tokenizer: str) -> _Bm25:
 
 def search_bm25(db, query: str, k: int, allowed: set[str] | None,
                 tokenizer: str | None = None) -> list[tuple[str, float]]:
-    tok = tokenizer or settings.bm25_tokenizer
+    # Demo: luôn âm tiết, bỏ qua cấu hình/đối số underthesea (không có trong bundle).
+    tok = "syllable" if settings.vercel_demo else (tokenizer or settings.bm25_tokenizer)
     n = db.execute(text("SELECT count(*) FROM legal_node")).scalar() or 0
     cache_key = f"{tok}:{n}:{settings.bm25_k1}:{settings.bm25_b}"
     with _LOCK:

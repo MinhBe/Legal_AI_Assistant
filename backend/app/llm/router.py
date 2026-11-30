@@ -27,6 +27,8 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -92,6 +94,47 @@ _LOCAL_DOWN = (
     "Mô hình chạy trong máy chưa sẵn sàng (kiểm tra OLLAMA_BASE_URL), "
     "nên câu hỏi mức A/B không được gửi ra nhà cung cấp bên ngoài."
 )
+
+
+# ---- bản online (VERCEL_DEMO): chỉ mức C qua tuyến đám mây, ngân sách thời gian chung ----
+# maxDuration của Function là 60 s; để 40 s cho LLM, phần còn lại cho truy hồi và SSE.
+DEMO_LLM_BUDGET_S = 40.0
+_DEMO_KEY_RR = 0  # vị trí xoay vòng key cho nhánh demo
+_DEMO_DEADLINE: ContextVar[float | None] = ContextVar("demo_deadline", default=None)
+
+# Thông báo tiếng Việt, không chứa cấu hình, key hay lỗi thô của SDK.
+_DEMO_LEVEL = (
+    "Bản online chỉ trả lời câu hỏi pháp luật chung, không xử lý dữ liệu cá nhân "
+    "hay văn bản tải lên."
+)
+_DEMO_NO_CLOUD = "Bản online đang thiếu tuyến mô hình trả lời. Vui lòng thử lại sau."
+_DEMO_OUT_OF_TIME = "Đã hết thời gian chờ mô hình cho lượt này. Vui lòng thử lại."
+_DEMO_FAILED = "Không nhận được câu trả lời từ mô hình. Vui lòng thử lại."
+_DEMO_SCRIPT = "Mô hình trả lời sai ngôn ngữ. Vui lòng thử lại."
+
+
+def _now() -> float:
+    """Đồng hồ monotonic của bản demo (test thay bằng đồng hồ giả)."""
+    return time.monotonic()
+
+
+@contextmanager
+def demo_deadline_scope(deadline: float | None):
+    """Đặt hạn chót monotonic cho mọi lời gọi LLM trong ngữ cảnh hiện tại.
+
+    Đặt quanh từng `next()` của generator chat để luồng worker (`metrics.submit` chép
+    ContextVar) cũng thấy cùng một hạn chót."""
+    token = _DEMO_DEADLINE.set(deadline)
+    try:
+        yield
+    finally:
+        _DEMO_DEADLINE.reset(token)
+
+
+def demo_remaining() -> float:
+    """Số giây LLM còn lại của lượt; chưa đặt hạn chót thì dùng trọn ngân sách."""
+    deadline = _DEMO_DEADLINE.get()
+    return DEMO_LLM_BUDGET_S if deadline is None else deadline - _now()
 
 
 def _probe_local() -> bool:
@@ -320,6 +363,9 @@ class LLMRouter:
         return self.available_providers().get(provider, False)
 
     def available_providers(self) -> dict[str, bool]:
+        if settings.vercel_demo:
+            # Bản online không có mô hình trong máy: không dò Ollama, không đua legacy.
+            return {"local": False, "cloud": settings.cloud_route() is not None}
         providers = {"local": local_reachable(), "cloud": settings.cloud_route() is not None}
         if settings.gemini_for_c:
             providers["gemini"] = bool(self._gemini_keys)
@@ -400,6 +446,13 @@ class LLMRouter:
     ) -> LLMResult:
         """Gọi theo kế hoạch của task. `parse` (nếu có) chạy trên câu trả lời; lỗi
         parse tính như lỗi nhà cung cấp, nên cuộc đua Dahl chỉ nhận kết quả parse được."""
+        if settings.vercel_demo:  # bản online: một model/key, không legacy race, không Ollama
+            res = self._demo_chat(messages, temperature, max_tokens, task=task)
+            if parse:
+                res.data = parse(res.text)
+            metrics.mark_winner(res.call_id)
+            self.last_provider = f"{res.provider}:{res.model}"
+            return res
         plan = self._plan(task)
         if not plan:
             raise LLMError(
@@ -435,6 +488,53 @@ class LLMRouter:
         if get_data_class() in ("A", "B"):
             raise LocalModelUnavailable(_LOCAL_DOWN) from last_exc
         raise LLMError(f"Mọi nhà cung cấp đều lỗi: {last_exc}")
+
+    def _demo_chat(self, messages: list[dict[str, str]], temperature: float,
+                   max_tokens: int | None, task: str = "answer") -> LLMResult:
+        """Nhánh VERCEL_DEMO: mức C đi đúng một lời gọi qua tuyến gateway `cloud_route()`.
+
+        Không probe/gọi Ollama, không retry, không đổi model hay key. Trước mỗi lời gọi kiểm
+        ngân sách chung; timeout SDK không lớn hơn `min(CLOUD_LLM_TIMEOUT, thời gian còn lại)`."""
+        if get_data_class() in ("A", "B"):
+            raise LocalModelUnavailable(_DEMO_LEVEL)
+        route = settings.cloud_route()
+        if route is None:
+            raise LLMError(_DEMO_NO_CLOUD)
+        remaining = demo_remaining()
+        if remaining <= 0:
+            raise LLMError(_DEMO_OUT_OF_TIME)
+        extra = {"reasoning_effort": route.reasoning_effort} if route.reasoning_effort else None
+        # Minh 24/11: một key bị 429 thì chuyển key kế (xoay vòng theo lượt gọi), trong ngân sách thời gian.
+        keys = list(route.api_keys)
+        global _DEMO_KEY_RR
+        start = _DEMO_KEY_RR % len(keys)
+        _DEMO_KEY_RR += 1
+        res = None
+        # 429 thường theo model (mọi key cùng bị): hết key thì sang model dự phòng
+        attempts = [(m, keys[(start + i) % len(keys)]) for m in route.models for i in range(min(len(keys), 3))]
+        for i, (model, key) in enumerate(attempts):
+            remaining = demo_remaining()
+            if remaining <= 1:
+                break
+            try:
+                res = self._call_openai(
+                    "cloud", route.base_url, key, model, messages,
+                    temperature, max(max_tokens or 0, route.min_tokens) or None, task=task,
+                    timeout=min(settings.cloud_llm_timeout, remaining), extra_body=extra, retry=False,
+                )
+                break
+            except Exception as exc:  # noqa: BLE001 — không để lỗi thô của SDK lọt ra SSE
+                name = type(exc).__name__
+                logger.warning("LLM demo lỗi ({} lần {}): {}", model, i, name)
+                if name not in ("RateLimitError", "AuthenticationError", "PermissionDeniedError", "APITimeoutError", "InternalServerError"):
+                    raise LLMError(_DEMO_FAILED) from exc
+        if res is None:
+            raise LLMError(_DEMO_FAILED)
+        if not res.text:
+            raise LLMError(_DEMO_FAILED)
+        if _wrong_script(res.text):
+            raise LLMError(_DEMO_SCRIPT)
+        return res
 
     def _call(self, provider, model, messages, temperature, max_tokens, task: str = "answer") -> LLMResult:
         if provider == "claude":
@@ -669,6 +769,8 @@ class LLMRouter:
         self, messages: list[dict[str, str]], *, task: str = "answer", temperature: float = 0.0
     ) -> dict:
         """Gọi LLM và parse JSON. Retry nhích nhiệt độ khi JSON hỏng."""
+        if settings.vercel_demo:  # bản online không lặp lời gọi khi JSON hỏng
+            return self.chat(messages, task=task, temperature=temperature, parse=parse_json).data
         for attempt in range(3):
             temp = temperature if attempt == 0 else 0.5
             try:
@@ -685,6 +787,10 @@ class LLMRouter:
         task: str = "answer",
         temperature: float = 0.2,
     ) -> Iterator[str]:
+        if settings.vercel_demo:
+            # Một kết quả từ cùng đường gọi đám mây; không stream SDK, không fallback.
+            yield self._demo_chat(messages, temperature, None, task=task).text
+            return
         plan = self._plan(task)
         if not plan:
             raise LLMError(

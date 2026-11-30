@@ -12,8 +12,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         tesseract-ocr tesseract-ocr-vie \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# requirements.txt chỉ còn phần serverless (dùng cho Vercel); phần local nằm trong
+# requirements-local.txt và `-r requirements.txt`. Ảnh legacy (Dockerfile.demo,
+# Dockerfile.space) vẫn đọc requirements.txt + requirements-ml.txt: muốn rebuild các ảnh
+# đó thì thêm requirements-local.txt trước (ngoài phạm vi, chưa kiểm lại).
+COPY requirements.txt requirements-local.txt ./
+RUN pip install --no-cache-dir -r requirements-local.txt
 
 # AU1: chép lời ghi âm/video trong máy (Minh đồng ý cài 16/11/2026). Lớp riêng, đặt sau
 # requirements để lớp torch đã cache không phải cài lại. Model whisper tải lúc dùng lần đầu

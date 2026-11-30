@@ -29,6 +29,17 @@ def hash_password(password: str, salt: str) -> str:
     ).hex()
 
 
+def create_user(db: Session, username: str, password: str, role: str) -> AppUser:
+    """Thêm một tài khoản mới (băm PBKDF2 + muối mới) vào session; không commit.
+
+    Dùng cho bootstrap ngoài Function (bản Vercel) để không đi qua `seed` của ACCOUNTS.
+    """
+    salt = secrets.token_hex(16)
+    row = AppUser(username=username, role=role, salt=salt, pw_hash=hash_password(password, salt))
+    db.add(row)
+    return row
+
+
 def seed(db: Session) -> None:
     """Tạo tài khoản còn thiếu; đổi vai trò khi roles.py đã đổi."""
     changed = False

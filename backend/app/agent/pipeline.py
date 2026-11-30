@@ -14,7 +14,7 @@ from loguru import logger
 from sqlalchemy import text
 
 from app.agent.followup import CHARS_PER_TOKEN, MAX_QUESTION_TOKENS, est_tokens
-from app.agent.guard import REDIRECT, looks_like_injection
+from app.agent.guard import REDIRECT, discrimination, looks_like_injection
 from app.agent.lang import choose_reading, detect, is_unaccented
 from app.db.base import SessionLocal
 from app.gateway.classify import gate
@@ -105,6 +105,13 @@ def run_chat(
         logger.warning("Chặn câu chèn lệnh: {!r}", message[:200])
         yield ("token", {"text": REDIRECT})
         yield ("done", {"category": "injection"})
+        return
+    disc = discrimination(message)
+    if disc:  # Minh 24/11: nói rõ là sai luật, rồi đề xuất câu hỏi hợp pháp để người dùng duyệt
+        logger.info("Câu yêu cầu phân biệt đối xử: {!r}", message[:200])
+        yield ("token", {"text": disc["text"]})
+        yield ("suggest_rewrite", {"original": message, "suggested": disc["suggested"], "reason": disc["reason"]})
+        yield ("done", {"category": "discrimination"})
         return
     lang = detect(message)  # câu gốc, trước khi che PII
     question = g.message

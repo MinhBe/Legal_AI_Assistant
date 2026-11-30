@@ -174,6 +174,9 @@ class Settings(BaseSettings):
     # Giá tham chiếu để quy đổi chi phí (USD / 1 triệu token). {} = không tính chi phí.
     llm_prices_json: str = "{}"
 
+    # Vercel demo: khi true, bỏ qua OCR/ML/crawler, DDL, seed, warm-up, scheduler.
+    vercel_demo: bool = False
+
     # Tin pháp luật mới (LI1, LI2): quét danh sách văn bản mới theo nhịp cố định, phân tích bằng
     # Dahl, tải toàn văn công khai của tin đáng đọc trước.
     intel_enabled: bool = True

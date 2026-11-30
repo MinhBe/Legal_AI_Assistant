@@ -1,5 +1,8 @@
+# Manifest nhẹ cho Vercel Function (Root Directory `backend/`, entry `api/index.py`).
+# Không cài OCR/ML/crawler: bản online không dùng upload/OCR, STT, án lệ vector hay MCP.
+# Phần chỉ dùng trên máy local/desktop nằm ở requirements-local.txt; Dockerfile local cài
+# manifest đó (bao gồm file này).
 fastapi>=0.115
-uvicorn[standard]>=0.30
 pydantic>=2.7
 pydantic-settings>=2.3
 python-dotenv>=1.0
@@ -10,21 +13,5 @@ SQLAlchemy>=2.0
 pgvector>=0.3
 openai>=1.40
 anthropic>=0.34
-langgraph>=0.2
-langgraph-checkpoint-postgres>=1.0
 python-docx>=1.1
-duckdb>=1.0
-# Embedding + rerank model thật (M2). Kéo theo torch — ảnh nặng nhưng để index
-# vector ổn định, không phụ thuộc API ngoài.
-sentence-transformers>=3.0
-
-underthesea>=6.8
-langfuse>=2.50,<3
-
-# Tải tài liệu lên + OCR (upload-ocr-kg-plan, U1)
 python-multipart>=0.0.20
-pypdfium2>=5.0
-pillow>=11.0
-
-# Máy chủ MCP chỉ-đọc (app/mcp_server); hỗ trợ cả mcp 1.x FastMCP và 2.x MCPServer
-mcp>=1.10

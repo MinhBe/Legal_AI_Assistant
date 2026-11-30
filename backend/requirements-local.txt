@@ -1,0 +1,18 @@
+# Phần chỉ dùng trên máy local/desktop: OCR/PDF, model embedding/rerank (torch), crawler
+# (Playwright/Chromium cài trong Dockerfile), STT (faster-whisper cài riêng trong
+# Dockerfile), LangGraph/DuckDB, Langfuse, MCP và Uvicorn.
+#   pip install -r requirements-local.txt   # Dockerfile local cài manifest này
+# Consumer cũ ngoài phạm vi (chưa cập nhật, cần thêm file này trước khi rebuild):
+#   backend/Dockerfile.demo, backend/Dockerfile.space
+-r requirements.txt
+
+uvicorn[standard]>=0.30
+sentence-transformers>=3.0
+underthesea>=6.8
+langgraph>=0.2
+langgraph-checkpoint-postgres>=1.0
+duckdb>=1.0
+langfuse>=2.50,<3
+pypdfium2>=5.0
+pillow>=11.0
+mcp>=1.10

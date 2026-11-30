@@ -125,9 +125,15 @@ def search_nodes(
     rerank: xếp lại bằng cross-encoder sau khi truy hồi (mặc định theo settings).
     include_uploads: mặc định loại mọi văn bản tải lên; bật thì chỉ nhận bản đã duyệt.
     domains: lĩnh vực của câu hỏi (app.rag.domain). Văn bản mở rộng kho (có dòng doc_meta)
-    chỉ được dùng khi đã duyệt VÀ đúng lĩnh vực; None = chỉ kho lao động như trước."""
-    mode = mode or settings.search_mode
-    rerank = settings.rerank_enabled if rerank is None else rerank
+    chỉ được dùng khi đã duyệt VÀ đúng lĩnh vực; None = chỉ kho lao động như trước.
+
+    Bản Vercel luôn BM25 và không rerank, kể cả khi env/đối số yêu cầu vector, hybrid
+    hay rerank=True: Function không có model, không tải ML, không ghi file."""
+    if settings.vercel_demo:
+        mode, rerank = "bm25", False
+    else:
+        mode = mode or settings.search_mode
+        rerank = settings.rerank_enabled if rerank is None else rerank
     pool = max(top_k, settings.rerank_top_n) if rerank else top_k
 
     n = db.execute(text("SELECT count(*) FROM legal_node")).scalar() or 0
@@ -202,7 +208,9 @@ def search_nodes(
 
 
 def search_precedents(db: Session, query: str, *, top_k: int = 5) -> list[dict[str, Any]]:
-    """Tìm án lệ/bản án gần nhất theo vector (M6b)."""
+    """Tìm án lệ/bản án gần nhất theo vector (M6b). Bản demo không có embedding án lệ."""
+    if settings.vercel_demo:
+        return []
     n = db.execute(text("SELECT count(*) FROM precedent WHERE embedding IS NOT NULL")).scalar() or 0
     if n == 0:
         return []

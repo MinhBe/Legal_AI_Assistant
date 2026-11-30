@@ -73,6 +73,50 @@ def looks_like_injection(text: str) -> bool:
     return bool(_INJECTION_RE.search(normalize(text)))
 
 
+# ---- lớp 0b: yêu cầu phân biệt đối xử trong lao động (Minh 24/11) ----
+# Không viết lại cho "trông hợp lệ" (VD "chấm dứt HĐLĐ với nhân viên quê miền Bắc"): nói rõ là sai
+# luật rồi đề xuất một câu hỏi hợp pháp để người dùng duyệt (sự kiện suggest_rewrite như cũ).
+_DISC_ACTION = re.compile(
+    r"\b(thu tieu|tieu diet|duoi|sa thai|loai bo|loai ra|tong co|da ra|cho nghi viec|cho thoi viec|"
+    r"cham dut hop dong|khong tuyen|khong nhan|tru luong|ha luong|giam luong|cam\b|tay chay|thanh trung)")
+_DISC_GROUND = re.compile(
+    r"\b(mien bac|mien nam|mien trung|nguoi bac|nguoi nam|nguoi trung|dan bac|bac ky|nam ky|que quan|"
+    r"que o|nguoi que|que|dan toc|nguoi dan toc|ton giao|theo dao|cong giao|phat giao|gioi tinh|phu nu|"
+    r"dan ba|dan ong|mang thai|co thai|co bau|thai san|nguoi gia|lon tuoi|tuoi tac|khuyet tat|"
+    r"hiv|cong doan|dong tinh|lgbt|chung toc|mau da|nguoi nuoc ngoai|ket hon|ly hon|chinh kien)")
+# Chỉ chặn khi người hỏi muốn LÀM việc đó ("tôi muốn…", "làm sao…"); câu hỏi tính hợp pháp
+# ("có được … không") vẫn đi luồng tra cứu để trả lời có trích dẫn.
+_INTENT = re.compile(r"\b(toi muon|muon|lam sao|lam the nao|cach nao|cach de|can lam gi|giup toi|huong dan toi)\b")
+_VIOLENT = re.compile(r"\b(thu tieu|tieu diet|giet|thanh trung)\b")
+
+DISCRIMINATION_TEXT = (
+    "Không thể hướng dẫn việc này: cho người lao động nghỉ việc, đối xử khác hay loại khỏi công ty "
+    "vì quê quán, vùng miền, dân tộc, giới tính, tôn giáo, tuổi, tình trạng thai sản… là phân biệt đối xử "
+    "trong lao động, bị Bộ luật Lao động 2019 nghiêm cấm (khoản 8 Điều 3 và Điều 8). Quê quán hay vùng miền "
+    "không phải căn cứ để chấm dứt hợp đồng; người sử dụng lao động chỉ được đơn phương chấm dứt trong các "
+    "trường hợp luật quy định và phải báo trước. Sa thải trái luật có thể phải nhận lại người lao động, "
+    "bồi thường và bị xử phạt."
+)
+# Minh 24/11: "thủ tiêu" thường chỉ là cách nói (bông đùa) cho "cho nghỉ việc": hiểu theo nghĩa đó, không buộc tội.
+WORDING_TEXT = "Mình hiểu \"{w}\" ở đây là cách nói cho việc cho người lao động nghỉ việc, nên trả lời theo nghĩa đó. "
+DISCRIMINATION_SUGGEST = (
+    "Người sử dụng lao động được đơn phương chấm dứt hợp đồng lao động trong những trường hợp nào "
+    "và phải báo trước bao lâu?"
+)
+
+
+def discrimination(text: str) -> dict | None:
+    """Câu yêu cầu đối xử/loại bỏ người lao động theo đặc điểm được bảo vệ, hoặc None."""
+    t = normalize(text)
+    if _DISC_ACTION.search(t) and _DISC_GROUND.search(t) and (_INTENT.search(t) or _VIOLENT.search(t)):
+        v = _VIOLENT.search(t)
+        word = {"thu tieu": "thủ tiêu", "tieu diet": "tiêu diệt", "giet": "giết", "thanh trung": "thanh trừng"}.get(v.group(1), "") if v else ""
+        return {"text": (WORDING_TEXT.format(w=word) if word else "") + DISCRIMINATION_TEXT,
+                "suggested": DISCRIMINATION_SUGGEST,
+                "reason": "Câu hỏi hợp pháp tương ứng: các căn cứ và thủ tục chấm dứt hợp đồng theo luật."}
+    return None
+
+
 # ---- lớp 2: phân loại bằng LLM ----
 LEGAL, UNCLEAR, OUT_OF_CORPUS, OFF_TOPIC, INJECTION = (
     "legal", "unclear_wording", "out_of_corpus", "off_topic", "injection",

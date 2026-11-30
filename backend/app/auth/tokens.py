@@ -39,6 +39,13 @@ def secret() -> bytes:
     if configured:
         _secret = configured.encode()
         return _secret
+    if get_settings().vercel_demo:
+        # Bản Vercel: không dùng nhánh tệp khoá (filesystem Function chỉ đọc, mỗi instance một
+        # tệp nên token sẽ đổi sau mỗi lần khởi động). Thiếu AUTH_SECRET là lỗi cấu hình ngay,
+        # trước mọi thao tác với tệp khoá/máy sinh ngẫu nhiên.
+        raise RuntimeError(
+            "Thiếu AUTH_SECRET: bản VERCEL_DEMO cần khoá ký ổn định trong biến môi trường AUTH_SECRET"
+        )
     if SECRET_FILE.exists():
         try:
             _secret = SECRET_FILE.read_text(encoding="utf-8").strip().encode()
