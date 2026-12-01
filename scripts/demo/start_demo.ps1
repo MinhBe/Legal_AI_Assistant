@@ -27,6 +27,11 @@ else { Write-Warning 'Langfuse chưa lên; demo vẫn chạy, trace chỉ ghi JS
 
 # 3. API demo
 $env:DEMO_MODE = 'true'; $env:AGENTIC_DEMO_LOCAL = '1'; $env:DEMO_LANGFUSE_LOCAL = 'true'
+# LLM: gateway DAHL với thư mục key ngoài repo (router xoay key); GLM-5.3-Flash nhanh nhất khi đo.
+if (-not $env:DEMO_LLM_KEYS_DIR) { $env:DEMO_LLM_KEYS_DIR = 'C:\Users\Admin\Documents\RAG\RAG\keys' }
+if (-not $env:CLOUD_LLM_MODEL) { $env:CLOUD_LLM_MODEL = 'zai-org/GLM-5.3-Flash' }
+if (-not $env:CLOUD_LLM_FALLBACK_MODELS) { $env:CLOUD_LLM_FALLBACK_MODELS = 'MiniMaxAI/MiniMax-M2.7' }
+if (-not $env:CLOUD_LLM_TIMEOUT) { $env:CLOUD_LLM_TIMEOUT = '90' }
 $env:QDRANT_URL = 'http://127.0.0.1:6333'; Remove-Item Env:QDRANT_PATH -ErrorAction SilentlyContinue
 $backend = Join-Path $repo 'backend'
 Start-Process -FilePath $py -WorkingDirectory $backend -WindowStyle Hidden `
