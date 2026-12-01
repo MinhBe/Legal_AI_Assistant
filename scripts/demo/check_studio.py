@@ -1,11 +1,5 @@
 """Kiểm chứng hai graph và checkpoint qua API local, không cần tài khoản."""
-import sys
-from pathlib import Path
-
 import httpx
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
-from app.agentic_demo.graph import DemoGraphs
 
 
 def main():
@@ -21,7 +15,7 @@ def main():
         assert names == ["chat", "draft"]
         thread = request("POST", "/threads", json={})["thread_id"]
         path = f"/threads/{thread}"
-        payload = DemoGraphs._input("Thời gian thử việc tối đa là bao lâu?", "studio-demo")
+        payload = {"messages": [{"role": "user", "content": "Thời gian thử việc tối đa là bao lâu?"}]}
         request("POST", f"{path}/runs/wait", json={"assistant_id": "chat", "input": payload})
         state = request("GET", f"{path}/state")
         history = request("POST", f"{path}/history", json={"limit": 20})

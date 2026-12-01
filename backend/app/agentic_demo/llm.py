@@ -1,12 +1,18 @@
-"""Dùng ChatOpenAI với tuyến hiện có, giữ cả cache usage riêng của provider."""
+"""Dùng ChatOpenAI cho Kaggle Unicorn → DAHL → Space, giữ usage riêng của provider."""
 import os
 from functools import lru_cache
 from typing import Literal
 
+import httpx
+from langchain_core.runnables import RunnableConfig, RunnableLambda
 from langchain_openai import ChatOpenAI
+from openai import APIStatusError, APITimeoutError
+from pydantic import Field
 
 from app.config import Settings
 from app.llm.router import _usage, strip_think
+
+from .llm_routing import KaggleFirstChat, safe_base_url
 
 
 def _first_reported(*values):
@@ -37,17 +43,15 @@ def _provider_settings():
     return Settings(_env_file=None, cloud_llm_keys_dir=os.getenv("DEMO_LLM_KEYS_DIR", ""), **extra)
 
 
-def _reject_paid_deepseek(route):
-    """Minh không dùng DeepSeek API trả phí: chặn tuyến DeepSeek trực tiếp (fallback cũ của
-    cloud_route khi thiếu key DAHL). Model DeepSeek qua gateway DAHL vẫn được."""
-    from urllib.parse import urlsplit
-
-    host = (urlsplit(route.base_url).hostname or "").lower()
-    if host.endswith("deepseek.com") and os.getenv("DEMO_ALLOW_DEEPSEEK", "").lower() != "true":
-        raise RuntimeError("Tuyến DeepSeek trả phí bị tắt cho demo; đặt DAHL_API_KEY hoặc DEMO_LLM_LOCAL_ONLY=true.")
+def _validated_url(value, *, space=False):
+    return safe_base_url(value, require_v1=space)
 
 
 class DemoChatOpenAI(ChatOpenAI):
+    http_client: httpx.Client | None = Field(default_factory=lambda: httpx.Client(follow_redirects=False), exclude=True)
+    http_async_client: httpx.AsyncClient | None = Field(
+        default_factory=lambda: httpx.AsyncClient(follow_redirects=False), exclude=True)
+
     def _create_chat_result(self, response, generation_info=None):
         result = super()._create_chat_result(response, generation_info)
         if not isinstance(response, dict):
@@ -63,6 +67,7 @@ class DemoChatOpenAI(ChatOpenAI):
         for generation in result.generations:
             message = generation.message
             message.response_metadata["demo_usage"] = usage
+            message.response_metadata.update(self.metadata or {})
             if isinstance(message.content, str):
                 message.content = strip_think(message.content)
         return result
@@ -87,11 +92,85 @@ LOCAL_MODELS = {"base": "qwen2.5:7b", "finetuned": "lawvn-v1a:latest"}
 @lru_cache(maxsize=2)
 def local_chat_model(choice: ModelChoice):
     return DemoChatOpenAI(model=LOCAL_MODELS[choice], api_key="ollama",
-                          base_url=os.getenv("OLLAMA_BASE_URL") or "http://127.0.0.1:11434/v1",
+                          base_url=_validated_url(os.getenv("OLLAMA_BASE_URL") or "http://127.0.0.1:11434/v1"),
                           timeout=120, temperature=0, max_tokens=1500, max_retries=0, use_responses_api=False)
 
 
+def _space_model(required):
+    url = os.getenv("DEMO_FALLBACK_LLM_URL", "").strip()
+    model = os.getenv("DEMO_FALLBACK_LLM_MODEL", "").strip()
+    key_env = os.getenv("DEMO_FALLBACK_LLM_KEY_ENV", "").strip()
+    if not (url or model or key_env or required):
+        return None
+    if not url or not model:
+        raise ValueError("Cần DEMO_FALLBACK_LLM_URL và DEMO_FALLBACK_LLM_MODEL cho tuyến Space.")
+    key = os.getenv(key_env, "").strip()
+    if not key:
+        raise ValueError("DEMO_FALLBACK_LLM_KEY_ENV phải trỏ đến một biến secret đã đặt.")
+    return DemoChatOpenAI(model=model, base_url=_validated_url(url, space=True), api_key=key, timeout=180,
+                          temperature=0, max_tokens=384, max_retries=0, use_responses_api=False,
+                          disable_streaming=True)
+
+
+def _fallback_reason(exc):
+    if isinstance(exc, APITimeoutError):
+        return "timeout"
+    if exc.status_code == 402 or 500 <= exc.status_code < 600:
+        return f"http_{exc.status_code}"
+    return None
+
+
+class RoutedChat(RunnableLambda):
+    """Giữ callback của graph trên từng lần gọi thật, kể cả khi bind tool."""
+
+    def __init__(self, primary, space):
+        self.primary, self.space = primary, space
+        super().__init__(self._invoke_route, afunc=self._ainvoke_route, name="demo_llm_route")
+
+    def bind_tools(self, tools, **kwargs):
+        primary = self.primary.bind_tools(tools, **kwargs) if self.primary is not None else None
+        return RoutedChat(primary, self.space.bind_tools(tools, **kwargs))
+
+    def _invoke_route(self, value, config: RunnableConfig):
+        if self.primary is not None:
+            try:
+                return self.primary.invoke(value, config=config)
+            except (APITimeoutError, APIStatusError) as exc:
+                if not (reason := _fallback_reason(exc)):
+                    raise
+        else:
+            reason = "fallback_only"
+        metadata = {"llm_route": "hf_space_1p7b", "llm_fallback_reason": reason}
+        message = self.space.with_config(metadata=metadata).invoke(value, config=config)
+        message.response_metadata.update(metadata)
+        return message
+
+    async def _ainvoke_route(self, value, config: RunnableConfig):
+        if self.primary is not None:
+            try:
+                return await self.primary.ainvoke(value, config=config)
+            except (APITimeoutError, APIStatusError) as exc:
+                if not (reason := _fallback_reason(exc)):
+                    raise
+        else:
+            reason = "fallback_only"
+        metadata = {"llm_route": "hf_space_1p7b", "llm_fallback_reason": reason}
+        message = await self.space.with_config(metadata=metadata).ainvoke(value, config=config)
+        message.response_metadata.update(metadata)
+        return message
+
+
+@lru_cache(maxsize=2)
+def _unicorn_model(url, model, key):
+    # Quick Tunnel không hỗ trợ SSE; timeout ngắn hơn Space để còn thời gian failover.
+    return DemoChatOpenAI(model=model, base_url=url, api_key=key, timeout=45, temperature=0,
+                          max_tokens=1500, max_retries=0, use_responses_api=False, disable_streaming=True,
+                          metadata={"llm_route": "kaggle_unicorn"})
+
+
 def chat_model(*, tool_calling=False):
+    if os.getenv("DEMO_FALLBACK_ONLY", "").lower() == "true":
+        return KaggleFirstChat(None, RoutedChat(None, _space_model(required=True)))
     override = os.getenv("DEMO_LLM_MODEL_OVERRIDE")
     if override and not tool_calling:
         for choice, tag in LOCAL_MODELS.items():
@@ -99,17 +178,22 @@ def chat_model(*, tool_calling=False):
                 return local_chat_model(choice)
         raise ValueError("DEMO_LLM_MODEL_OVERRIDE phải là base, finetuned hoặc tag tương ứng.")
     config = _provider_settings()
-    local_only = os.getenv("DEMO_LLM_LOCAL_ONLY", "").lower() == "true"
-    route = None if local_only else config.cloud_route()
-    if route is None:
-        base, key, model, timeout = config.ollama_base_url, "ollama", config.local_model, config.local_timeout
-    else:
-        _reject_paid_deepseek(route)
-        base, key, model, timeout = route.base_url, route.api_key, route.models[0], config.cloud_llm_timeout
-    options = {"extra_body": {"reasoning_effort": route.reasoning_effort}} if route and route.reasoning_effort else {}
-    if tool_calling and route and model.lower().startswith("deepseek"):
+    if os.getenv("DEMO_LLM_LOCAL_ONLY", "").lower() == "true":
+        return DemoChatOpenAI(model=config.local_model, base_url=_validated_url(config.ollama_base_url),
+                              api_key="ollama", timeout=config.local_timeout, temperature=0, max_tokens=1500,
+                              max_retries=0, use_responses_api=False)
+    route = config.cloud_route()
+    space = _space_model(required=False)
+    if route is None or getattr(route, "source", None) == "DEEPSEEK_API_KEY":
+        return KaggleFirstChat(_unicorn_model, RoutedChat(None, space) if space is not None else None)
+    model = route.models[0]
+    options = {"extra_body": {"reasoning_effort": route.reasoning_effort}} if route.reasoning_effort else {}
+    if tool_calling and model.lower().startswith("deepseek"):
         # Thinking mode yêu cầu phát lại reasoning_content khi có tool; demo không lưu reasoning thô.
         options = {"extra_body": {"thinking": {"type": "disabled"}}}
-    return DemoChatOpenAI(model=model, base_url=base, api_key=key, timeout=timeout, temperature=0,
-                          max_tokens=max(1500, route.min_tokens if route else 0), max_retries=0,
-                          use_responses_api=False, **options)
+    primary = DemoChatOpenAI(model=model, base_url=_validated_url(route.base_url), api_key=route.api_key,
+                             timeout=config.cloud_llm_timeout, temperature=0, max_tokens=max(1500, route.min_tokens),
+                             max_retries=0, use_responses_api=False, disable_streaming=space is not None,
+                             metadata={"llm_route": "dahl"}, **options)
+    fallback = primary if space is None else RoutedChat(primary, space)
+    return KaggleFirstChat(_unicorn_model, fallback)

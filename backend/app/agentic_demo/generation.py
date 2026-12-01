@@ -29,6 +29,12 @@ def cited_ids(text):
     return _ID_MARKER.findall(text)
 
 
+def citations_outside_basis(reply, hits):
+    allowed = {hit['chunk_id'] for hit in hits}
+    ids = reply.get('citations') or []
+    return len((set(ids) | set(cited_ids(reply.get('answer', '')))) - allowed)
+
+
 def safe_markdown(text, allowed):
     parts = _ID_MARKER.split(text)
     return "".join((f"[{part}]" if part in allowed else f"[{sanitize(part)}]") if i % 2 else sanitize(part)
@@ -40,8 +46,13 @@ def verify(reply, hits, corpus):
     if not isinstance(text, str) or not text.strip() or not isinstance(ids, list) or not ids:
         return None
     allowed = {hit["chunk_id"]: hit for hit in hits}
-    if any(not isinstance(cid, str) or cid not in allowed or cid not in corpus
-           or allowed[cid]["provision_ref"] != corpus[cid]["provision_ref"] for cid in ids):
+    def known_source(cid):
+        keys = ("doc_id", "doc_title", "provision_ref")
+        return any(all(allowed[cid].get(k) == source.get(k) for k in keys)
+                   for source in [corpus[cid], *corpus[cid].get("sources", [])])
+
+    if any(not isinstance(cid, str) or cid not in allowed or cid not in corpus or not known_source(cid)
+           for cid in ids):
         return None
     # Mọi [chunk_id] trong câu trả lời phải nằm trong citations đã xác minh; model không
     # chèn marker cho từng ý thì vẫn nhận, vì danh sách citations đã được kiểm từng ID.
@@ -49,7 +60,7 @@ def verify(reply, hits, corpus):
         return None
     # Không áp regex PII lên các ID căn cứ đã xác minh, tránh che nhầm dãy số trong UUID.
     checked = safe_markdown(text, allowed)
-    return checked.strip(), citations([corpus[cid] for cid in dict.fromkeys(ids)])
+    return checked.strip(), citations([allowed[cid] for cid in dict.fromkeys(ids)])
 
 
 @lru_cache(maxsize=2)

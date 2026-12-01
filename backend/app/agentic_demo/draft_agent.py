@@ -23,14 +23,16 @@ class DraftAgent:
         self.model, self.retriever, self.min_rrf = model, retriever, min_rrf
         self.tools = {item.name: item for item in tools}
 
-    def build(self, builder, guard_node, checkpointer):
+    def build(self, builder, guard_node, checkpointer, *, review_node=None, get_messages=None):
+        def has_tools(state):
+            messages = get_messages(state) if get_messages else state.get("messages", [])
+            return bool(messages and isinstance(messages[-1], AIMessage) and messages[-1].tool_calls)
+
         graph = builder({"guard": guard_node, "agent": self.agent, "tools": self.call_tools,
-                         "self_check": self.check, "review": self.review})
+                         "self_check": self.check, "review": review_node or self.review})
         graph.add_edge(START, "guard")
         graph.add_conditional_edges("guard", lambda state: bool(state["result"]), {True: END, False: "agent"})
-        graph.add_conditional_edges("agent", lambda state: bool(state["messages"][-1].tool_calls)
-                                    if state.get("messages") and isinstance(state["messages"][-1], AIMessage)
-                                    else False, {True: "tools", False: "self_check"})
+        graph.add_conditional_edges("agent", has_tools, {True: "tools", False: "self_check"})
         graph.add_edge("tools", "agent")
         graph.add_conditional_edges("self_check", lambda state: state["result"]["status"] == "pending_review",
                                     {True: "review", False: END})
@@ -106,14 +108,20 @@ class DraftAgent:
                   if verified else self.insufficient())
         return {"result": result}, {"status": result["status"], "basis": result["basis"]}
 
-    def review(self, state):
-        decision = interrupt(state["result"])
-        if not decision["approved"]:
+    def review(self, state, *, prompt=interrupt):
+        decision = prompt(state["result"])
+        if not isinstance(decision, dict) or decision.get("approved") is not True:
             result = {"status": "rejected", "markdown": "Luật sư không duyệt bản nháp.", "basis": []}
         elif decision.get("invalid_citations"):
             result = self.insufficient()
         else:
-            text = decision["markdown"]
+            text = decision.get("markdown")
+            if text is not None:
+                allowed = {hit["chunk_id"] for hit in state["hits"]}
+                if not isinstance(text, str) or len(text) > 16000 or set(cited_ids(text)) - allowed:
+                    result = self.insufficient()
+                    return {"result": result}, {"status": result["status"], "basis": []}
+                text = safe_markdown(text, allowed)
             if text is None:
                 text = state["result"]["markdown"].split("\n\n", 1)[1]
             # Bản nháp không có marker [chunk_id] thì giữ căn cứ đã kiểm ở bước self_check.

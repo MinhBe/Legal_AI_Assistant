@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 from statistics import median
 
-TRAIN = Path('/kaggle/input/lawvn-v7-sft/sft_train.jsonl')  # Sửa theo mount thực tế nếu Kaggle đổi đường dẫn.
+TRAIN = next(Path('/kaggle/input').rglob('sft_train.jsonl'))  # Kaggle có thể mount ở /kaggle/input/datasets/<owner>/...
 OUT = Path('/kaggle/working')
 MODEL = 'unsloth/Qwen2.5-7B-Instruct-bnb-4bit'
 MAX_SEQ, EPOCHS, SEED = 2048, 1, 42  # EPOCHS=2 là lựa chọn chạy lại, không chọn theo holdout.

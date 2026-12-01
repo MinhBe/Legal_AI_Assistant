@@ -12,8 +12,8 @@ from statistics import mean, median
 from time import perf_counter
 from types import SimpleNamespace
 
-HOLDOUT = Path('/kaggle/input/lawvn-v7-holdout/eval_holdout.jsonl')  # Sửa theo mount thực tế.
-TRAIN_RUN = Path('/kaggle/input/lawvn-qlora-v2')  # Output private của train kernel, không phải dataset SFT.
+HOLDOUT = next(Path('/kaggle/input').rglob('eval_holdout.jsonl'))  # tìm theo tên, không phụ thuộc kiểu mount
+TRAIN_RUN = next(p for p in Path('/kaggle/input').rglob('*') if p.is_dir() and p.name == 'lawvn-qlora-v2')  # output train kernel
 OUT = Path('/kaggle/working')
 assert HOLDOUT.is_file() and (TRAIN_RUN / 'lora/adapter_config.json').is_file()
 train = json.loads((TRAIN_RUN / 'train_v2_metrics.json').read_text(encoding='utf-8'))

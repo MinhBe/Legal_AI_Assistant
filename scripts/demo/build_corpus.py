@@ -3,41 +3,22 @@
 import hashlib
 import json
 import os
-import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
+if __package__:
+    from .corpus_io import aliases, jsonl, normalize, refs, values, write_jsonl
+    from .corpus_temporal import TemporalEvidence
+else:
+    from corpus_io import aliases, jsonl, normalize, refs, values, write_jsonl
+    from corpus_temporal import TemporalEvidence
+
 ROOT = Path(__file__).resolve().parents[2]
 DEMO = ROOT / "data/demo"
 TABLES = ("CANONICAL_DOCUMENTS", "LEGAL_PROVISIONS", "RETRIEVAL_CHUNKS",
-          "LEGAL_RELATIONSHIPS", "EVALUATION_DATASET")
+          "LEGAL_RELATIONSHIPS", "EVALUATION_DATASET", "LEGAL_VERSIONS")
 STAGING = "STAGING_NOT_GOLD_APPROVED"
-
-
-def normalize(value):
-    return " ".join(unicodedata.normalize("NFC", "" if value is None else str(value)).split())
-
-
-def values(record, *fields):
-    for key in fields:
-        value = record.get(key)
-        for item in value if isinstance(value, list) else [value]:
-            if isinstance(item, (str, int)) and normalize(item):
-                yield normalize(item)
-
-
-def refs(row, *fields):
-    return {target for ref in row.get("normalized_references", [])
-            if ref["field"] in fields and ref["status"] == "RESOLVED"
-            for target in ref["target_canonical_ids"]}
-
-
-def aliases(row, *fields):
-    return {row["canonical_id"], *values(row, "original_record_id"),
-            *values(row["record"], "record_id", *fields),
-            *(alias for origin in row.get("origin_rows", [])
-              for alias in values(origin["original"], "record_id", *fields))}
 
 
 def locator(record):
@@ -45,17 +26,6 @@ def locator(record):
              (("Điều", "article_number"), ("khoản", "clause_number"), ("điểm", "point_number"))
              if normalize(record.get(key))]
     return " ".join(parts) or normalize(record.get("provision_locator"))
-
-
-def jsonl(path):
-    with path.open(encoding="utf-8") as stream:
-        yield from (json.loads(line) for line in stream if line.strip())
-
-
-def write_jsonl(path, rows):
-    with path.open("w", encoding="utf-8") as stream:
-        for row in rows:
-            stream.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
 
 
 def _repo_input(path: Path) -> Path:
@@ -68,6 +38,7 @@ def _repo_input(path: Path) -> Path:
 def build(gold: Path, out: Path) -> dict[str, object]:
     gold = _repo_input(gold)
     inputs = {table: _repo_input(gold / f"{table}.jsonl") for table in TABLES}
+    temporal = TemporalEvidence(gold, _repo_input)
     counts = defaultdict(Counter)
 
     def rows(table):
@@ -94,14 +65,15 @@ def build(gold: Path, out: Path) -> dict[str, object]:
         if not ident:
             counts[table]["missing_document_id"] += 1
             return None
-        return node(ident, "document", reference_only=True)
+        return node(ident, "document", reference_only=True, **temporal.metadata(ident))
 
-    documents, provisions, retrieval, relationships, eval_table = TABLES
+    documents, provisions, retrieval, relationships, eval_table, versions = TABLES
+    counts[versions]["input"] = sum(1 for _ in rows(versions))
     for table in (provisions, retrieval):
         counts[table]["missing_document_id"] = 0
     for row, record, ident in rows(documents):
         title = next(values(record, "document_title", "title", "document_number"), "")
-        node(ident, "document", title=title)
+        node(ident, "document", title=title, **temporal.metadata(ident))
         for alias in aliases(row, "document_id"):
             graph_ids[alias].add(ident)
         counts[documents]["retained"] += 1
@@ -148,7 +120,8 @@ def build(gold: Path, out: Path) -> dict[str, object]:
         title = (next(values(record, "document_title"), "") or nodes[doc].get("title")
                  or primary.get("doc_title") or next(values(record, "document_number"), ""))
         source = {"doc_id": doc, "doc_title": title,
-                  "provision_ref": locator(record) or primary.get("provision_ref", "")}
+                  "provision_ref": locator(record) or primary.get("provision_ref", ""),
+                  **temporal.metadata(doc, record, row.get("version_id"), linked)}
         digest = hashlib.sha256(text.encode()).hexdigest()
         if digest not in chunks:
             # Qdrant dùng UUID làm ID; hash nội dung cho ID ổn định khi build lại.
@@ -201,7 +174,8 @@ def build(gold: Path, out: Path) -> dict[str, object]:
         external = record.get("to_external_document")
         metadata = {}
         if not dst and isinstance(external, dict) and (number := normalize(external.get("document_number"))):
-            dst = node(f"external-document:{number}", "document", reference_only=True, document_number=number)
+            dst = node(f"external-document:{number}", "document", reference_only=True, document_number=number,
+                       **temporal.metadata(f"external-document:{number}"))
             metadata["target_scope"] = normalize(external.get("scope"))
         kind = next(values(record, "relationship_type", "relation_type", "relation", "legal_relation"), "")
         if src and dst and kind:
@@ -243,6 +217,11 @@ def build(gold: Path, out: Path) -> dict[str, object]:
                            "unmapped_explicit_chunk_ids": sorted(explicit - chunk_ids.keys())})
         counts[eval_table]["retained"] += 1
 
+    for chunk in chunks.values():
+        # Giữ ID/text và thứ tự nguồn để tái dùng vector và đo baseline all.
+        sources = chunk["sources"]
+        best = min(sources, key=lambda s: ("current", "unknown", "superseded").index(s["effective_status"]))
+        chunk.update(best)
     out.mkdir(parents=True, exist_ok=True)
     outputs = {"chunks": chunks.values(), "kg_nodes": nodes.values(), "kg_edges": edges.values(), "eval": evaluation}
     for name, data in outputs.items():
@@ -259,5 +238,5 @@ if __name__ == "__main__":
     gold = Path(os.environ.get("LAWVN_GOLD_DIR", DEMO / "input"))
     try:
         print(json.dumps(build(gold, DEMO / "corpus"), indent=2))
-    except ValueError as exc:
+    except (ValueError, FileNotFoundError) as exc:
         raise SystemExit(str(exc)) from None

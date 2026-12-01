@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from functools import cache
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -10,7 +11,11 @@ from pydantic import BaseModel, StringConstraints
 
 from app.auth.deps import current_user
 
+from .debug_data import case_for
+from .diagnostics import Label, diagnose
+from .feedback import FeedbackStore, dataset_links, ensure_dataset, sync_event
 from .llm import ModelChoice
+from .obs import demo_client, trace_link
 
 router = APIRouter(prefix="/api/demo", tags=["agentic-demo"])
 
@@ -57,6 +62,13 @@ class RequestBody(BaseModel):
 class ChatBody(RequestBody):
     thread_id: ThreadId | None = None
     model: ModelChoice | None = None
+
+
+class FeedbackBody(BaseModel):
+    trace_id: ThreadId
+    label: Label
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] = ""
+    replay_question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=6000)] | None = None
 
 
 class ReviewBody(BaseModel):
@@ -113,6 +125,53 @@ def trace(trace_id: str, store=Depends(get_traces)):
     if row is None:
         raise HTTPException(404, "Không tìm thấy trace.")
     return row
+
+
+@cache
+def get_feedback():
+    from .runtime import ROOT
+
+    return FeedbackStore(ROOT / 'data/demo/feedback.jsonl')
+
+
+def get_debug_client():
+    return demo_client()
+
+
+def _chat_trace(store, trace_id):
+    row = trace(trace_id, store)
+    if row.get('kind') != 'chat':
+        raise HTTPException(422, 'Chức năng chẩn đoán này chỉ áp dụng cho chat.')
+    return row
+
+
+@router.post('/feedback', dependencies=[Depends(developer)])
+def feedback(body: FeedbackBody, store=Depends(get_traces), ledger=Depends(get_feedback),
+             client=Depends(get_debug_client)):
+    row = _chat_trace(store, body.trace_id)
+    event = _run(ledger.add, body.trace_id, body.label, body.note, body.replay_question, case_for(row))
+    synced = False
+    if client is not None:
+        try:
+            ensure_dataset(client)
+            sync_event(client, event)
+            synced = True
+        except Exception:  # noqa: BLE001 - giữ event local để CLI đồng bộ lại.
+            synced = False
+    return {'feedback_id': event['feedback_id'], 'langfuse_synced': synced,
+            'replay_available': bool(event['replay_question'])}
+
+
+@router.get('/diagnose/{trace_id}', dependencies=[Depends(developer)])
+def diagnose_trace(trace_id: ThreadId, store=Depends(get_traces), ledger=Depends(get_feedback),
+                   client=Depends(get_debug_client)):
+    row = _chat_trace(store, trace_id)
+    parent_id = next((s['output'].get('basis_trace_id') for s in row.get('spans', [])
+                      if s['node'] == 'cache_lookup'), None)
+    parent = _run(store.get, parent_id) if parent_id else None
+    reports = _run(lambda: sorted({e['label'] for e in ledger.events() if e['trace_id'] == trace_id}))
+    return {**diagnose(row, case_for(row), parent), 'reported_labels': reports,
+            'trace_url': trace_link(trace_id), **dataset_links(client)}
 
 
 @router.get("/traces", dependencies=[Depends(developer)])

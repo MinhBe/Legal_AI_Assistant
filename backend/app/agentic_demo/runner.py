@@ -24,7 +24,7 @@ def page():
 
 
 @router.get("/runner/{asset}", include_in_schema=False)
-def asset_file(asset: Literal["runner.js", "runner.css"]):
+def asset_file(asset: Literal["runner.js", "runner-debug.js", "runner.css"]):
     return FileResponse(STATIC / asset)
 
 

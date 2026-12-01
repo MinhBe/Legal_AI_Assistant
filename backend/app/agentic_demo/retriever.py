@@ -17,6 +17,7 @@ from qdrant_client import QdrantClient, models
 from rank_bm25 import BM25Okapi
 
 from .retrieval_types import Chunk, DenseStore, Hit, Mode, tokens
+from .temporal import mode_for, temporal_hit
 
 ROOT = Path(__file__).resolve().parents[3]
 COLLECTION = "lawvn_agentic_demo_g1"
@@ -192,38 +193,41 @@ class HybridRetriever:
         self.term_sets = [set(t) for t in tokenized]
         self.bm25 = BM25Okapi(tokenized) if any(tokenized) else None
 
-    def _rank(self, query, query_tokens, limit, mode):
+    def _rank(self, query, query_tokens, limit, mode, eligible):
         dense, sparse = {}, {}
         if mode != "bm25":
             if self.store is None:
                 raise ValueError("Cần vector store cho dense/hybrid.")
             hits = self.store.similarity_search_with_score(unicodedata.normalize("NFC", query), k=limit)
-            ordered = sorted(((doc.metadata["chunk_id"], float(score)) for doc, score in hits),
+            ordered = sorted(((doc.metadata["chunk_id"], float(score)) for doc, score in hits
+                              if doc.metadata["chunk_id"] in eligible),
                              key=lambda hit: (-hit[1], hit[0]))
             dense = {key: (n, score) for n, (key, score) in enumerate(ordered, 1)}
         if mode != "dense" and self.bm25 is not None:
             scores = self.bm25.get_scores(query_tokens)
             query_terms = set(query_tokens)
-            matches = (i for i, terms in enumerate(self.term_sets) if terms & query_terms)
+            matches = (i for i, terms in enumerate(self.term_sets) if terms & query_terms and self.ids[i] in eligible)
             order = sorted(matches, key=lambda i: (-scores[i], self.ids[i]))[:limit]
             sparse = {self.ids[i]: (n, float(scores[i])) for n, i in enumerate(order, 1)}
         return dense, sparse
 
-    def _results(self, query: str, k: int, mode: Mode) -> dict[Mode, list[Hit]]:
+    def _results(self, query: str, k: int, mode: Mode, temporal_mode: str | None) -> dict[Mode, list[Hit]]:
         if mode not in {"dense", "bm25", "hybrid"}:
             raise ValueError(f"Chế độ tìm kiếm không hỗ trợ: {mode}")
         query_tokens = tokens(query)
         if k <= 0 or not query_tokens or not self.ids:
             return {"dense": [], "bm25": [], "hybrid": []}
-        dense, sparse = self._rank(query, query_tokens, max(k, self.candidate_k), mode)
+        policy, point = mode_for(query, temporal_mode)
+        eligible = {key: hit for key, chunk in self.chunks.items() if (hit := temporal_hit(chunk, policy, point))}
+        dense, sparse = self._rank(query, query_tokens, max(k, self.candidate_k), mode, eligible)
         selected = dict.fromkeys([*dense, *sparse])
         terms = set(query_tokens)
         result: dict[str, Hit] = {}
         for key in selected:
             dr, ds = dense.get(key, (None, None))
             br, bs = sparse.get(key, (None, None))
-            chunk = self.chunks[key]
-            result[key] = {**chunk, "explain": {
+            chunk, temporal = eligible[key]
+            result[key] = {**chunk, "explain": {**temporal,
                 "dense_score": ds, "dense_rank": dr, "bm25_score": bs, "bm25_rank": br,
                 "rrf_score": sum(1 / (self.rrf_k + rank) for rank in (dr, br) if rank is not None),
                 "matched_terms": sorted(terms.intersection(tokens(chunk["text"]))),
@@ -235,9 +239,8 @@ class HybridRetriever:
                 "bm25": [result[key] for key in list(sparse)[:k]],
                 "hybrid": [result[key] for key in hybrid[:k]]}
 
-    def rankings(self, query: str, k: int = 10) -> dict[Mode, list[Hit]]:
-        """Trả ba bảng xếp hạng nhưng chỉ chạy mỗi nhánh truy xuất một lần."""
-        return self._results(query, k, "hybrid")
+    def rankings(self, query: str, k: int = 10, *, temporal_mode: str | None = None) -> dict[Mode, list[Hit]]:
+        return self._results(query, k, "hybrid", temporal_mode)
 
-    def search(self, query: str, k: int = 10, mode: Mode = "hybrid") -> list[Hit]:
-        return self._results(query, k, mode)[mode]
+    def search(self, query: str, k: int = 10, mode: Mode = "hybrid", *, temporal_mode: str | None = None) -> list[Hit]:
+        return self._results(query, k, mode, temporal_mode)[mode]

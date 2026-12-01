@@ -76,4 +76,6 @@ def test_runner_draft_and_roles(client):
     for path in (f"{BASE}/stream?q=test", f"{BASE}/{thread}/history", "/api/demo/graph/chat"):
         assert client.get(path).status_code == 403
     assert client.get("/api/demo/graph/draft", headers=DEV).json()["edges"]
-    assert client.get("/runner").status_code == 200
+    page = client.get('/runner')
+    assert page.status_code == 200 and 'Chẩn đoán' in page.text
+    assert client.get('/runner/runner-debug.js').status_code == 200

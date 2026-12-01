@@ -31,6 +31,8 @@ class LawRetriever(BaseRetriever):
             if looks_like_injection(hit["text"]):
                 continue
             metadata = {key: hit[key] for key in ("chunk_id", "provision_ref", "doc_title")}
+            if "doc_id" in hit:
+                metadata["doc_id"] = hit["doc_id"]
             explain = dict(hit["explain"])
             if "matched_terms" in explain:
                 explain["matched_terms"] = [sanitize(term) for term in explain["matched_terms"]]
@@ -79,7 +81,7 @@ class LegalReply(BaseModel):
     citations: list[StrictStr]
 
 
-_LABELLED = re.compile(r"^\s*answer\s*:\s*(?P<answer>.*?)\s*citations\s*:\s*(?P<cites>\[.*?\])\s*$", re.S | re.I)
+_LABELLED = re.compile(r"^\s*answer\s*:\s*(?P<answer>.*?)\s*citations\s*:\s*(?P<cites>\[.*?\])\s*$", re.DOTALL | re.IGNORECASE)
 
 
 def _loose_reply(text):

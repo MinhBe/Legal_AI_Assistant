@@ -16,12 +16,14 @@ from langsmith import tracing_context
 
 from . import generation
 from .cache import DemoCache
+from .debug_data import question_key, rag_debug
 from .draft_agent import DraftAgent
 from .generation import INSUFFICIENT, NOTICE, safe_markdown, verify
 from .guard import guard
 from .lc import LawRetriever, answer_chain, hit_from_doc, law_tools
 from .llm import ModelChoice, local_chat_model
 from .obs import remote_run
+from .temporal import mode_for
 from .tracing import Trace, TraceStore, graph_stream, token_usage
 
 BLOCKED = "Xin lỗi, mình không thể xử lý yêu cầu này. Bạn có thể hỏi lại về pháp luật lao động."
@@ -44,6 +46,8 @@ class State(TypedDict, total=False):
     messages: list
     steps: int
     candidate: dict
+    trace_id: str
+    question_key: str
 
 
 class RunContext(TypedDict):
@@ -80,8 +84,8 @@ class DemoGraphs:
             graph.add_node(name, instrument(name, node))
         return graph
 
-    def _chat_graph(self, checkpointer):
-        graph = self._builder({"guard": self._guard, "cache_lookup": self._lookup,
+    def _chat_graph(self, checkpointer, *, builder=None):
+        graph = (builder or self._builder)({"guard": self._guard, "cache_lookup": self._lookup,
                                "retrieve": self._retrieve, "answer": self._answer, "cache_write": self._write})
         graph.add_edge(START, "guard")
         def should_continue(state):
@@ -99,11 +103,12 @@ class DemoGraphs:
         decision = guard(question)
         summary = {"action": decision.action, "reasons": decision.reasons, "keyword_count": len(decision.keywords),
                    "tokens_before": decision.tokens_before, "tokens_after": decision.tokens_after,
-                   "token_counts_estimated": True}
+                   "guard_terms_lost": decision.guard_terms_lost, "token_counts_estimated": True}
         # Không checkpoint danh tính người dùng; chỉ giữ băm để phân vùng cache/checkpoint.
         return {"masked": decision.masked_text, "compact": decision.compact_query, "guard_data": summary,
                 "scope": sha256(scope.encode()).hexdigest(), "query": "", "contextual": False, "result": {},
-                "prepared_cache": None, "hits": [], "messages": [], "steps": 0}
+                "prepared_cache": None, "hits": [], "messages": [], "steps": 0,
+                "question_key": question_key(generation.sanitize(question))}
 
     @staticmethod
     def thread_config(scope, thread_id):
@@ -115,6 +120,8 @@ class DemoGraphs:
         config = {**self.thread_config(scope, thread_id), "run_name": f"lawvn_{kind}"}
         key = config["configurable"]["thread_id"]
         trace = Trace(self.traces, kind)
+        if isinstance(data, dict):
+            data['trace_id'] = trace.id
         review_missing = {"status": "no_pending_review", "basis": []}
         with self._locks[int(key[:4], 16) % len(self._locks)], tracing_context(enabled=False):
             if isinstance(data, Command):
@@ -187,25 +194,26 @@ class DemoGraphs:
             return {}, {"cache": "miss", "bypass": "model_override"}
         if state["guard_data"]["action"] != "allow" or not state["query"] or state["contextual"]:
             return {}, {"cache": "miss", "bypass": "masked_contextual_or_empty"}
-        prepared = self.cache.prepare(state["masked"], state["scope"])
+        policy, point = mode_for(state['query'])
+        prepared = self.cache.prepare(state['masked'], f'{state["scope"]}:{policy}:{point}')
         found, candidate = self.cache.lookup(prepared)
         if found:
-            return {"result": found, "previous_query": state["compact"]}, {"cache": "hit", "usage": token_usage()}
+            source = found.pop('_basis_trace_id', None)
+            return {'result': found, 'previous_query': state['compact']}, {
+                'cache': 'hit', 'usage': token_usage(), 'basis_trace_id': source}
         return {"prepared_cache": prepared}, {"cache": "miss", "semantic_candidate": candidate}
 
-    @staticmethod
-    def _explain(hit):
-        return {key: hit[key] for key in ("chunk_id", "explain")}
-
     def _retrieve(self, state):
-        raw = [hit_from_doc(doc) for doc in self.law.invoke(state["query"])]
+        ranked = self.law.model_copy(update={'k': 50}).invoke(state['query'])
+        raw = [hit_from_doc(doc) for doc in ranked[:self.law.k]]
         hits = generation.select_hits(raw, self.min_rrf)
-        return {"hits": hits}, {"min_rrf_score": self.min_rrf, "hits": [
-            {**self._explain(h), "provision_ref": h["provision_ref"]} for h in raw],
-                                "accepted": len(hits)}
+        return {'hits': hits}, {'min_rrf_score': self.min_rrf, 'hits': [
+            {key: h[key] for key in ('chunk_id', 'provision_ref', 'explain')} for h in raw],
+            'accepted': len(hits), 'top_k': self.law.k,
+            'ranked_chunk_ids': [doc.metadata['chunk_id'] for doc in ranked]}
 
     def _answer(self, state):
-        verified, usage = None, token_usage()
+        verified, usage, reply = None, token_usage(), {}
         if state["hits"]:
             question = state["compact"]
             if state["contextual"]:
@@ -218,31 +226,14 @@ class DemoGraphs:
         updates = {"result": result}
         if verified and not state["contextual"]:
             updates["previous_query"] = state["compact"]
-        return updates, {"status": result["status"], "citations": result["citations"], "usage": usage}
+        return updates, {'status': result['status'], 'citations': result['citations'], 'usage': usage,
+                         'citations_outside_basis': generation.citations_outside_basis(reply, state['hits'])}
 
     def _write(self, state):
         if state.get("prepared_cache") and state["result"]["status"] == "ok":
-            self.cache.write(state["prepared_cache"], state["result"])
+            self.cache.write(state['prepared_cache'], {**state['result'], '_basis_trace_id': state.get('trace_id')})
             return {}, {"cache": "write"}
         return {}, {"cache": "miss", "write_skipped": True}
 
     def rag_debug(self, question):
-        trace = Trace(self.traces, "rag_debug")
-        status = "error"
-        try:
-            state = self._input(question, "direct")
-            output = trace.wrap("guard", self._guard)(state)
-            if output.get("result"):
-                status, hits = "blocked", []
-            else:
-                status = "ok"
-
-                def retrieve(current):
-                    raw = self.law.model_copy(update={"k": 10}).invoke(current["query"])
-                    hits = [self._explain(doc.metadata) for doc in raw]
-                    return hits, {"hits": hits}
-
-                hits = trace.wrap("retrieve", retrieve)({**state, **output})
-            return {"hits": hits, "trace_id": trace.id, "status": status}
-        finally:
-            trace.finish(status)
+        return rag_debug(self, question)

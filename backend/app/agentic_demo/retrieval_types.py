@@ -1,7 +1,7 @@
 """Tách kiểu dữ liệu và giao diện dense để dùng chung hai backend."""
 import re
 import unicodedata
-from typing import TYPE_CHECKING, Literal, Protocol, TypedDict
+from typing import TYPE_CHECKING, Literal, NotRequired, Protocol, TypedDict
 
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
@@ -26,6 +26,11 @@ class Source(TypedDict):
     doc_id: str
     doc_title: str
     provision_ref: str
+    effective_status: NotRequired[Literal['current', 'superseded', 'unknown']]
+    effective_from: NotRequired[str | None]
+    effective_until: NotRequired[str | None]
+    observed_current_on: NotRequired[str | None]
+    superseded_by: NotRequired[str | None]
 
 
 class Chunk(Source):
@@ -43,6 +48,10 @@ class Explain(TypedDict):
     bm25_rank: int | None
     rrf_score: float
     matched_terms: list[str]
+    effective_status: Literal['current', 'superseded', 'unknown']
+    temporal_mode: Literal['all', 'current', 'as_of']
+    as_of: str
+    temporal_reason: str | None
     provision_ref: str
     quality_status: str
     sources: list[Source]

@@ -4,11 +4,15 @@ import json
 from pathlib import Path
 
 import pytest
+from app.agentic_demo import retriever
+from app.agentic_demo.retriever import (
+    HybridRetriever,
+    LocalE5,
+    make_store,
+    upsert_chunks,
+)
 from langchain_core.embeddings import Embeddings
 from qdrant_client import QdrantClient, models
-
-from app.agentic_demo import retriever
-from app.agentic_demo.retriever import HybridRetriever, LocalE5, make_store, upsert_chunks
 
 
 @pytest.fixture
@@ -61,6 +65,8 @@ def test_rrf_and_explain(demo):
         "rrf_score": pytest.approx(1 / 61 + 1 / (60 + dense_explain["dense_rank"])),
         "matched_terms": ["nghỉ", "phép"], "provision_ref": "Điều 2",
         "quality_status": "STAGING_NOT_GOLD_APPROVED", "sources": hybrid[0]["sources"],
+        "effective_status": "unknown", "temporal_mode": "current", "as_of": retriever.mode_for("")[1].isoformat(),
+        "temporal_reason": None,
     }
     assert [source["doc_id"] for source in explain["sources"]] == ["doc", "doc-2"]
     assert explain["bm25_score"] > 0
@@ -157,9 +163,8 @@ def test_build_preserves_sources_and_skips_orphans(build_corpus, tmp_path, monke
     assert all(row["id"] is not None for row in build_corpus.jsonl(out / "kg_nodes.jsonl"))
     assert all(row["source"] and row["target"] for row in build_corpus.jsonl(out / "kg_edges.jsonl"))
     chunk, = build_corpus.jsonl(out / "chunks.jsonl")
-    assert chunk["sources"] == [
-        {"doc_id": "a", "doc_title": "Văn bản A", "provision_ref": "Điều 1"},
-        {"doc_id": "b", "doc_title": "Văn bản B", "provision_ref": "Điều 2"},
+    assert [(s['doc_id'], s['provision_ref'], s['effective_status']) for s in chunk['sources']] == [
+        ('a', 'Điều 1', 'unknown'), ('b', 'Điều 2', 'unknown'),
     ]
     for case in build_corpus.jsonl(out / "eval.jsonl"):
         assert case["expected_chunk_ids"] == [chunk["chunk_id"]]

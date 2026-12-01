@@ -5,11 +5,11 @@ const demo = "/api/demo";
 const question = "Thời gian thử việc tối đa là bao lâu?";
 const draft = "Soạn thông báo thử việc ngắn. Trước hết dùng search_law tìm thời gian thử việc tối đa. Dùng căn cứ vừa tìm; không cần tra mẫu văn bản.";
 const nodes = new Map();
-let activeThread, busy = false, token;
+let activeThread, busy = false, token, source = "";
 
 async function request(path, options = {}) {
   const response = await fetch(`${demo}${path}`, {...options, headers: {...headers, ...options.headers}});
-  if (!response.ok) throw Error(`API trả HTTP ${response.status}`);
+  if (!response.ok) throw Object.assign(Error(`API trả HTTP ${response.status}`), {status: response.status});
   return response;
 }
 
@@ -20,8 +20,25 @@ function svg(tag, attrs, text) {
   return el;
 }
 
-async function draw(mode) {
-  const {nodes: items, edges} = await (await request(`/graph/${mode}`)).json();
+async function draw(mode, pinned = false) {
+  let response;
+  if (pinned) {
+    response = await request(`${source}/graph/${mode}`);
+  } else {
+    $("source").textContent = "Đang kiểm tra LangGraph Server…";
+    try {
+      response = await request(`/server/graph/${mode}`);
+      source = "/server";
+    } catch (error) {
+      if (error.status !== 503) throw error;
+      source = "";
+      $("source").textContent = "Nguồn: API demo cũ (fallback; không kết nối được LangGraph Server/SDK)";
+      response = await request(`/graph/${mode}`);
+    }
+  }
+  if (source) $("source").textContent = "Nguồn: LangGraph Server (2024) qua SDK";
+  const {nodes: items, edges} = await response.json();
+  $("diagnostics").hidden = false;
   const graph = $("graph"), order = new Set(["__start__"]);
   for (const id of order) {
     edges.filter(e => e.source === id && e.target !== "__end__").forEach(e => order.add(e.target));
@@ -96,6 +113,7 @@ function apply(row) {
 
 function showResult(row) {
   activeThread = row.thread_id;
+  if (row.answer !== undefined && row.trace_id) $("diagnostics-id").value = row.trace_id;
   const pending = row.status === "pending_review";
   if (!pending) highlight("__end__", "done");
   $("output").hidden = false;
@@ -117,7 +135,7 @@ function showResult(row) {
 }
 
 async function history() {
-  const {checkpoints} = await (await request(`/run/${activeThread}/history`)).json();
+  const {checkpoints} = await (await request(`${source}/run/${activeThread}/history`)).json();
   $("checkpoints").replaceChildren(...checkpoints.map(row => {
     const tr = document.createElement("tr");
     for (const value of [row.step, row.node, row.changed_keys.join(", "), row.next.join(", "), row.checkpoint_id]) {
@@ -129,14 +147,17 @@ async function history() {
 }
 
 async function run(q, mode, thread) {
-  await draw(mode);
+  await draw(mode, Boolean(thread));
   highlight("__start__", "done");
   token = null;
   $("status").textContent = `Đang chạy graph ${mode}…`;
   const params = new URLSearchParams({q, mode});
   if (mode === "chat" && $("model").value) params.set("model", $("model").value);
   if (thread) params.set("thread_id", thread);
-  const response = await request(`/run/stream?${params}`);
+  const response = source ? await request(`${source}/run/stream?mode=${mode}`, {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({question: q, thread_id: thread, model: params.get("model")}),
+  }) : await request(`/run/stream?${params}`);
   let buffer = "", ended = false;
   for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
     buffer += chunk;
@@ -169,6 +190,7 @@ function reset() {
   $("events").replaceChildren();
   $("output").hidden = $("history").hidden = true;
   activeThread = null;
+  resetDiagnostics();
 }
 
 $("run-form").addEventListener("submit", event => {
@@ -195,7 +217,7 @@ $("approve").addEventListener("click", () => act(async () => {
   highlight("review", "running");
   $("status").textContent = "Đang gửi quyết định duyệt…";
   try {
-    const response = await request(`/run/${activeThread}/resume`, {method: "POST",
+    const response = await request(`${source}/run/${activeThread}/resume`, {method: "POST",
       headers: {"Content-Type": "application/json"}, body: JSON.stringify({approved: true})});
     const result = await response.json();
     highlight("review", "done"); log("Resume", result.status); showResult(result);

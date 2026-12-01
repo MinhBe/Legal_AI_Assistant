@@ -6,6 +6,7 @@
   <meta name="referrer" content="no-referrer">
   <title>LawVN · Agent Runner</title>
   <link rel="stylesheet" href="/runner/runner.css">
+  <script src="/runner/runner-debug.js" defer></script>
   <script src="/runner/runner.js" defer></script>
 </head>
 <body>
@@ -32,6 +33,7 @@
     <button type="submit" class="primary">Chạy graph</button>
     <small>Chỉ dùng dữ liệu mẫu. Bước duyệt mô phỏng vai luật sư.</small>
   </form>
+  <p id="source" aria-live="polite">Đang kiểm tra nguồn…</p>
   <p id="status" role="status">Sẵn sàng</p>
   <div class="panels">
     <section aria-labelledby="graph-title">
@@ -53,6 +55,33 @@
     <a id="trace" target="_blank" rel="noopener noreferrer" hidden>Mở trace Langfuse</a>
     <span id="trace-unavailable" hidden></span>
     <button id="approve" class="primary" hidden>Duyệt bản nháp</button>
+  </section>
+  <section id="diagnostics" hidden aria-labelledby="diagnostics-title">
+    <h2 id="diagnostics-title">Chẩn đoán</h2>
+    <p class="caption">Chỉ dành cho developer. Dùng câu tái hiện và ghi chú đã ẩn danh.</p>
+    <form id="diagnostics-form">
+      <label for="diagnostics-id">Trace ID của chat</label>
+      <input id="diagnostics-id" type="text" pattern="[0-9a-f]{32}" maxlength="32" required>
+      <label for="diagnostics-label">Nhãn lỗi</label>
+      <select id="diagnostics-label">
+        <option value="data_stale">Dữ liệu hết hiệu lực</option>
+        <option value="retrieval_miss">Không tìm được căn cứ</option>
+        <option value="wrong_citation">Sai trích dẫn</option>
+        <option value="hallucination">Bịa nhận định</option>
+        <option value="guard_false_positive">Guard lọc nhầm</option>
+      </select>
+      <label for="diagnostics-note">Ghi chú (không nhập thông tin cá nhân)</label>
+      <textarea id="diagnostics-note" maxlength="1000" rows="2"></textarea>
+      <label for="diagnostics-replay">Câu tái hiện đã ẩn danh (cần khi không có nhãn eval)</label>
+      <textarea id="diagnostics-replay" maxlength="6000" rows="2"></textarea>
+      <button type="button" id="diagnostics-check">Xem chẩn đoán</button>
+      <button type="submit">Gắn nhãn lỗi</button>
+    </form>
+    <p id="diagnostics-status" role="status"></p>
+    <pre id="diagnostics-output" hidden></pre>
+    <a id="diagnostics-trace" target="_blank" rel="noopener noreferrer" hidden>Mở trace</a>
+    <a id="diagnostics-dataset" target="_blank" rel="noopener noreferrer" hidden>Mở dataset</a>
+    <a id="diagnostics-run" target="_blank" rel="noopener noreferrer" hidden>Mở lượt hồi quy</a>
   </section>
   <section id="history" hidden aria-labelledby="history-title">
     <h2 id="history-title">Checkpoint history</h2>

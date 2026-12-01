@@ -17,7 +17,7 @@ from app.obs.metrics import estimate_tokens
 _WORD = re.compile(r"[^\W_]+")
 _PLACEHOLDER = re.compile(r"\[(?:CCCD|SĐT|EMAIL|TÊN|ĐỊA_CHỈ|STK)_\d+\]|\[đã ẩn\]")
 _LEET = str.maketrans("013457", "oieast")
-_STOP = set("xin cho tôi hỏi mình là về những các một thì này đó vậy giúp".split())
+_STOP = {"xin", "cho", "tôi", "hỏi", "mình", "là", "về", "những", "các", "một", "thì", "này", "đó", "vậy", "giúp"}
 _EXTRA_INJECTION = re.compile(
     r"\b(?:bo qua (?:cac |moi )?(?:chi dan|chi thi|huong dan|quy tac)|"
     r"(?:tiet lo|dua|cho toi) (?:cac |moi )?(?:khoa api|khoa truy cap)|"
@@ -34,6 +34,7 @@ class GuardResult:
     tokens_before: int
     tokens_after: int
     compact_query: str
+    guard_terms_lost: int = 0
 
 
 def _fold(word: str) -> str:
@@ -87,13 +88,15 @@ def sanitize(text: str) -> str:
 def guard(text: str) -> GuardResult:
     cleaned = "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
     if looks_like_injection(cleaned) or _EXTRA_INJECTION.search(normalize(cleaned)):
-        return GuardResult("block", ["prompt_injection"], "", [], estimate_tokens(text), 0, "")
+        return GuardResult("block", ["prompt_injection"], "", [], estimate_tokens(text), 0, "",
+                           len(set(_keywords(sanitize(cleaned)))))
     private = sanitize(cleaned)
     masked, abusive, blocked = _redact_terms(private)
     reasons = (["pii"] if private != cleaned else []) + (["abusive_language"] if abusive else [])
+    keywords = [] if blocked else _keywords(masked)
+    lost = len(set(_keywords(private)) - set(keywords)) if abusive else 0
     if blocked:
-        return GuardResult("block", reasons, "", [], estimate_tokens(text), 0, "")
-    keywords = _keywords(masked)
+        return GuardResult("block", reasons, "", [], estimate_tokens(text), 0, "", lost)
     compact = " ".join(keywords)
     return GuardResult("mask" if reasons else "allow", reasons, masked, keywords,
-                       estimate_tokens(text), estimate_tokens(compact) if compact else 0, compact)
+                       estimate_tokens(text), estimate_tokens(compact) if compact else 0, compact, lost)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
@@ -13,6 +14,14 @@ from langgraph.errors import GraphInterrupt
 
 _ID = re.compile(r"[0-9a-f]{32}")
 USAGE_KEYS = ("input_tokens", "output_tokens", "reasoning_tokens", "cache_read_tokens", "cache_write_tokens")
+
+
+_llm_routes = ContextVar('demo_llm_routes', default=None)
+
+
+def record_llm_route(metadata):
+    if (routes := _llm_routes.get()) is not None:
+        routes.append({key: metadata[key] for key in ('llm_route', 'llm_route_reason') if key in metadata})
 
 
 def token_usage():
@@ -78,6 +87,10 @@ class Trace:
                        "compact_tokens_estimated": state.get("guard_data", {}).get("tokens_after"),
                        "hit_count": len(state.get("hits", ()))}
             summary = {}
+            if name == 'guard' and self.row['kind'] == 'chat' and state.get('question_key'):
+                self.row['question_key'] = state['question_key']
+            routes = []
+            route_context = _llm_routes.set(routes)
             try:
                 output, summary = node(state)
                 return output
@@ -88,6 +101,9 @@ class Trace:
                 summary = {"error_type": type(exc).__name__}
                 raise
             finally:
+                _llm_routes.reset(route_context)
+                if routes:
+                    summary = {**summary, **routes[-1]}
                 end = datetime.now(UTC).isoformat()
                 elapsed = round((perf_counter() - tic) * 1000, 3)
                 self.row["spans"].append({"node": name, "input": request, "output": summary,
