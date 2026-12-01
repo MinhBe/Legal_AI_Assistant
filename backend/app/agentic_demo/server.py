@@ -64,13 +64,6 @@ def voice_page():
                                  "style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"})
 
 
-@app.get("/voice-worklet.js", dependencies=[Depends(current_user)], include_in_schema=False)
-def voice_worklet():
-    if os.getenv("DEMO_VARIANT") != "voice":
-        raise HTTPException(404)
-    return FileResponse(Path(__file__).parent / 'static' / 'voice-worklet.js', media_type='text/javascript')
-
-
 @app.get("/health")
 def health() -> dict:
     return {"ok": True, "demo_mode": os.getenv("DEMO_MODE", "").lower() == "true"}

@@ -126,6 +126,7 @@ def test_langfuse_sdk_hides_payload_but_not_span_metadata():
 ])
 def test_asr_model_language_and_quality(monkeypatch, name, requested, expected):
     from app.agentic_demo import speech
+    from lawvn_voice import engine
 
     class Model:
         def detect_language(self, **_):
@@ -138,9 +139,9 @@ def test_asr_model_language_and_quality(monkeypatch, name, requested, expected):
                 SimpleNamespace(text=' ', avg_logprob=-0.75, no_speech_prob=0.5),
             ]), SimpleNamespace(language=expected or 'en', language_probability=1.0 if expected else 0.9)
 
-    monkeypatch.setattr(speech, '_MODELS', {})
-    monkeypatch.setattr(speech, '_load_model', lambda actual: Model() if actual == name else pytest.fail(actual))
-    monkeypatch.setattr(speech, '_mark_idle', lambda _: None)
+    monkeypatch.setattr(engine, '_MODELS', {})
+    monkeypatch.setattr(engine, '_load_model', lambda actual: Model() if actual == name else pytest.fail(actual))
+    monkeypatch.setattr(engine, '_mark_idle', lambda _: None)
     monkeypatch.setenv('DEMO_ASR_MODEL_VI', name)
     monkeypatch.setenv('DEMO_ASR_MODEL_OTHER', name)
     text, info = speech.transcribe(wav(), 'audio/wav', requested)
@@ -151,11 +152,12 @@ def test_asr_model_language_and_quality(monkeypatch, name, requested, expected):
 
 def test_asr_no_segments(monkeypatch):
     from app.agentic_demo import speech
+    from lawvn_voice import engine
 
     model = SimpleNamespace(transcribe=lambda *a, **kw: (iter(()), SimpleNamespace(language='vi',
                                                                                  language_probability=1.0)))
-    monkeypatch.setattr(speech, '_model', lambda _: model)
-    monkeypatch.setattr(speech, '_mark_idle', lambda _: None)
+    monkeypatch.setattr(engine, '_model', lambda _: model)
+    monkeypatch.setattr(engine, '_mark_idle', lambda _: None)
     text, info = speech.transcribe(wav(), 'audio/wav')
     assert text == ''
     assert info['asr_quality'] == {'language_probability': 1.0, 'avg_logprob': None,
@@ -169,15 +171,13 @@ def test_limits_and_fake_mime(client, kind, mime, limit):
     assert client.post(url, files={'file': ('x', b'x' * (limit * 1024 * 1024 + 1), mime)}).status_code == 413
 
 
-def test_audio_limit_and_cleanup(tmp_path, monkeypatch):
-    from tempfile import TemporaryDirectory
-
+def test_audio_limit_releases_session():
     from app.agentic_demo import speech
+    from lawvn_voice import engine
 
-    monkeypatch.setattr(speech, 'TemporaryDirectory', lambda **kw: TemporaryDirectory(dir=tmp_path, **kw))
     with pytest.raises(AudioInputError, match='120'):
         speech.transcribe(wav(121), 'audio/wav')
-    assert not list(tmp_path.iterdir())
+    assert not engine.SESSION.locked()
 
 
 def test_mime_mismatch_for_valid_image(client):

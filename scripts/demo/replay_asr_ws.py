@@ -11,7 +11,7 @@ from time import perf_counter, sleep
 from bench_asr import BACKEND, RAM_START_LIMIT, guarded_worker, ram_percent
 
 
-def replay(path, lang):
+def replay(path):
     sys.path.insert(0, str(BACKEND))
     os.environ.update(AGENTIC_DEMO_LOCAL='1', DEMO_MODE='true', DEMO_LANGFUSE_LOCAL='false')
     from app.agentic_demo.server import app
@@ -28,7 +28,7 @@ def replay(path, lang):
     client = TestClient(app, client=('127.0.0.1', 1234))
     partial_delays, errors = [], []
     final_count = 0
-    with client.websocket_connect(f'ws://localhost/api/demo/asr/stream?lang={lang}') as ws:
+    with client.websocket_connect('ws://localhost/api/demo/asr/stream') as ws:
         start = perf_counter()
 
         def receive():
@@ -63,13 +63,12 @@ def replay(path, lang):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('wav', type=Path)
-    parser.add_argument('--lang', choices=('vi', 'en', 'auto'), default='vi')
     parser.add_argument('--worker', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.worker:
-        result = replay(args.wav, args.lang)
+        result = replay(args.wav)
     else:
-        result = guarded_worker(Path(__file__), ['--worker', str(args.wav), '--lang', args.lang])
+        result = guarded_worker(Path(__file__), ['--worker', str(args.wav)])
     print(json.dumps(result))
     return int(result['status'] != 'ok' and not args.worker)
 

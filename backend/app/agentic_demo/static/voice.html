@@ -18,7 +18,8 @@ button:disabled { opacity:.65; cursor:default; } :focus-visible { outline:3px so
 #drop.over { background:#dff2e9; } input[type=file] { max-width:100%; }
 article { margin:.8rem 0; } .answer { white-space:pre-wrap; overflow-wrap:anywhere; }
 pre { overflow:auto; max-height:20rem; } a { color:#14573c; }
-#partial { color:#58736a; overflow-wrap:anywhere; white-space:pre-wrap; }
+.lawvn-voice-partial:not([hidden]) { display:block; overflow-wrap:anywhere; }
+.lawvn-voice-status { margin-inline:.5rem; }
 </style>
 </head>
 <body><main>
@@ -26,15 +27,7 @@ pre { overflow:auto; max-height:20rem; } a { color:#14573c; }
 <form id="chat">
 <label for="question">Câu hỏi</label>
 <textarea id="question" maxlength="6000" placeholder="Ví dụ: Thời gian thử việc tối đa là bao lâu?"></textarea>
-<p id="partial" aria-label="Bản chép tạm" hidden></p>
-<div class="actions">
-<button type="submit" id="send">Gửi</button>
-<button type="button" id="record" aria-pressed="false">🎙 Bắt đầu đọc</button>
-<label for="role">Vai demo</label>
-<select id="role"><option>user</option><option>lawyer</option><option>admin</option><option>developer</option></select>
-<label for="lang">Ngôn ngữ micro</label>
-<select id="lang"><option value="vi">Tiếng Việt</option><option value="en">Tiếng Anh</option><option value="auto">Tự động</option></select>
-</div>
+<div class="actions"><button type="submit" id="send">Gửi</button></div>
 <div id="drop"><label for="file">Chọn hoặc kéo thả một tệp</label><br>
 <input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/tiff,image/bmp,.pdf,.docx,audio/*,.webm,.m4a">
 <div>Âm thanh: tối đa 15 MiB / 120 giây. Tài liệu: tối đa 10 MiB.</div></div>
@@ -42,13 +35,15 @@ pre { overflow:auto; max-height:20rem; } a { color:#14573c; }
 </form>
 <section aria-label="Hội thoại" id="history"></section>
 </main>
+<script src="/api/demo/lawvn-voice.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
 const message = value => { $('status').textContent = value; };
-let thread, busy = false, recording;
+const voice = window.attachVoice($('question'), {baseUrl:'/api/demo'});
+let thread, busy = false;
 const make = (tag, value) => Object.assign(document.createElement(tag), {textContent: value});
-function render(data, role) {
+function render(data) {
   const row = document.createElement('article');
   row.append(make('h2', `Kết quả · ${data.source.type} · ${data.language}`));
   if (data.transcript) row.append(make('p', `Đã nghe: ${data.transcript}`));
@@ -59,30 +54,15 @@ function render(data, role) {
   if (refs.childElementCount) row.append(make('h3', 'Căn cứ'), refs);
   row.append(make('p', `Guard: ${data.guard.action} ${data.guard.reasons.join(', ')}`));
   if (data.source.truncated) row.append(make('p', 'Chỉ xử lý 6000 ký tự đầu.'));
-  if (/^[0-9a-f]{32}$/.test(data.trace_id)) {
-    const link = make('a', 'Xem trace (vai developer)');
-    link.href = `/api/demo/trace/${data.trace_id}`;
-    link.onclick = async event => {
-      event.preventDefault();
-      if (role !== 'developer') { message('Chọn vai developer trước khi gửi để xem trace.'); return; }
-      try {
-        const response = await fetch(link.href, {headers: {'X-Demo-Role': role}});
-        if (!response.ok) throw Error();
-        row.append(make('pre', JSON.stringify(await response.json(), null, 2)));
-      } catch { message('Không đọc được trace.'); }
-    };
-    row.append(link);
-  }
   $('history').prepend(row);
 }
 async function ask(kind, input, name) {
-  if (busy || recording) return;
+  if (busy || voice.busy) return;
   busy = true;
-  const role = $('role').value;
-  for (const id of ['send', 'record', 'role', 'file']) $(id).disabled = true;
+  for (const id of ['send', 'question', 'file']) $(id).disabled = true;
   message('Đang xử lý…');
   try {
-    const headers = {'X-Demo-Role': role};
+    const headers = {};
     let body, url = '/api/demo/chat';
     if (kind === 'text') {
       headers['Content-Type'] = 'application/json'; body = JSON.stringify({question: input, thread_id: thread});
@@ -93,9 +73,9 @@ async function ask(kind, input, name) {
     const response = await fetch(url, {method:'POST', headers, body});
     const data = await response.json();
     if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : `HTTP ${response.status}`);
-    thread = data.thread_id; render(data, role); message('Đã xử lý.');
+    thread = data.thread_id; render(data); message('Đã xử lý.');
   } catch (error) { message(error.message || 'Không kết nối được demo.'); }
-  finally { busy = false; for (const id of ['send', 'record', 'role', 'file']) $(id).disabled = false; }
+  finally { busy = false; for (const id of ['send', 'question', 'file']) $(id).disabled = false; }
 }
 function upload(file) {
   if (!file) return;
@@ -104,7 +84,6 @@ function upload(file) {
   ask(audio ? 'audio' : 'file', file, file.name);
 }
 $('chat').onsubmit = event => { event.preventDefault(); const q = $('question').value.trim(); if (q) ask('text', q); };
-$('role').onchange = () => { thread = undefined; $('history').replaceChildren(); };
 $('file').onchange = () => { upload($('file').files[0]); $('file').value = ''; };
 $('drop').ondragover = event => { event.preventDefault(); $('drop').classList.add('over'); };
 $('drop').ondragleave = () => $('drop').classList.remove('over');
@@ -112,138 +91,6 @@ $('drop').ondrop = event => {
   event.preventDefault(); $('drop').classList.remove('over');
   if (event.dataTransfer.files.length !== 1) { message('Mỗi lượt chỉ gửi một tệp.'); return; }
   upload(event.dataTransfer.files[0]);
-};
-function partial(text = '') {
-  $('partial').textContent = text;
-  $('partial').hidden = !text;
-}
-function appendText(text) {
-  const field = $('question');
-  if (!text) return;
-  field.value = [field.value.trimEnd(), text].filter(Boolean).join(' ').slice(0, field.maxLength);
-}
-function wavBlob(chunks) {
-  const size = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
-  const header = new DataView(new ArrayBuffer(44));
-  for (const [offset, tag] of [[0, 'RIFF'], [8, 'WAVE'], [12, 'fmt '], [36, 'data']]) {
-    for (let i = 0; i < 4; i++) header.setUint8(offset + i, tag.charCodeAt(i));
-  }
-  for (const [offset, value] of [[4, 36 + size], [16, 16], [24, 16000], [28, 32000], [40, size]]) {
-    header.setUint32(offset, value, true);
-  }
-  for (const [offset, value] of [[20, 1], [22, 1], [32, 2], [34, 16]]) header.setUint16(offset, value, true);
-  return new Blob([header.buffer, ...chunks], {type:'audio/wav'});
-}
-function releaseMic(rec) {
-  if (rec.released) return;
-  rec.released = true;
-  clearTimeout(rec.timer);
-  if (rec.node) rec.node.port.onmessage = null;
-  rec.media?.getTracks().forEach(track => track.stop());
-  if (rec.context && rec.context.state !== 'closed') rec.context.close().catch(() => {});
-}
-function finish(rec, status) {
-  if (recording !== rec) return;
-  releaseMic(rec);
-  clearTimeout(rec.closeTimer);
-  recording = undefined;
-  rec.socket?.close();
-  partial();
-  for (const id of ['send', 'record', 'role', 'lang', 'file']) $(id).disabled = false;
-  $('question').readOnly = false;
-  $('record').textContent = '🎙 Bắt đầu đọc';
-  $('record').setAttribute('aria-pressed', 'false');
-  message(status);
-}
-async function fallback(rec) {
-  if (rec.fallback || recording !== rec) return;
-  rec.fallback = true;
-  clearTimeout(rec.closeTimer);
-  rec.socket?.close();
-  partial();
-  if (!rec.chunks.length) { finish(rec, 'Chưa ghi được âm thanh.'); return; }
-  message('Đang chép lại bản ghi…');
-  try {
-    const body = new FormData();
-    body.append('file', wavBlob(rec.chunks), 'ghi-am.wav');
-    const response = await fetch(`/api/demo/asr?lang=${rec.lang}`, {
-      method:'POST', headers:{'X-Demo-Role':rec.role}, body,
-    });
-    const data = await response.json();
-    if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : `HTTP ${response.status}`);
-    $('question').value = rec.base;
-    appendText(data.text);
-    finish(rec, data.text ? 'Đã chép lời. Có thể sửa trước khi gửi.' : 'Không tìm thấy lời nói.');
-  } catch (error) { finish(rec, error.message || 'Không chép được bản ghi.'); }
-}
-function stop(rec) {
-  if (rec.stopped) return;
-  rec.stopped = true;
-  releaseMic(rec);
-  $('record').disabled = true;
-  $('record').setAttribute('aria-pressed', 'false');
-  message('Đang chốt bản chép…');
-  if (rec.failed || rec.socket?.readyState !== WebSocket.OPEN) { fallback(rec); return; }
-  rec.socket.send(JSON.stringify({type:'stop'}));
-  rec.closeTimer = setTimeout(() => fallback(rec), 25000);
-}
-function connect(rec) {
-  try {
-    const url = new URL('/api/demo/asr/stream', location.href);
-    url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    url.search = new URLSearchParams({role:rec.role, lang:rec.lang});
-    const socket = rec.socket = new WebSocket(url);
-    const fail = () => {
-      if (recording !== rec || rec.fallback) return;
-      rec.failed = true;
-      partial();
-      if (rec.stopped) fallback(rec);
-      else message('Mất kết nối trực tiếp; sẽ chép lời sau khi dừng.');
-    };
-    socket.onopen = () => { for (const bytes of rec.chunks) socket.send(bytes); };
-    socket.onmessage = event => {
-      if (recording !== rec || rec.fallback || rec.failed) return;
-      const data = JSON.parse(event.data);
-      if (data.type === 'partial') partial(data.text);
-      if (data.type === 'final') { partial(); appendText(data.text); }
-      if (data.type === 'error') fail();
-    };
-    socket.onerror = fail;
-    socket.onclose = event => {
-      if (rec.stopped && !rec.failed && !rec.fallback && event.code === 1000) {
-        finish(rec, 'Đã dừng. Có thể sửa bản chép trước khi gửi.');
-      } else fail();
-    };
-  } catch { rec.failed = true; }
-}
-$('record').onclick = async () => {
-  if (recording) { stop(recording); return; }
-  if (busy) return;
-  if (!navigator.mediaDevices || !window.AudioWorkletNode) { message('Trình duyệt không hỗ trợ micro AudioWorklet.'); return; }
-  const rec = recording = {base:$('question').value, role:$('role').value, lang:$('lang').value, chunks:[]};
-  for (const id of ['send', 'record', 'role', 'lang', 'file']) $(id).disabled = true;
-  $('question').readOnly = true;
-  message('Đang mở micro…');
-  try {
-    rec.context = new AudioContext();
-    await rec.context.resume();
-    rec.media = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1}});
-    await rec.context.audioWorklet.addModule('/voice-worklet.js');
-    rec.node = new AudioWorkletNode(rec.context, 'lawvn-dictation', {channelCount:1, channelCountMode:'explicit'});
-    rec.node.port.onmessage = event => {
-      if (rec.stopped || recording !== rec) return;
-      rec.chunks.push(event.data);
-      if (!rec.failed && rec.socket?.readyState === WebSocket.OPEN) rec.socket.send(event.data);
-      if (rec.chunks.length >= 5900) stop(rec); // 118 s PCM
-    };
-    connect(rec);
-    rec.context.createMediaStreamSource(rec.media).connect(rec.node).connect(rec.context.destination);
-    rec.timer = setTimeout(() => stop(rec), 118000);
-    $('record').disabled = false;
-    $('record').textContent = 'Dừng đọc';
-    $('record').setAttribute('aria-pressed', 'true');
-    message(rec.failed ? 'Đang ghi âm; sẽ chép lời sau khi dừng.' : 'Đang nghe…');
-  } catch (err) { finish(rec, 'Không mở được micro' + (err?.name ? ' (' + err.name + (err.name === 'NotAllowedError' ? ': trình duyệt hoặc Windows đang chặn quyền micro' : err.name === 'NotFoundError' ? ': không thấy thiết bị micro' : '') + ')' : '') + '.'); }
 };
 </script>
 </body></html>
