@@ -31,6 +31,8 @@ class Library:
         folder = self.templates / row.id
         folder.mkdir(parents=True)
         _atomic(folder / 'template.docx', word)
+        # Giữ file gốc để dựng lại template khi bộ chuyển đổi tốt hơn, không bắt admin tải lại.
+        _atomic(folder / 'source.bin', raw)
         return self._write(row)
 
     def _write(self, row):
