@@ -10,7 +10,7 @@ from build_corpus import DEMO, ROOT, jsonl
 sys.path.insert(0, str(ROOT / "backend"))
 
 from app.agentic_demo.retriever import (  # noqa: E402
-    COLLECTION, HybridRetriever, LocalE5, connect_qdrant, indexed_ids, make_store,
+    HybridRetriever, LocalE5, connect_qdrant, make_store,
 )
 
 
@@ -37,7 +37,7 @@ def evaluate(retriever, cases, mode):
     return metrics
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--split", default="holdout")
     parser.add_argument("--mode", choices=("all", "bm25"), default="all")
@@ -52,8 +52,7 @@ def main():
         encoder = LocalE5()
         client = connect_qdrant()
         try:
-            if not client.collection_exists(COLLECTION) or indexed_ids(client) != {row["chunk_id"] for row in chunks}:
-                raise RuntimeError("Index không khớp corpus; chạy index_qdrant.py trước.")
+            # Dùng cùng cổng kiểm manifest/ID như retriever runtime trước khi chấm dense/hybrid.
             metrics = evaluate(HybridRetriever(chunks, make_store(client, encoder)), cases, args.mode)
         finally:
             client.close()

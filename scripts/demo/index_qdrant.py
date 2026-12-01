@@ -8,12 +8,13 @@ from build_corpus import DEMO, ROOT, jsonl
 sys.path.insert(0, str(ROOT / "backend"))
 
 from app.agentic_demo.retriever import (  # noqa: E402
-    COLLECTION, LocalE5, connect_qdrant, indexed_ids, make_store, upsert_chunks,
+    COLLECTION, LocalE5, connect_qdrant, index_manifest_path, indexed_ids, make_store, upsert_chunks,
+    write_index_manifest,
 )
 from qdrant_client import models  # noqa: E402
 
 
-def peak_ram_mib():
+def peak_ram_mib() -> float:
     if sys.platform != "win32":
         import resource
 
@@ -38,7 +39,7 @@ def peak_ram_mib():
     return stats.peak_rss / 1024**2
 
 
-def main():
+def main() -> None:
     start = perf_counter()
     chunks = list(jsonl(DEMO / "corpus/chunks.jsonl"))
     if not chunks:
@@ -55,10 +56,14 @@ def main():
                 size=encoder.size, distance=models.Distance.COSINE))
         elif indexed_ids(client) - expected:
             raise RuntimeError("Collection chứa chunk cũ; dùng QDRANT_PATH mới hoặc dọn collection có chủ đích.")
-        upsert_chunks(make_store(client, encoder), chunks)
+        store = make_store(client, encoder)
+        # Không để manifest cũ hợp thức hóa index nếu upsert bị ngắt giữa chừng.
+        index_manifest_path(client).unlink(missing_ok=True)
+        upsert_chunks(store, chunks)
         count = client.count(COLLECTION, exact=True).count
         if count != len(expected):
             raise RuntimeError(f"Index chưa đủ: {count}/{len(expected)} chunk.")
+        write_index_manifest(store, count)
     finally:
         client.close()
     print(f"chunks_indexed={count} elapsed_s={perf_counter() - start:.2f} peak_ram_mib={peak_ram_mib():.1f}")

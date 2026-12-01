@@ -189,6 +189,20 @@ curl -X POST http://localhost:8000/api/draft/preview \
 
 ---
 
+### Index truy xuất cho demo agentic
+
+Chỉ mở index Qdrant local **do chính máy này tạo** trong thư mục được kiểm soát.
+Không mở index tải về hoặc do người khác cung cấp: Qdrant local đọc pickle trước
+khi kiểm manifest. Production dùng Qdrant server qua `QDRANT_URL`.
+
+Chạy lần lượt `scripts/demo/build_corpus.py` → `index_qdrant.py` → `eval_retrieval.py`
+bằng Python của `.venv`. `LAWVN_GOLD_DIR` phải trỏ vào repo. Index local mặc định
+ở `data/demo/qdrant`; `INDEX_MANIFEST.json` nằm cùng thư mục index. Nếu manifest thiếu
+hoặc không khớp encoder/corpus, chạy lại bước index. Nếu collection cũ chứa ID không
+còn trong corpus, chọn thư mục local mới bằng `QDRANT_PATH` và dùng cùng đường dẫn
+khi eval hoặc chạy demo. Với Qdrant server, index và retriever cần cùng sidecar
+manifest trong `data/demo/qdrant-server/`.
+
 ## Cấu trúc repo
 
 ```

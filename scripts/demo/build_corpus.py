@@ -58,11 +58,20 @@ def write_jsonl(path, rows):
             stream.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
 
 
-def build(gold, out):
+def _repo_input(path: Path) -> Path:
+    resolved = path.resolve()
+    if not resolved.is_relative_to(ROOT):
+        raise ValueError("LAWVN_GOLD_DIR và các tệp JSONL đầu vào phải nằm trong repo.")
+    return resolved
+
+
+def build(gold: Path, out: Path) -> dict[str, object]:
+    gold = _repo_input(gold)
+    inputs = {table: _repo_input(gold / f"{table}.jsonl") for table in TABLES}
     counts = defaultdict(Counter)
 
     def rows(table):
-        for row in jsonl(gold / f"{table}.jsonl"):
+        for row in jsonl(inputs[table]):
             counts[table]["input"] += 1
             yield row, row["record"], row["canonical_id"]
 
@@ -80,11 +89,16 @@ def build(gold, out):
         edges[key] = {"source": src, "target": dst, "type": kind,
                       "quality_status": STAGING, **payload}
 
-    def doc_id(row, record):
-        ident = row.get("document_id") or record.get("document_id")
+    def doc_id(row, record, table):
+        ident = next(values(row, "document_id"), "") or next(values(record, "document_id"), "")
+        if not ident:
+            counts[table]["missing_document_id"] += 1
+            return None
         return node(ident, "document", reference_only=True)
 
     documents, provisions, retrieval, relationships, eval_table = TABLES
+    for table in (provisions, retrieval):
+        counts[table]["missing_document_id"] = 0
     for row, record, ident in rows(documents):
         title = next(values(record, "document_title", "title", "document_number"), "")
         node(ident, "document", title=title)
@@ -102,7 +116,9 @@ def build(gold, out):
         return ident
 
     for row, record, ident in rows(provisions):
-        doc = doc_id(row, record)
+        doc = doc_id(row, record, provisions)
+        if doc is None:
+            continue
         parent = article(doc, row.get("version_id"), record, ident)
         node(ident, "provision", doc_id=doc, provision_ref=locator(record), article_id=parent,
              doc_title=normalize(record.get("document_title")))
@@ -114,11 +130,13 @@ def build(gold, out):
         counts[provisions]["retained"] += 1
 
     for row, record, ident in rows(retrieval):
+        doc = doc_id(row, record, retrieval)
+        if doc is None:
+            continue
         text = next(values(record, "chunk_text", "text"), "")
         if not text:
             counts[retrieval]["empty_text"] += 1
             continue
-        doc = doc_id(row, record)
         linked = refs(row, "parent_id", "parent_provision_id", "provision_ids", "canonical_provision_id")
         linked |= {target for alias in values(record, "parent_id", "parent_provision_id", "provision_ids",
                                              "canonical_provision_id") for target in graph_ids.get(alias, ())}
@@ -127,25 +145,30 @@ def build(gold, out):
         parent = article(doc, row.get("version_id"), record, ident) or primary.get("article_id")
         if not linked and parent and locator(record):
             linked = {i for i in provision_by_article[parent] if nodes[i]["provision_ref"] == locator(record)}
+        title = (next(values(record, "document_title"), "") or nodes[doc].get("title")
+                 or primary.get("doc_title") or next(values(record, "document_number"), ""))
+        source = {"doc_id": doc, "doc_title": title,
+                  "provision_ref": locator(record) or primary.get("provision_ref", "")}
         digest = hashlib.sha256(text.encode()).hexdigest()
         if digest not in chunks:
             # Qdrant dùng UUID làm ID; hash nội dung cho ID ổn định khi build lại.
             chunk = str(uuid5(NAMESPACE_URL, f"lawvn-demo:{digest}"))
-            title = (next(values(record, "document_title"), "") or nodes[doc].get("title")
-                     or primary.get("doc_title") or next(values(record, "document_number"), ""))
-            chunks[digest] = {"chunk_id": chunk, "doc_id": doc, "doc_title": title,
-                              "provision_ref": locator(record) or primary.get("provision_ref", ""),
+            chunks[digest] = {"chunk_id": chunk, **source, "sources": [source],
                               "text": text, "quality_status": STAGING}
             node(chunk, "chunk")
             counts[retrieval]["retained"] += 1
         else:
             chunk = chunks[digest]["chunk_id"]
+            sources = chunks[digest]["sources"]
+            if source not in sources:
+                sources.append(source)
             counts[retrieval]["duplicate_content"] += 1
         edge(parent or doc, chunk, "HAS_CHUNK")
         for provision in sorted(linked):
             edge(provision, chunk, "HAS_CHUNK")
             by_provision[provision].add(chunk)
-        by_doc[doc].add(chunk)
+        # Ghi ánh xạ nhãn theo từng nguồn, kể cả khi chunk đã có từ văn bản khác.
+        by_doc[source["doc_id"]].add(chunk)
         for evidence in sorted(refs(row, "evidence_ids")):
             edge(node(evidence, "reference", reference_only=True), chunk, "SUPPORTS_CHUNK")
         for alias in aliases(row, "chunk_id"):
@@ -234,4 +257,7 @@ def build(gold, out):
 
 if __name__ == "__main__":
     gold = Path(os.environ.get("LAWVN_GOLD_DIR", DEMO / "input"))
-    print(json.dumps(build(gold, DEMO / "corpus"), indent=2))
+    try:
+        print(json.dumps(build(gold, DEMO / "corpus"), indent=2))
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
