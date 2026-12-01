@@ -243,7 +243,7 @@ $('record').onclick = async () => {
     $('record').textContent = 'Dừng đọc';
     $('record').setAttribute('aria-pressed', 'true');
     message(rec.failed ? 'Đang ghi âm; sẽ chép lời sau khi dừng.' : 'Đang nghe…');
-  } catch { finish(rec, 'Không mở được micro.'); }
+  } catch (err) { finish(rec, 'Không mở được micro' + (err?.name ? ' (' + err.name + (err.name === 'NotAllowedError' ? ': trình duyệt hoặc Windows đang chặn quyền micro' : err.name === 'NotFoundError' ? ': không thấy thiết bị micro' : '') + ')' : '') + '.'); }
 };
 </script>
 </body></html>
