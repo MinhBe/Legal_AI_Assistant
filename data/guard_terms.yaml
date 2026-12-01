@@ -1,0 +1,15 @@
+# Khớp theo từ sau khi bỏ dấu; chỉ dùng các biến thể ít nhập nhằng.
+mask:
+  - đồ ngu
+  - đồ ngốc
+  - óc chó
+  - khốn nạn
+  - mất dạy
+  - đéo
+  - "d3o"
+  - "vcl"
+block:
+  - đụ mẹ
+  - địt mẹ
+  - "dm"
+  - "dcm"

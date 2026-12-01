@@ -1,0 +1,72 @@
+"""Nạp corpus và Qdrant staging một lần để tránh tranh khóa của Qdrant local."""
+from collections import defaultdict
+from functools import cache
+import json
+from pathlib import Path
+from threading import Lock
+
+ROOT = Path(__file__).resolve().parents[3]
+CORPUS = ROOT / "data/demo/corpus"
+_LOCK = Lock()
+
+
+def rows(filename):
+    with (CORPUS / filename).open(encoding="utf-8") as source:
+        return [json.loads(line) for line in source if line.strip()]
+
+
+@cache
+def traces():
+    from .tracing import TraceStore
+
+    return TraceStore(ROOT / "data/demo/traces")
+
+
+@cache
+def _graphs():
+    from .cache import DemoCache
+    from .graph import DemoGraphs
+    from .llm import route_llm
+    from .retriever import HybridRetriever, LocalE5, connect_qdrant, make_store
+
+    embedder = LocalE5()
+    client = connect_qdrant()
+    try:
+        retriever = HybridRetriever(rows("chunks.jsonl"), make_store(client, embedder))
+        return DemoGraphs(retriever, route_llm, traces().path, cache=DemoCache(embedder.embed_query))
+    except Exception:
+        client.close()
+        raise
+
+
+def graphs():
+    with _LOCK:
+        return _graphs()
+
+
+class KnowledgeGraph:
+    def __init__(self, nodes, edges):
+        self.nodes = {row["id"]: row for row in nodes}
+        self.edges = [edge for edge in edges if edge["source"] in self.nodes and edge["target"] in self.nodes]
+        self.adj = defaultdict(set)
+        for edge in self.edges:
+            src, dst = edge["source"], edge["target"]
+            self.adj[src].add(dst)
+            self.adj[dst].add(src)
+
+    def neighbors(self, node_id, depth):
+        if node_id not in self.nodes:
+            return None
+        seen = layer = {node_id}
+        for _ in range(depth):
+            layer = {adj for key in layer for adj in self.adj.get(key, ())} - seen
+            seen = seen | layer
+            if not layer:
+                break
+        return {"node_id": node_id, "depth": depth, "nodes": [self.nodes[key] for key in sorted(seen)],
+                "edges": [e for e in self.edges if e["source"] in seen and e["target"] in seen]}
+
+
+@cache
+def knowledge_graph():
+    return KnowledgeGraph(rows("kg_nodes.jsonl"), rows("kg_edges.jsonl"))

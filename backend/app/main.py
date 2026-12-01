@@ -14,6 +14,7 @@ from loguru import logger
 from sqlalchemy import text
 from starlette.routing import Match
 
+from app.agentic_demo.api import router as agentic_demo_router
 from app.api.routes import router
 from app.intake.routes import router as intake_router
 from app.collect.routes import router as collect_router
@@ -211,6 +212,7 @@ app.include_router(collect_router)
 app.include_router(contract_router)
 app.include_router(intel_sub_router)
 app.include_router(docgen_router)
+app.include_router(agentic_demo_router)
 
 # Gate demo ngoài cùng: chặn trước rate-limit/body/dependencies khi VERCEL_DEMO bật.
 app.add_middleware(VercelDemoGate, routes=list(demo_routes(app.router.routes)))
