@@ -67,6 +67,8 @@ data/corpus_ext/
 
 # dữ liệu sinh ra khi chạy (20/11/2026): hồ sơ khách, tình huống, hàng đợi embedding, bản ghi demo thô
 data/demo/
+data/forms/
+data/form-samples/
 data/embed_out/
 data/embed_queue/
 data/intake/

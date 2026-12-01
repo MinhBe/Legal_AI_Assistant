@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biểu mẫu · LawVN Demo</title>
+<style>
+:root{color-scheme:light;--ink:#172b2a;--muted:#526766;--accent:#096354;--line:#cddbd6;--paper:#fff;--wash:#f1f6f3}
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{margin:0;background:var(--wash);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+.shell{max-width:1110px;margin:auto;padding:0 24px} header{background:#103831;color:white;padding:30px 0 33px;border-bottom:4px solid #9ac2a3}
+.eyebrow{text-transform:uppercase;letter-spacing:.15em;font-size:.75rem;font-weight:800;color:#bce6cf} h1{margin:5px 0;font-size:clamp(2rem,5vw,3rem);line-height:1.1}
+header p{margin:10px 0 0;color:#d9eee6}.tabs{display:flex;gap:10px;margin:24px 0 15px} h2{margin:0;font-size:1.2rem} h3{font-size:1rem;margin:0 0 8px}
+button,select,input,textarea{font:inherit} button{cursor:pointer;padding:8px 14px;border-radius:7px;border:1px solid var(--accent);color:var(--accent);background:white;font-weight:650}
+button.primary,button[aria-selected=true]{background:var(--accent);color:white} button:disabled{opacity:.65;cursor:wait}
+:focus-visible{outline:3px solid #b15013;outline-offset:3px}.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);gap:16px;align-items:start}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:20px;min-width:0}.card + .card.full{margin-top:16px}.full{grid-column:1/-1}
+label{display:block;font-weight:660;margin:10px 0 5px}.hint,.muted{color:var(--muted);font-size:.9rem;margin:4px 0 10px}
+input,select,textarea{width:100%;background:#fff;color:var(--ink);border:1px solid #91a9a2;border-radius:6px;padding:8px 9px}
+textarea{display:block;resize:vertical} #schema{font:13px/1.45 ui-monospace,monospace}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.notice{min-height:1.5em;margin:8px 0 12px;color:var(--muted);overflow-wrap:anywhere}.notice.error,.required{color:#963418}.fields{display:grid;grid-template-columns:1fr 1fr;gap:0 13px}.fields>div:has(textarea){grid-column:1/-1}
+iframe{width:100%;height:22rem;background:#fff;border:1px solid var(--line);border-radius:6px}main{padding-bottom:36px!important}
+@media(max-width:760px){.grid,.fields{grid-template-columns:1fr}.shell{padding-left:16px;padding-right:16px}.card{padding:15px}}
+</style>
+</head>
+<body>
+<header><div class="shell"><div class="eyebrow">LawVN Lab · Demo nội bộ</div><h1>Biểu mẫu Word</h1>
+<p>Chuẩn bị mẫu một lần, điền và duyệt từng hồ sơ trước khi xuất Word.</p></div></header>
+<main class="shell">
+<div class="tabs" role="tablist" aria-label="Vai trò demo">
+<button role="tab" id="tab-admin" aria-controls="admin-panel" aria-selected="true">Admin · Quản lý mẫu</button>
+<button role="tab" id="tab-lawyer" aria-controls="lawyer-panel" aria-selected="false" tabindex="-1">Luật sư · Điền hồ sơ</button>
+</div>
+<p id="notice" class="notice" role="status" aria-live="polite"></p>
+<section id="admin-panel" role="tabpanel" aria-labelledby="tab-admin" class="grid">
+  <div class="card"><h2>01 · Thư viện mẫu</h2>
+    <form id="upload"><label for="file">Tải mẫu mới</label><input id="file" type="file" accept=".docx,.doc,.pdf,.png,.jpg,.jpeg,.tif,.tiff,.webp" required>
+    <p class="hint">Tối đa 10 MiB; PDF tối đa 10 trang. Ưu tiên DOCX để giữ bố cục. Mẫu scan có thể gửi ảnh tới DAHL; chỉ dùng dữ liệu giả.</p><button class="primary" type="submit">Trích trường</button></form>
+    <label for="admin-list">Mẫu đã lưu</label><select id="admin-list"></select>
+  </div>
+  <div class="card"><h2>02 · Kiểm tra và duyệt</h2><p id="admin-state" class="muted">Tải lên hoặc chọn mẫu để chỉnh schema.</p>
+    <p id="conversion" class="hint" role="status" hidden></p>
+    <form id="schema-form" hidden><label for="title">Tên biểu mẫu</label><input id="title" required maxlength="160">
+    <label for="schema">Schema trường (JSON)</label><p id="schema-hint" class="hint">Sửa tên, nhãn, loại, bắt buộc và gợi ý. Giữ nguyên mọi mã <code>id</code>.</p>
+    <textarea id="schema" rows="14" spellcheck="false" aria-describedby="schema-hint" required></textarea>
+    <div class="actions"><button type="submit" value="draft">Lưu nháp</button><button type="submit" value="approve" class="primary">Duyệt và đưa vào thư viện</button></div></form>
+  </div>
+</section>
+<section id="lawyer-panel" role="tabpanel" aria-labelledby="tab-lawyer" class="grid" hidden>
+  <div class="card"><h2>01 · Chọn mẫu và mô tả</h2>
+    <p class="hint">Đây là bản demo. Mô tả được gửi tới DAHL để đề xuất giá trị; không nhập dữ liệu nhạy cảm.</p>
+    <form id="fill"><label for="lawyer-list">Mẫu đã duyệt</label><select id="lawyer-list" required></select>
+    <label for="description">Mô tả tình huống</label><textarea id="description" rows="5" maxlength="6000" required placeholder="Ví dụ: Nguyễn Văn A xin vị trí kế toán…"></textarea>
+    <div class="actions"><button type="submit" class="primary">Đề xuất nội dung</button></div></form>
+  </div>
+  <div class="card"><h2>02 · Kiểm tra các giá trị</h2><p id="fill-state" class="muted">Biểu mẫu điền sẽ hiện ở đây sau khi có đề xuất.</p>
+    <form id="review-form" hidden><div id="fields" class="fields"></div>
+    <div class="actions"><button type="submit" value="draft">Lưu chỉnh sửa</button><button type="submit" value="approve" class="primary">Duyệt và xuất Word</button></div></form>
+  </div>
+  <div class="card full" id="output" hidden><h2>03 · Xem trước văn bản</h2><p class="hint">Bản xem chữ và bảng; tải Word để xem đúng kiểu chữ và bố cục in.</p>
+    <iframe id="preview" sandbox title="Xem trước văn bản sau khi điền"></iframe>
+    <div class="actions"><button id="download" class="primary" type="button">Tải tệp .docx</button></div>
+  </div>
+</section>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const base = '/api/demo/forms';
+let editing, pending, documentId, activeTab = 'admin', working = false;
+function notify(text, error = false) {
+  $('notice').textContent = text;
+  $('notice').classList.toggle('error', error);
+}
+async function run(task, message) {
+  if (working) return;
+  working = true;
+  const buttons = [...document.querySelectorAll('button')];
+  buttons.forEach(button => button.disabled = true);
+  notify(message);
+  try { await task(); } catch (error) { notify(error.message || 'Không xử lý được yêu cầu.', true); }
+  finally { working = false; buttons.forEach(button => button.disabled = false); }
+}
+async function request(role, path, method = 'GET', data, binary = false) {
+  const headers = {'X-Demo-Role': role};
+  const multipart = data instanceof FormData;
+  if (data && !multipart) headers['Content-Type'] = 'application/json';
+  const response = await fetch(base + path, {method, headers, cache: 'no-store',
+    body: multipart ? data : data ? JSON.stringify(data) : undefined});
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(typeof payload.detail === 'string' ? payload.detail : `Yêu cầu không hợp lệ (${response.status}).`);
+  }
+  return binary ? response.blob() : response.json();
+}
+function option(text, value) { return new Option(text, value); }
+async function list(role, selected) {
+  const control = $(`${role}-list`);
+  const rows = await request(role, '/templates');
+  control.replaceChildren(option(rows.length ? '— Chọn mẫu —' : '— Chưa có mẫu —', ''));
+  rows.forEach(row => control.add(option(`${row.title} · v${row.version}${row.approved ? '' : ' (nháp)'}`, row.id)));
+  control.value = selected || '';
+}
+function showSchema(row) {
+  editing = row;
+  $('schema-form').hidden = !row;
+  $('admin-state').textContent = row ? `Phiên bản ${row.version} · ${row.approved ? 'Đã duyệt' : 'Chờ duyệt'} · ${row.fields.length} trường` : 'Tải lên hoặc chọn mẫu để chỉnh schema.';
+  const conversion = $('conversion');
+  conversion.hidden = !row?.conversion;
+  conversion.textContent = row?.conversion ? [
+    `Nguồn ${row.source_format.toUpperCase()} · Bộ chuyển đổi: ${row.conversion.engine}.`,
+    ...row.conversion.warnings,
+  ].join(' ') : '';
+  if (!row) return;
+  $('title').value = row.title;
+  $('schema').value = JSON.stringify(row.fields, null, 2);
+}
+for (const role of ['admin', 'lawyer']) {
+  $(`tab-${role}`).addEventListener('click', () => run(async () => {
+    activeTab = role;
+    for (const tab of ['admin', 'lawyer']) {
+      $(`${tab}-panel`).hidden = tab !== role;
+      $(`tab-${tab}`).setAttribute('aria-selected', String(tab === role));
+      $(`tab-${tab}`).tabIndex = tab === role ? 0 : -1;
+    }
+    await list(role, role === 'admin' ? editing?.id : $('lawyer-list').value);
+    notify('');
+  }, 'Đang tải thư viện…').then(() => $(`tab-${activeTab}`).focus()));
+  $(`tab-${role}`).addEventListener('keydown', e => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    $(`tab-${e.key === 'Home' ? 'admin' : e.key === 'End' ? 'lawyer' : role === 'admin' ? 'lawyer' : 'admin'}`).click();
+  });
+}
+$('upload').addEventListener('submit', e => {
+  e.preventDefault();
+  run(async () => {
+    const data = new FormData(); data.append('file', $('file').files[0]);
+    const row = await request('admin', '/templates', 'POST', data);
+    showSchema(row); await list('admin', row.id);
+    notify('Đã trích trường. Hãy kiểm tra schema trước khi duyệt.');
+  }, 'Đang đọc mẫu và đề xuất schema…');
+});
+$('admin-list').addEventListener('change', () => run(async () => {
+  const id = $('admin-list').value;
+  showSchema(id ? await request('admin', `/templates/${id}`) : null);
+  notify('');
+}, 'Đang mở mẫu…'));
+$('schema-form').addEventListener('submit', e => {
+  e.preventDefault(); const approved = e.submitter?.value === 'approve';
+  run(async () => {
+    let fields;
+    try { fields = JSON.parse($('schema').value); } catch { throw new Error('Schema chưa đúng cú pháp JSON.'); }
+    const row = await request('admin', `/templates/${editing.id}`, 'PUT', {title: $('title').value, fields, approved});
+    showSchema(row); await list('admin', row.id);
+    notify(approved ? 'Đã duyệt. Luật sư có thể chọn mẫu này.' : 'Đã lưu phiên bản nháp.');
+  }, 'Đang lưu schema…');
+});
+function showFill(result) {
+  pending = result;
+  const controls = $('fields'); controls.replaceChildren();
+  const missing = result.template.fields.filter(field => result.missing.includes(field.name)).map(field => field.label);
+  $('fill-state').textContent = missing.length ? `Cần bổ sung: ${missing.join('; ')}.` : 'Đã đủ trường bắt buộc. Hãy kiểm tra trước khi duyệt.';
+  for (const field of result.template.fields) {
+    const row = document.createElement('div');
+    const control = document.createElement(field.type === 'long_text' ? 'textarea' :
+      ['choice', 'checkbox'].includes(field.type) ? 'select' : 'input');
+    control.id = `field-${field.name}`; control.name = field.name;
+    const label = document.createElement('label'); label.htmlFor = control.id; label.textContent = field.label;
+    if (field.required) { const star = document.createElement('span'); star.className = 'required'; star.textContent = ' (bắt buộc)'; label.append(star); }
+    if (control.tagName === 'SELECT') {
+      control.add(option('— Chưa nhập —', ''));
+      if (field.type === 'checkbox') { control.add(option('Có', 'true')); control.add(option('Không', 'false')); }
+      else field.choices.forEach(choice => control.add(option(choice, choice)));
+    } else if (field.type === 'date') control.type = 'date';
+    else { control.maxLength = 4000; if (field.type === 'number') control.inputMode = 'decimal'; }
+    control.value = result.values[field.name] ?? '';
+    row.append(label, control);
+    if (field.hint) {
+      const hint = document.createElement('p'); hint.className = 'hint'; hint.id = `${control.id}-hint`;
+      hint.textContent = field.hint; control.setAttribute('aria-describedby', hint.id); row.append(hint);
+    }
+    controls.append(row);
+  }
+  $('review-form').hidden = false;
+}
+$('fill').addEventListener('submit', e => {
+  e.preventDefault();
+  run(async () => {
+    $('output').hidden = true; $('preview').removeAttribute('srcdoc'); $('review-form').hidden = true;
+    $('fill-state').textContent = 'Đang chuẩn bị biểu mẫu…';
+    const result = await request('lawyer', '/fill', 'POST', {template_id: $('lawyer-list').value, description: $('description').value});
+    showFill(result); notify('Đã có đề xuất. Kiểm tra các trường trước khi xuất Word.');
+  }, 'Đang gửi mô tả đến DAHL…');
+});
+$('review-form').addEventListener('submit', e => {
+  e.preventDefault(); const approved = e.submitter?.value === 'approve';
+  run(async () => {
+    const values = Object.fromEntries(new FormData($('review-form')));
+    pending.template.fields.filter(field => field.type === 'checkbox').forEach(({name}) => {
+      values[name] = values[name] === '' ? null : values[name] === 'true';
+    });
+    const result = await request('lawyer', `/fill/${pending.thread_id}`, 'POST', {values, approved});
+    if (result.status !== 'ok') { showFill(result); notify(approved ? 'Chưa thể xuất: cần bổ sung các trường bắt buộc.' : 'Đã lưu chỉnh sửa.', approved); return; }
+    $('review-form').hidden = true; $('fill-state').textContent = 'Luật sư đã duyệt nội dung.';
+    documentId = result.document_id;
+    // Chỉ dùng HTML thoát ký tự từ renderer trong iframe tách biệt, không có script hay tài nguyên ngoài.
+    $('preview').srcdoc = `<!doctype html><html lang="vi"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>body{font:16px/1.4 Georgia,serif;color:#172b2a;padding:0 12px}table{border-collapse:collapse}td{border:1px solid #718b82;padding:4px 10px}p{white-space:pre-wrap;margin:9px 0}</style>${result.preview_html}`;
+    $('output').hidden = false; notify('Đã tạo tệp Word. Có thể xem trước hoặc tải về.');
+  }, 'Đang kiểm tra dữ liệu…');
+});
+$('download').addEventListener('click', () => run(async () => {
+  const blob = await request('lawyer', `/documents/${documentId}.docx`, 'GET', undefined, true);
+  const url = URL.createObjectURL(blob); const link = document.createElement('a');
+  link.href = url; link.download = 'bieu-mau.docx'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+  notify('Đã gửi tệp Word tới trình duyệt.');
+}, 'Đang tải Word…'));
+run(async () => { await list('admin'); notify(''); }, 'Đang tải thư viện…');
+</script>
+</body>
+</html>

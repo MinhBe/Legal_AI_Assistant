@@ -13,12 +13,15 @@ Mở http://127.0.0.1:8010/docs
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import FileResponse
 
 from app.auth.deps import current_user
 
-from .api import router
+from .api import chat_user, router
+from .forms.api import router as forms_router
 from .runner import router as runner_router
 
 ROLES = {"developer", "admin", "lawyer", "user"}
@@ -43,6 +46,16 @@ def _local_demo_user(request: Request, x_demo_role: str = Header("user")) -> dic
 app.dependency_overrides[current_user] = _local_demo_user
 app.include_router(router)
 app.include_router(runner_router)
+app.include_router(forms_router)
+
+
+@app.get('/forms', include_in_schema=False, dependencies=[Depends(chat_user)])
+def forms_page():
+    return FileResponse(Path(__file__).parent / 'static/forms.html', media_type='text/html', headers={
+        'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; "
+                                   "style-src 'unsafe-inline'; frame-src 'self' blob:; frame-ancestors 'none'",
+    })
 
 
 @app.get("/health")
