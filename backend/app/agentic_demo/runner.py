@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, StreamingResponse
 
 from .api import ReviewBody, ThreadId, _principal, _run, developer, get_graphs
+from .llm import ModelChoice
 from .obs import trace_link
 
 router = APIRouter(tags=["agent-runner"])
@@ -75,9 +76,14 @@ async def _sse(demo, options):
 
 @router.get("/api/demo/run/stream")
 def run_stream(q: str = Query(..., min_length=1, max_length=6000), mode: Mode = "chat",
-               thread_id: ThreadId | None = None, user=Depends(developer), demo=Depends(get_graphs)):
+               thread_id: ThreadId | None = None, model: ModelChoice | None = None,
+               user=Depends(developer), demo=Depends(get_graphs)):
+    if model and mode != "chat":
+        raise HTTPException(422, "Chỉ chọn mô hình cho graph Chat.")
     scope, role = _principal(user)
     options = {"question": q, "thread_id": thread_id, "scope": scope, "role": role, "draft": mode == "draft"}
+    if model:
+        options["model"] = model
     return StreamingResponse(_sse(demo, options), media_type="text/event-stream",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 

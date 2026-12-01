@@ -3,12 +3,10 @@
 import hashlib
 import json
 import os
-import re
 import unicodedata
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal, TypedDict
 
 import numpy as np
 from langchain_core.documents import Document
@@ -18,50 +16,14 @@ from langchain_qdrant.qdrant import QdrantVectorStoreError
 from qdrant_client import QdrantClient, models
 from rank_bm25 import BM25Okapi
 
+from .retrieval_types import Chunk, DenseStore, Hit, Mode, tokens
+
 ROOT = Path(__file__).resolve().parents[3]
 COLLECTION = "lawvn_agentic_demo_g1"
 MODEL_DIR = ROOT / "data/models/semantic-e5-small"
 DEFAULT_INDEX_DIR = ROOT / "data/demo/qdrant"
 MANIFEST_NAME = "INDEX_MANIFEST.json"
 BATCH_SIZE = 32
-TERMS = re.compile(r"[^\W_]+")
-
-
-Mode = Literal["dense", "bm25", "hybrid"]
-
-
-class Source(TypedDict):
-    doc_id: str
-    doc_title: str
-    provision_ref: str
-
-
-class Chunk(Source):
-    # Các trường nguồn trực tiếp là nguồn đầu, giữ tương thích với luồng trích dẫn cũ.
-    chunk_id: str
-    text: str
-    quality_status: str
-    sources: list[Source]
-
-
-class Explain(TypedDict):
-    dense_score: float | None
-    dense_rank: int | None
-    bm25_score: float | None
-    bm25_rank: int | None
-    rrf_score: float
-    matched_terms: list[str]
-    provision_ref: str
-    quality_status: str
-    sources: list[Source]
-
-
-class Hit(Chunk):
-    explain: Explain
-
-
-def tokens(text: str) -> list[str]:
-    return TERMS.findall(unicodedata.normalize("NFC", text).lower())
 
 
 class LocalE5(Embeddings):
@@ -163,10 +125,10 @@ def _index_signature(store: QdrantVectorStore, encoder: LocalE5, point_count: in
 def write_index_manifest(store: QdrantVectorStore, point_count: int) -> None:
     encoder = store.embeddings
     if not isinstance(encoder, LocalE5):
-        raise ValueError("Manifest G1 yêu cầu encoder E5.")
+        raise TypeError("Manifest G1 yêu cầu encoder E5.")
     path = index_manifest_path(store.client)
     path.parent.mkdir(parents=True, exist_ok=True)
-    manifest = {**_index_signature(store, encoder, point_count), "indexed_at": datetime.now(timezone.utc).isoformat()}
+    manifest = {**_index_signature(store, encoder, point_count), "indexed_at": datetime.now(UTC).isoformat()}
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     temporary.replace(path)
@@ -212,13 +174,16 @@ def indexed_ids(client: QdrantClient, collection: str = COLLECTION) -> set[str]:
 class HybridRetriever:
     """Ghép hạng cosine/BM25; kiểm manifest và corpus khi dùng index E5."""
 
-    def __init__(self, chunks: Sequence[Chunk], store: QdrantVectorStore | None = None,
+    def __init__(self, chunks: Sequence[Chunk], store: QdrantVectorStore | DenseStore | None = None,
                  candidate_k: int = 50, rrf_k: int = 60) -> None:
         if rrf_k <= 0:
             raise ValueError("rrf_k phải > 0.")
         self.chunks = {r["chunk_id"]: r for r in chunks}
         if store is not None and isinstance(encoder := store.embeddings, LocalE5):
-            _verify_index(store, encoder, set(self.chunks))
+            if isinstance(store, QdrantVectorStore):
+                _verify_index(store, encoder, set(self.chunks))
+            else:
+                store.verify_index(encoder, set(self.chunks))
         self.ids = sorted(self.chunks)
         self.store = store
         self.candidate_k = candidate_k
@@ -231,7 +196,7 @@ class HybridRetriever:
         dense, sparse = {}, {}
         if mode != "bm25":
             if self.store is None:
-                raise ValueError("Cần QdrantVectorStore cho dense/hybrid.")
+                raise ValueError("Cần vector store cho dense/hybrid.")
             hits = self.store.similarity_search_with_score(unicodedata.normalize("NFC", query), k=limit)
             ordered = sorted(((doc.metadata["chunk_id"], float(score)) for doc, score in hits),
                              key=lambda hit: (-hit[1], hit[0]))

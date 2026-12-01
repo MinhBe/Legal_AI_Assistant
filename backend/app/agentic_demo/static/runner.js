@@ -134,6 +134,7 @@ async function run(q, mode, thread) {
   token = null;
   $("status").textContent = `Đang chạy graph ${mode}…`;
   const params = new URLSearchParams({q, mode});
+  if (mode === "chat" && $("model").value) params.set("model", $("model").value);
   if (thread) params.set("thread_id", thread);
   const response = await request(`/run/stream?${params}`);
   let buffer = "", ended = false;

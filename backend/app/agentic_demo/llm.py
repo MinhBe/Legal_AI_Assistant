@@ -1,6 +1,7 @@
 """Dùng ChatOpenAI với tuyến hiện có, giữ cả cache usage riêng của provider."""
 import os
 from functools import lru_cache
+from typing import Literal
 
 from langchain_openai import ChatOpenAI
 
@@ -79,7 +80,24 @@ def message_usage(message):
     return {key: _first_reported(raw.get(key), standard.get(key)) for key in USAGE_KEYS}
 
 
+ModelChoice = Literal["base", "finetuned"]
+LOCAL_MODELS = {"base": "qwen2.5:7b", "finetuned": "lawvn-v1a:latest"}
+
+
+@lru_cache(maxsize=2)
+def local_chat_model(choice: ModelChoice):
+    return DemoChatOpenAI(model=LOCAL_MODELS[choice], api_key="ollama",
+                          base_url=os.getenv("OLLAMA_BASE_URL") or "http://127.0.0.1:11434/v1",
+                          timeout=120, temperature=0, max_tokens=1500, max_retries=0, use_responses_api=False)
+
+
 def chat_model(*, tool_calling=False):
+    override = os.getenv("DEMO_LLM_MODEL_OVERRIDE")
+    if override and not tool_calling:
+        for choice, tag in LOCAL_MODELS.items():
+            if override in {choice, tag}:
+                return local_chat_model(choice)
+        raise ValueError("DEMO_LLM_MODEL_OVERRIDE phải là base, finetuned hoặc tag tương ứng.")
     config = _provider_settings()
     local_only = os.getenv("DEMO_LLM_LOCAL_ONLY", "").lower() == "true"
     route = None if local_only else config.cloud_route()

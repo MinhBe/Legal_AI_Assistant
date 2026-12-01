@@ -1,10 +1,8 @@
 """Hai đồ thị giữ checkpoint theo phiên; chỉ đưa nội dung đã lọc vào state."""
 from __future__ import annotations
 
-import json
 import re
 from hashlib import sha256
-from math import isfinite
 from pathlib import Path
 from threading import Lock
 from typing import TypedDict
@@ -19,9 +17,10 @@ from langsmith import tracing_context
 from . import generation
 from .cache import DemoCache
 from .draft_agent import DraftAgent
-from .generation import INSUFFICIENT, NOTICE, citations, safe_markdown, verify
+from .generation import INSUFFICIENT, NOTICE, safe_markdown, verify
 from .guard import guard
 from .lc import LawRetriever, answer_chain, hit_from_doc, law_tools
+from .llm import ModelChoice, local_chat_model
 from .obs import remote_run
 from .tracing import Trace, TraceStore, graph_stream, token_usage
 
@@ -41,6 +40,7 @@ class State(TypedDict, total=False):
     hits: list[dict]
     result: dict
     prepared_cache: tuple | None
+    model: ModelChoice | None
     messages: list
     steps: int
     candidate: dict
@@ -148,11 +148,12 @@ class DemoGraphs:
                 trace.finish(status, remote)
         yield {"result": {**result, "trace_id": trace.id, "thread_id": thread_id}}
 
-    def stream_events(self, question, *, thread_id=None, scope="direct", role="user", draft=False, live=False):
+    def stream_events(self, question, *, thread_id=None, scope="direct", role="user", draft=False, live=False, model=None):
         graph, kind = (self.draft_graph, "draft") if draft else (self.chat_graph, "chat")
         # Bản nháp mới luôn có thread riêng; tránh ghi đè một interrupt đang chờ.
         thread_id = uuid4().hex if draft else thread_id or uuid4().hex
-        return self._events(graph, kind, self._input(question, scope), scope, thread_id, role, live=live)
+        data = {**self._input(question, scope), "model": model}
+        return self._events(graph, kind, data, scope, thread_id, role, live=live)
 
     @staticmethod
     def _result(events):
@@ -161,8 +162,8 @@ class DemoGraphs:
                 return event["result"]
         raise RuntimeError("Đồ thị không có kết quả")
 
-    def chat(self, question, scope="direct", thread_id=None, role="user"):
-        return self._result(self.stream_events(question, thread_id=thread_id, scope=scope, role=role))
+    def chat(self, question, scope="direct", thread_id=None, role="user", model=None):
+        return self._result(self.stream_events(question, thread_id=thread_id, scope=scope, role=role, model=model))
 
     def draft(self, question, scope="direct", role="lawyer"):
         return self._result(self.stream_events(question, scope=scope, role=role, draft=True))
@@ -182,6 +183,8 @@ class DemoGraphs:
         return {"query": query, "contextual": contextual}, {**summary, "used_history": contextual}
 
     def _lookup(self, state):
+        if state.get("model"):
+            return {}, {"cache": "miss", "bypass": "model_override"}
         if state["guard_data"]["action"] != "allow" or not state["query"] or state["contextual"]:
             return {}, {"cache": "miss", "bypass": "masked_contextual_or_empty"}
         prepared = self.cache.prepare(state["masked"], state["scope"])
@@ -196,11 +199,7 @@ class DemoGraphs:
 
     def _retrieve(self, state):
         raw = [hit_from_doc(doc) for doc in self.law.invoke(state["query"])]
-        hits = []
-        for hit in raw:
-            score = hit["explain"].get("rrf_score")
-            if isinstance(score, (int, float)) and isfinite(score) and score >= self.min_rrf:
-                hits.append(hit)
+        hits = generation.select_hits(raw, self.min_rrf)
         return {"hits": hits}, {"min_rrf_score": self.min_rrf, "hits": [
             {**self._explain(h), "provision_ref": h["provision_ref"]} for h in raw],
                                 "accepted": len(hits)}
@@ -211,8 +210,8 @@ class DemoGraphs:
             question = state["compact"]
             if state["contextual"]:
                 question = f"{question}\nNgữ cảnh lượt trước: {state['previous_query']}"
-            basis = [{**ref, "text": hit["text"]} for ref, hit in zip(citations(state["hits"]), state["hits"])]
-            reply, usage = answer_chain(self.llm).invoke({"question": question, "basis": json.dumps(basis, ensure_ascii=False)})
+            model = local_chat_model(choice) if (choice := state.get("model")) else self.llm
+            reply, usage = answer_chain(model).invoke(generation.rag_input(question, state["hits"]))
             verified = verify(reply, state["hits"], self.retriever.chunks)
         result = ({"status": "ok", "answer": verified[0], "citations": verified[1], "notice": NOTICE}
                   if verified else {"status": "insufficient_basis", "answer": INSUFFICIENT, "citations": []})

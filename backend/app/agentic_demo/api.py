@@ -10,6 +10,8 @@ from pydantic import BaseModel, StringConstraints
 
 from app.auth.deps import current_user
 
+from .llm import ModelChoice
+
 router = APIRouter(prefix="/api/demo", tags=["agentic-demo"])
 
 
@@ -54,6 +56,7 @@ class RequestBody(BaseModel):
 
 class ChatBody(RequestBody):
     thread_id: ThreadId | None = None
+    model: ModelChoice | None = None
 
 
 class ReviewBody(BaseModel):
@@ -74,9 +77,15 @@ def _run(call, *args):
 
 
 @router.post("/chat")
-def chat(body: ChatBody, user=Depends(chat_user), demo=Depends(get_graphs)):
+def chat(body: ChatBody, model: ModelChoice | None = None, user=Depends(chat_user), demo=Depends(get_graphs)):
     scope, role = _principal(user)
-    return _run(demo.chat, body.question, scope, body.thread_id, role)
+    if (model or body.model) and role != "developer":
+        raise HTTPException(403, "Chỉ developer được chọn mô hình demo.")
+    if model and body.model and model != body.model:
+        raise HTTPException(422, "Model trong query và body không khớp.")
+    choice = model or body.model
+    args = (body.question, scope, body.thread_id, role)
+    return _run(demo.chat, *args, choice) if choice else _run(demo.chat, *args)
 
 
 @router.post("/draft")

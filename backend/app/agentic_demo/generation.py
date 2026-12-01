@@ -1,6 +1,8 @@
 """Ràng buộc đầu ra vào đúng tập đoạn đã truy xuất, không suy diễn hiệu lực."""
+import json
 import re
 from functools import lru_cache
+from math import isfinite
 
 from .guard import sanitize
 
@@ -11,6 +13,16 @@ _ID_MARKER = re.compile(r"\[([a-zA-Z0-9][a-zA-Z0-9-]+)\]")
 
 def citations(hits):
     return [{key: hit[key] for key in ("chunk_id", "provision_ref", "doc_title")} for hit in hits]
+
+
+def rag_input(question, hits):
+    basis = [{**ref, "text": hit["text"]} for ref, hit in zip(citations(hits), hits, strict=True)]
+    return {"question": question, "basis": json.dumps(basis, ensure_ascii=False)}
+
+
+def select_hits(raw, min_rrf):
+    return [hit for hit in raw if isinstance(score := hit["explain"].get("rrf_score"), (int, float))
+            and isfinite(score) and score >= min_rrf]
 
 
 def cited_ids(text):

@@ -1,4 +1,4 @@
-"""Nạp corpus và Qdrant staging một lần để tránh tranh khóa của Qdrant local."""
+"""Nạp corpus và vector store một lần để chia sẻ index trong tiến trình demo."""
 import json
 from collections import defaultdict
 from functools import cache
@@ -28,12 +28,13 @@ def _graphs():
     from .graph import DemoGraphs
     from .guard import sanitize
     from .llm import chat_model
-    from .retriever import HybridRetriever, LocalE5, connect_qdrant, make_store
+    from .retriever import HybridRetriever, LocalE5
+    from .vector_store import open_dense_store
 
     embedder = LocalE5()
-    client = connect_qdrant()
+    store, close = open_dense_store(embedder)
     try:
-        retriever = HybridRetriever(rows("chunks.jsonl"), make_store(client, embedder))
+        retriever = HybridRetriever(rows("chunks.jsonl"), store)
         def neighbors(node_id):
             # Chỉ đưa lân cận nhỏ và đã che vào model/checkpoint.
             found = knowledge_graph().neighbors(node_id, 1)
@@ -49,7 +50,7 @@ def _graphs():
         return DemoGraphs(retriever, chat_model(), traces().path, cache=DemoCache(embedder.embed_query),
                           neighbors=neighbors, draft_llm=chat_model(tool_calling=True))
     except Exception:
-        client.close()
+        close()
         raise
 
 
