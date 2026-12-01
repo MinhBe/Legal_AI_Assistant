@@ -74,6 +74,7 @@ class Trace:
                                          "elapsed_ms": round((perf_counter() - tic) * 1000, 3)})
                 if name in {"asr", "ocr"} and self.remote is not None:
                     try:
+                        # Langfuse v2 che input/output, không che metadata đã lọc này.
                         self.remote.span(name=name, start_time=start, end_time=end, metadata=summary)
                     except Exception:  # noqa: BLE001 - trace JSON vẫn là nguồn dự phòng.
                         pass
@@ -85,6 +86,8 @@ class Trace:
         if remote is not None:
             try:
                 remote.update(metadata={"status": status, "nodes": [
-                    {"node": s["node"], "elapsed_ms": s["elapsed_ms"], **s["output"]} for s in self.row["spans"]]})
+                    {"node": s["node"], "elapsed_ms": s["elapsed_ms"],
+                     **{k: v for k, v in s["output"].items() if k != "transcript_masked"}}
+                    for s in self.row["spans"]]})
             except Exception:  # noqa: BLE001 - JSON local đã lưu, Langfuse là best effort.
                 return

@@ -17,7 +17,7 @@ _LOCK = Lock()
 def _model():
     from faster_whisper import WhisperModel
 
-    # Có thể thay bằng thư mục/repo PhoWhisper đã chuyển sang CTranslate2.
+    # Có thể thay bằng thư mục PhoWhisper đã chuyển sang CTranslate2.
     name = os.getenv('DEMO_ASR_MODEL', 'small')
     return WhisperModel(name, device='cpu', compute_type='int8', cpu_threads=4, num_workers=1), name
 
@@ -35,13 +35,22 @@ def transcribe(data: bytes, mime: str) -> tuple[str, dict]:
         audio = _read_wav(wav)
         model, name = _model()
         language = os.getenv('DEMO_ASR_LANGUAGE', 'vi')
-        if language == 'auto':
+        if 'phowhisper' in name.casefold():
+            language = 'vi'  # PhoWhisper chỉ nhận dạng tiếng Việt; không dò ngôn ngữ.
+        elif language == 'auto':
             language = None
         elif language == 'vi' and model.model.is_multilingual:
             detected, confidence, _ = model.detect_language(audio=audio, vad_filter=True)
             if detected != 'vi' and confidence >= 0.75:
                 language = None  # Tín hiệu không giống tiếng Việt; cho Whisper tự phát hiện.
         segments, info = model.transcribe(audio, language=language, vad_filter=True, beam_size=2)
-        text = ' '.join(seg.text.strip() for seg in segments if seg.text.strip())
+        segments = list(segments)  # faster-whisper giải mã lười; chỉ duyệt generator một lần.
+    text = ' '.join(seg.text.strip() for seg in segments if seg.text.strip())
+    quality = {
+        'language_probability': float(info.language_probability),
+        'avg_logprob': sum(float(s.avg_logprob) for s in segments) / len(segments) if segments else None,
+        'no_speech_prob': max((float(s.no_speech_prob) for s in segments), default=None),
+        'segment_count': len(segments),
+    }
     return text, {'mime': mime, 'duration_s': round(seconds, 3), 'language': info.language,
-                  'model': Path(name).name}
+                  'model': Path(name).name, 'asr_quality': quality}

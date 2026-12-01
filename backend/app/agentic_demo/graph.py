@@ -160,6 +160,8 @@ class DemoGraphs(ChatNodes):
                 if kind == "chat":
                     result = {**result, "source": state["source"], "guard": state["guard_data"],
                               "language": state["language"]}
+                    if state["source"]["type"] == "audio":
+                        result["transcript"] = state["masked"]
                 if kind == "draft" and status == "blocked":
                     result = {"status": status, "markdown": result["answer"], "basis": []}
             finally:

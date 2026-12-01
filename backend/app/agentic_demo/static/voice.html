@@ -47,6 +47,7 @@ const make = (tag, value) => Object.assign(document.createElement(tag), {textCon
 function render(data, role) {
   const row = document.createElement('article');
   row.append(make('h2', `Kết quả · ${data.source.type} · ${data.language}`));
+  if (data.transcript) row.append(make('p', `Đã nghe: ${data.transcript}`));
   const text = make('p', data.answer || data.status); text.className = 'answer'; row.append(text);
   if (data.notice) row.append(make('p', data.notice));
   const refs = document.createElement('ul');
