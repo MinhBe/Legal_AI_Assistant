@@ -46,7 +46,52 @@ def _reject_paid_deepseek(route):
         raise RuntimeError("Tuyến DeepSeek trả phí bị tắt cho demo; đặt DAHL_API_KEY hoặc DEMO_LLM_LOCAL_ONLY=true.")
 
 
+_RETRYABLE = ("RateLimitError", "InternalServerError", "APITimeoutError", "APIConnectionError")
+
+
+def _retryable(exc):
+    # langchain_openai bọc lỗi SDK (OpenAIRateLimitError…): xét cả tên lớp và lỗi gốc.
+    names = (type(exc).__name__, type(exc.__cause__).__name__ if exc.__cause__ else "")
+    return any(n.endswith(r) for n in names for r in _RETRYABLE)
+
+
 class DemoChatOpenAI(ChatOpenAI):
+    """GLM free trên DAHL hay báo 429 "concurrency capacity" cho mọi key cùng lúc: lỗi tạm thời
+    thì thử lần lượt (model, key) dự phòng ngay trong model, để bind_tools/structured output
+    vẫn dùng được (RunnableWithFallbacks không có bind_tools)."""
+
+    fallback_pairs: list = []
+
+    def _candidates(self):
+        yield self
+        for model, key in self.fallback_pairs:
+            yield DemoChatOpenAI(model=model, base_url=self.openai_api_base, api_key=key,
+                                 timeout=self.request_timeout, temperature=self.temperature,
+                                 max_tokens=self.max_tokens, max_retries=0,
+                                 use_responses_api=False, extra_body=self.extra_body)
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        last = None
+        for llm in self._candidates():
+            try:
+                return ChatOpenAI._generate(llm, messages, stop=stop, run_manager=run_manager, **kwargs)
+            except Exception as exc:  # noqa: BLE001
+                if not _retryable(exc):
+                    raise
+                last = exc
+        raise last
+
+    async def _agenerate(self, messages, stop=None, run_manager=None, **kwargs):
+        last = None
+        for llm in self._candidates():
+            try:
+                return await ChatOpenAI._agenerate(llm, messages, stop=stop, run_manager=run_manager, **kwargs)
+            except Exception as exc:  # noqa: BLE001
+                if not _retryable(exc):
+                    raise
+                last = exc
+        raise last
+
     def _create_chat_result(self, response, generation_info=None):
         result = super()._create_chat_result(response, generation_info)
         if not isinstance(response, dict):
@@ -92,6 +137,15 @@ def chat_model(*, tool_calling=False):
     if tool_calling and route and model.lower().startswith("deepseek"):
         # Thinking mode yêu cầu phát lại reasoning_content khi có tool; demo không lưu reasoning thô.
         options = {"extra_body": {"thinking": {"type": "disabled"}}}
-    return DemoChatOpenAI(model=model, base_url=base, api_key=key, timeout=timeout, temperature=0,
-                          max_tokens=max(1500, route.min_tokens if route else 0), max_retries=0,
-                          use_responses_api=False, **options)
+    llm = DemoChatOpenAI(model=model, base_url=base, api_key=key, timeout=timeout, temperature=0,
+                         max_tokens=max(1500, route.min_tokens if route else 0), max_retries=0,
+                         use_responses_api=False, **options)
+    if route is not None:
+        # Mỗi model thử tối đa 3 key, điểm bắt đầu ngẫu nhiên để không dồn vào một key.
+        import random
+
+        keys = list(getattr(route, "api_keys", None) or [key])
+        start = random.randrange(len(keys))
+        llm.fallback_pairs = [(m, keys[(start + i) % len(keys)])
+                              for m in route.models for i in range(min(len(keys), 3))]
+    return llm
