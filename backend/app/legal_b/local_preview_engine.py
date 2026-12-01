@@ -13,6 +13,7 @@ import httpx
 import psycopg
 from psycopg.types.json import Jsonb
 from app.rag.bm25 import _Bm25
+from app.legal_b import local_audit
 
 MODEL_URL = "http://127.0.0.1:11434"
 DOMAINS = ("labor", "insurance", "contract", "review")
@@ -103,6 +104,7 @@ class PgStore:
         self.config=config
         with self.connect() as c:
             c.execute("CREATE TABLE IF NOT EXISTS local_lab_snapshots (partition text PRIMARY KEY, payload jsonb)")
+            local_audit.ensure_schema(c)
     def connect(self):
         return psycopg.connect(host="127.0.0.1",port=55432,dbname=self.config["POSTGRES_DB"],
             user=self.config["POSTGRES_USER"],password=self.config["POSTGRES_PASSWORD"],connect_timeout=5)
@@ -116,6 +118,8 @@ class PgStore:
             old=c.execute("SELECT payload FROM local_lab_snapshots WHERE partition=%s FOR UPDATE",(partition,)).fetchone()[0]
             row,result,changed=effect(deepcopy(old))
             if changed:
+                # Both changes are committed together or rolled back together.
+                local_audit.journal_snapshot(c,partition,old,row)
                 c.execute("UPDATE local_lab_snapshots SET payload=%s WHERE partition=%s",(Jsonb(row),partition))
             return deepcopy(result)
 

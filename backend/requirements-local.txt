@@ -16,3 +16,4 @@ langfuse>=2.50,<3
 pypdfium2>=5.0
 pillow>=11.0
 mcp>=1.10
+PyYAML==6.0.3

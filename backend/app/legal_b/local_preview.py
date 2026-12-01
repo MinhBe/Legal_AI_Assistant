@@ -19,9 +19,10 @@ from app.legal_b.auth.policy import Authority, Denied, Grant, Matter, Membership
 from app.legal_b.case_api.workflow import Seats, Workflow, Rejected
 from app.legal_b.agent.a02_runtime import Assignment, Runtime, PARTITION, b02_task_reader, Conflict
 from app.legal_b.local_preview_engine import PgStore, retrieve, benchmark, tags, infer
+from app.legal_b import local_dahl as dahl, local_audit
 
 ROOT=Path(__file__).resolve().parent
-SCOPES={x:Scope("local_lab",f"matter_{x.lower()}") for x in ("A","B")}
+SCOPES={x:Scope("local_lab",f"matter_{x.lower()}") for x in ("A","B","C")}
 END=4102444800
 ACTIVE={"QUEUED","RUNNING"}
 
@@ -36,17 +37,21 @@ class Lab:
         if not self.guard.execute("SELECT pg_try_advisory_lock(81294123)").fetchone()[0]:
             self.guard.close()
             raise RuntimeError("Local lab already running")
+        local_audit.bind(self.store.connect,service='runtime')
+        with self.store.connect() as db:
+            local_audit.backfill(db)
+        self.audit_fault=False
         self.lock=threading.RLock()
         self.model_lock=threading.Lock()
         self.stop=threading.Event()
         self.auto=False
         self.clock=time.time
         ops=frozenset({Op.READ,Op.WRITE,Op.SEARCH,Op.OBJECT,Op.EVENT})
-        self.acl=Authority(sessions={x:Session(x,"b01-fixture",END) for x in ("A","B")},
-            members={("local_lab",x):Membership(frozenset({"assigned_lawyer"})) for x in ("A","B")},
-            matters={s:Matter("OPEN",1,1,frozenset({"A","B"}),END) for s in SCOPES.values()},
+        self.acl=Authority(sessions={x:Session(x,"b01-fixture",END) for x in ("A","B","C")},
+            members={("local_lab",x):Membership(frozenset({"assigned_lawyer"})) for x in ("A","B","C")},
+            matters={s:Matter("OPEN",1,1,frozenset({"A","B","C"}),END) for s in SCOPES.values()},
             grants=[Grant("grant_"+x,s,x,ops,END) for x,s in SCOPES.items()],mandates={},clock=self.clock)
-        self.workflow=Workflow(self.acl,self.store,subjects={"A":"A","B":"B"},opened={s:Seats(x,"B" if x=="A" else "A") for x,s in SCOPES.items()},
+        self.workflow=Workflow(self.acl,self.store,subjects={"A":"A","B":"B","C":"C"},opened={s:Seats(x,"B" if x=="A" else "A") for x,s in SCOPES.items()},
             stage_lookup=lambda _:None,evidence={},clock=self.clock)
         if self.store.read("local_preview_meta") is None:
             agents={}
@@ -57,10 +62,30 @@ class Lab:
         self.runtime=Runtime(self.store,self.acl,b02_task_reader(self.store),
             [self.assignment(m) for m in self.meta["tasks"].values()],clock=self.clock)
         self.refresh()
+        from app.legal_b.local_case_desk import Desk
+        self.desk=Desk(self)
+        from app.legal_b.local_management import Management
+        self.management=Management(self)
+        from app.legal_b.local_b03 import B03
+        self.b03=B03(self)
+        from app.legal_b import local_usage
+        from app.legal_b.local_semantic_cache import Semantic
+        with self.store.connect() as db:
+            local_usage.backfill(db,self.meta)
+        self.semantic=Semantic(self)
         self.thread=threading.Thread(target=self.worker,daemon=True,name="lawvn-local-worker")
         self.thread.start()
     def save(self):
-        self.store.transact("local_preview_meta",lambda old:(self.meta,None,True))
+        if self.audit_fault:
+            raise RuntimeError("Audit transaction failed; restart required")
+        try:
+            self.store.transact("local_preview_meta",lambda old:(self.meta,None,True))
+        except Exception:
+            # Do not accept more mutations from dirty in-memory state after
+            # a failed transaction. Recovery reloads authoritative DB state.
+            self.audit_fault=True
+            self.stop.set()
+            raise
     def assignment(self,m):
         return Assignment(SCOPES[m["owner"]],m["task_id"],m["owner"],m["owner"],"grant_"+m["owner"],
             m["epoch"],"local-fixture-v1",0 if m.get("revoked") else END)
@@ -85,6 +110,8 @@ class Lab:
             if st in ACTIVE:
                 reserved+=m["units"];active+=1
             elif st=="SUCCEEDED":used+=m["units"]
+        if hasattr(self,'desk'):
+            used+=self.desk.units(aid);active+=self.desk.busy(aid)
         return dict(spent_units=used,reserved_units=reserved,active_runs=active)
     def route(self,owner,domain,rows):
         out=[]
@@ -104,7 +131,7 @@ class Lab:
             rows=self.refresh()
             return dict(mode="LOCAL_SYNTHETIC",agents=[dict(a,**self.accounting(a["id"],rows)) for a in self.meta["agents"].values()],
                 tasks=[dict(m,run=rows.get(m.get("run_id"))) for m in self.meta["tasks"].values()],
-                skills=list(self.meta["skills"].values()),model_runs=self.meta["model_runs"][-20:],
+                skills=[s for s in self.meta["skills"].values() if s.get("fixture")],model_runs=self.meta["model_runs"][-20:],
                 feedback=self.meta["feedback"][-30:],worker_auto=self.auto,
                 gate=dict(release="BLOCKED",real_corpus="BLOCKED_R01",runtime="single-process A02 on PostgreSQL adapter",
                     authorization="fixture authority; single local operator",models="local only; unverified legal quality"))
@@ -117,16 +144,24 @@ class Lab:
     def change_agent(self,aid,action,owner=None):
         with self.lock:
             a=self.meta["agents"].get(aid)
-            if not a:raise ValueError("Agent not found")
-            if action=="transfer" and owner not in SCOPES:raise ValueError("Invalid lawyer")
+            if not a or a.get("deleted"):raise ValueError("Agent not found or deleted")
+            if action=="transfer" and owner not in (*SCOPES,"POOL"):raise ValueError("Invalid lawyer")
             a["epoch"]+=1
-            a["active"]=action!="revoke"
-            if action=="transfer":a["owner"]=owner
+            if action=="revoke":a["active"]=False
+            elif action=="activate":a["active"]=True
+            if action=="transfer":
+                a["owner"]=owner
+                # A lawyer-scoped learned skill never follows the Agent to
+                # another lawyer and does not reappear on A->B->A transfer.
+                a["skill_ids"]=[sid for sid in a.get("skill_ids",[])
+                    if not self.meta["skills"].get(sid,{}).get("scope_owner")
+                    or self.meta["skills"][sid]["scope_owner"]==owner]
             # Prior run authority cannot follow the new owner.
             for m in self.meta["tasks"].values():
                 if m["agent"]==aid and not m.get("revoked"):
                     m["revoked"]=True;m["epoch"]=a["epoch"]
                     self.runtime.replace_assignment(self.assignment(m))
+            if hasattr(self,"desk"):self.desk.cancel_stale(aid)
             self.save()
             self.refresh()
             return a
@@ -135,7 +170,11 @@ class Lab:
             candidates=self.route(d.owner,d.domain,self.refresh())
             chosen=next((a for a in candidates if a["eligible"] and (not d.agent or a["id"]==d.agent)),None)
             if not chosen:raise ValueError("No authorized and available agent")
-            if d.model and d.model not in {m["name"] for m in tags()}:raise ValueError("Local model unavailable")
+            if d.model and d.model.startswith("dahl:"):
+                if not d.synthetic_confirmed:raise ValueError("Synthetic data confirmation required")
+                dahl.validate_model(d.model[5:])
+                if not dahl.info()["configured"]:raise ValueError("Dahl is not configured")
+            elif d.model and d.model not in {m["name"] for m in tags()}:raise ValueError("Local model unavailable")
             a=self.meta["agents"][chosen["id"]]
             scope=SCOPES[d.owner]
             key=uuid4().hex
@@ -174,7 +213,7 @@ class Lab:
                 cp=self.runtime.commit_fixture_effect(lease)
                 return dict(status="CHECKPOINT_SAVED_LEASE_WILL_EXPIRE",run_id=lease.run_id,checkpoint=cp)
             payload=deepcopy(m)
-            skills=[s["content"] for s in self.meta["skills"].values() if s["approved"] and s["domain"]==m["domain"]]
+            skills=[s["content"] for s in self.meta["skills"].values() if s.get("fixture") and s["approved"] and s["domain"]==m["domain"]]
         pulse=threading.Event()
         def heartbeat():
             while not pulse.wait(1):
@@ -186,7 +225,14 @@ class Lab:
             evidence=retrieve(payload["query"],payload["domain"],payload["as_of"],payload["profile"])
             result=dict(evidence=evidence,draft="Fixture review only; no legal opinion",model_receipt=None,
                 skills_applied=len(skills),review_required=True,action_allowed=False)
-            if payload["model"] and evidence["hits"]:
+            if payload["model"] and payload["model"].startswith("dahl:"):
+                # The cloud demo never includes local case memory or approved skill text.
+                prompt="Synthetic workforce test only. Produce a short checklist, not legal advice.\n"+payload["query"]+"\n"
+                prompt+="\n".join(d["id"]+": "+d["text"] for d in evidence["hits"]) or "No sample evidence."
+                result["skills_applied"]=0
+                with self.model_lock:
+                    result["model_receipt"]=dahl.infer_dahl(payload["model"][5:],prompt)
+            elif payload["model"] and evidence["hits"]:
                 prompt="Synthetic document experiment; no legal advice. Summarize the supplied fictional records in Vietnamese.\n"
                 prompt+="\n".join(skills)[:250]+"\n"+payload["query"]+"\n"+"\n".join(d["id"]+": "+d["text"] for d in evidence["hits"])
                 with self.model_lock:
@@ -199,11 +245,11 @@ class Lab:
                 m["checkpoint"]=cp
                 self.save()
                 return dict(status="SUCCEEDED_FIXTURE",run_id=lease.run_id)
-        except Exception:
+        except Exception as exc:
             with self.lock:
                 try:self.runtime.fail(lease,retryable=False)
                 except (Conflict,Denied):pass
-                m["error"]="Execution interrupted or authority expired; no output released"
+                m["error"]=str(exc) if isinstance(exc,dahl.DahlUnavailable) else "Execution interrupted or authority expired; no output released"
                 self.save()
                 self.refresh()
             return dict(status="FAILED_OR_FENCED",run_id=lease.run_id)
@@ -212,6 +258,22 @@ class Lab:
             thread.join(timeout=2)
     def worker(self):
         while not self.stop.wait(.6):
+            try:
+                if self.desk.tick():continue
+                if self.management.private.tick():continue
+                if self.b03.tick():continue
+                if self.semantic.tick():continue
+            except Exception as exc:
+                import logging,traceback
+                try:
+                    local_audit.write("system","WORKER_EXCEPTION",{
+                        "error_type":type(exc).__name__,
+                        "frames":[{"file":Path(f.filename).name,"line":f.lineno,"function":f.name}
+                                  for f in traceback.extract_tb(exc.__traceback__)[-12:]]},
+                        actor="system:worker",source="runtime")
+                except Exception:
+                    pass
+                logging.getLogger(__name__).error('Case desk worker failed; inspect audit')
             if self.auto:
                 try:self.work()
                 except Exception:pass
@@ -224,7 +286,7 @@ class Lab:
     def approve_skill(self,sid,digest):
         with self.lock:
             s=self.meta["skills"].get(sid)
-            if not s or s["sha256"]!=digest:raise ValueError("Stale approval")
+            if not s or not s.get("fixture") or s["sha256"]!=digest:raise ValueError("Stale or non-fixture approval")
             s["approved"]=True
             s["approved_at"]=time.time()
             self.save()
@@ -241,7 +303,7 @@ class Lab:
         self.guard.close()
 
 Domain=Literal["labor","insurance","contract","review"]
-Owner=Literal["A","B"]
+Owner=Literal["A","B","C"]
 Profile=Literal["bm25","bm25-fold","tfidf","rrf-lexical","exact"]
 class AgentIn(BaseModel):
     name:str=Field(min_length=1,max_length=60)
@@ -264,6 +326,7 @@ class DispatchIn(BaseModel):
     profile:Profile="bm25"
     as_of:str="2026-11-30"
     model:str|None=None
+    synthetic_confirmed:bool=False
 class WorkIn(BaseModel):
     mode:Literal["complete","retry","checkpoint","fail"]="complete"
 class AutoIn(BaseModel):
@@ -296,7 +359,9 @@ async def local_only(request:Request,call_next):
         origin=request.headers.get("origin")
         if request.headers.get("x-lawvn-lab")!="1" or (origin and origin not in {"http://127.0.0.1:8765","http://localhost:8765"}):
             return JSONResponse({"detail":"Local same-origin command required"},403)
-    resp=await call_next(request)
+    if request.url.path!="/api/health" and getattr(getattr(app.state,"lab",None),"audit_fault",False):
+        return JSONResponse({"detail":"Audit transaction failed; runtime blocked until recovery"},503)
+    resp=await local_audit.audit_http(request,call_next,app.state.lab.store.connect,"runtime")
     resp.headers["Cache-Control"]="no-store"
     resp.headers["X-Content-Type-Options"]="nosniff"
     return resp
@@ -316,7 +381,7 @@ def health():
         db=c.execute("SELECT current_database(),current_setting('server_version')").fetchone()
         v=c.execute("SELECT extversion FROM pg_extension WHERE extname='vector'").fetchone()
         dist=c.execute("SELECT '[1,0,0]'::vector <=> '[1,0,0]'::vector").fetchone()[0]
-    return dict(status="ok",database=db[0],postgres=db[1],pgvector=v[0],vector_probe_distance=dist,scope="synthetic local lab",model_provider="local Ollama only")
+    return dict(status="audit_blocked" if lab().audit_fault else "ok",database=db[0],postgres=db[1],pgvector=v[0],vector_probe_distance=dist,scope="synthetic local lab",model_provider="Dahl (B01/B02), Ollama (legacy local lab)",audit="BLOCKED" if lab().audit_fault else "APPEND_ONLY")
 @app.get("/api/state")
 def state():return lab().state()
 @app.post("/api/agents")
@@ -368,3 +433,16 @@ def security():
     return dict(release_gate="BLOCKED",corpus="NOT_ADMITTED",fixture_only=True,
         known_limits=["No production authentication","No independent legal GOLD","Single runtime process","No cloud fallback","No automatic publication","R01 admission still HOLD"],
         regressions=data)
+
+
+from app.legal_b.local_workforce import register_workforce
+register_workforce(app)
+
+from app.legal_b.local_case_desk import register_desk
+register_desk(app)
+
+from app.legal_b.local_management import register_management
+register_management(app)
+
+from app.legal_b.local_b03 import register_b03
+register_b03(app)
