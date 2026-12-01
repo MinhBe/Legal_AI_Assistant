@@ -80,3 +80,6 @@ frontend/.next/
 
 # log từng lượt của vòng tự chạy pi.dev
 .pi/runs/
+
+# LangGraph dev server (langgraph dev) lưu state local
+.langgraph_api/

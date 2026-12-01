@@ -1,0 +1,12 @@
+:root{color-scheme:dark;--ink:#e4eefb;--muted:#a7bbd0;--panel:#101d2d;--line:#31455b;--cyan:#60e2cb}
+*{box-sizing:border-box}body{margin:0;background:#0a1422;color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1200px;margin:auto;padding:24px}header{border-bottom:1px solid var(--line);margin-bottom:16px;padding-bottom:8px}
+header p{margin:2px 0 8px;color:var(--muted)}.eyebrow{font-size:.75rem;letter-spacing:.17em;font-weight:700;color:var(--cyan)}
+h1{margin:0;font-size:clamp(2rem,5vw,3rem)}h2{margin:0;font-size:1.15rem}nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+button,textarea,select{font:inherit;border:1px solid var(--line);border-radius:7px;background:#172941;color:var(--ink);padding:7px 10px}button{cursor:pointer}button:hover:not(:disabled){border-color:var(--cyan)}button:disabled{opacity:.6;cursor:wait}button.primary{background:var(--cyan);color:#0a2531;font-weight:700}
+:focus-visible{outline:3px solid #fde290;outline-offset:3px}form{display:flex;flex-wrap:wrap;gap:8px;align-items:center}form label:first-child,textarea,small{flex-basis:100%}textarea{resize:vertical}small,.caption{color:var(--muted)}#status{font-weight:650;color:var(--cyan)}
+.panels{display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,2fr);gap:14px}section{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:14px}main>section{margin-top:14px}.caption{font-size:.86rem;margin:5px 0}
+#graph{width:100%;height:340px}.edge{stroke:#859fb7;stroke-width:1.5;fill:none}.branch{stroke-dasharray:4 3}.node rect{fill:#162b43;stroke:#55748e;stroke-width:1.5}.node text{fill:var(--ink);font:600 13px ui-monospace,monospace}.node.running rect{fill:#503a00;stroke:#f5cf61}.node.done rect{fill:#0c443b;stroke:#5be0bf}.node.waiting rect{fill:#3e295d;stroke:#cdb2fc}
+#events{height:340px;overflow:auto;margin:0;padding:0;list-style:none}#events li{padding:5px 8px;border-bottom:1px solid #24374d;font-size:.87rem;overflow-wrap:anywhere}#events strong{color:var(--cyan)}#events details{margin-left:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:.5em 0;font:inherit}details pre{font: .8rem/1.4 ui-monospace,monospace;color:var(--muted)}
+a{color:var(--cyan)}#approve{margin-left:8px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;font-size:.87rem}td,th{padding:5px 8px;border-bottom:1px solid var(--line)}
+@media(max-width:700px){main{padding:14px}.panels{grid-template-columns:1fr}}

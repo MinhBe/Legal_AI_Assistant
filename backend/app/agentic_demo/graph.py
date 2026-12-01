@@ -16,15 +16,14 @@ from langgraph.runtime import Runtime
 from langgraph.types import Command
 from langsmith import tracing_context
 
+from . import generation
 from .cache import DemoCache
 from .draft_agent import DraftAgent
-from .generation import INSUFFICIENT, NOTICE, citations
-from .generation import cited_ids as cited_ids
-from .generation import safe_markdown, verify
+from .generation import INSUFFICIENT, NOTICE, citations, safe_markdown, verify
 from .guard import guard
 from .lc import LawRetriever, answer_chain, hit_from_doc, law_tools
 from .obs import remote_run
-from .tracing import Trace, TraceStore, token_usage
+from .tracing import Trace, TraceStore, graph_stream, token_usage
 
 BLOCKED = "Xin lỗi, mình không thể xử lý yêu cầu này. Bạn có thể hỏi lại về pháp luật lao động."
 MIN_RRF = 0.022  # Ngưỡng RRF, không phải xác suất đúng.
@@ -60,9 +59,12 @@ class DemoGraphs:
         self.traces = TraceStore(trace_dir)
         self._locks = [Lock() for _ in range(32)]
         self.chat_graph = self._chat_graph(chat_checkpointer or MemorySaver())
-        self.draft_graph = DraftAgent(draft_llm if draft_llm is not None else llm, retriever,
-                                      law_tools(self.law, neighbors or (lambda _: None)),
-                                      min_rrf).build(self._builder, self._guard, draft_checkpointer or MemorySaver())
+        self.draft_agent = DraftAgent(draft_llm if draft_llm is not None else llm, retriever,
+                                      law_tools(self.law, neighbors or (lambda _: None)), min_rrf)
+        self.draft_graph = self.build_draft(draft_checkpointer or MemorySaver())
+
+    def build_draft(self, checkpointer):
+        return self.draft_agent.build(self._builder, self._guard, checkpointer)
 
     @staticmethod
     def _builder(nodes):
@@ -70,7 +72,8 @@ class DemoGraphs:
 
         def instrument(name, node):
             def traced(state, runtime: Runtime[RunContext]):
-                return runtime.context["trace"].wrap(name, node)(state)
+                trace = (runtime.context or {}).get("trace")
+                return trace.wrap(name, node, runtime.stream_writer)(state) if trace else node(state)[0]
             return traced
 
         for name, node in nodes.items():
@@ -81,16 +84,14 @@ class DemoGraphs:
         graph = self._builder({"guard": self._guard, "cache_lookup": self._lookup,
                                "retrieve": self._retrieve, "answer": self._answer, "cache_write": self._write})
         graph.add_edge(START, "guard")
-        graph.add_conditional_edges("guard", self._continue, {True: "cache_lookup", False: END})
-        graph.add_conditional_edges("cache_lookup", self._continue, {True: "retrieve", False: END})
+        def should_continue(state):
+            return not state.get("result")
+        graph.add_conditional_edges("guard", should_continue, {True: "cache_lookup", False: END})
+        graph.add_conditional_edges("cache_lookup", should_continue, {True: "retrieve", False: END})
         graph.add_edge("retrieve", "answer")
         graph.add_edge("answer", "cache_write")
         graph.add_edge("cache_write", END)
         return graph.compile(checkpointer=checkpointer)
-
-    @staticmethod
-    def _continue(state):
-        return not state.get("result")
 
     @staticmethod
     def _input(question, scope):
@@ -104,10 +105,15 @@ class DemoGraphs:
                 "scope": sha256(scope.encode()).hexdigest(), "query": "", "contextual": False, "result": {},
                 "prepared_cache": None, "hits": [], "messages": [], "steps": 0}
 
-    def _events(self, graph, kind, data, scope, thread_id, role):
-        # Thread nội bộ phân vùng bằng principal đã xác thực, không dùng tên tài khoản trong telemetry.
+    @staticmethod
+    def thread_config(scope, thread_id):
         key = sha256(f"{scope}\0{thread_id}".encode()).hexdigest()
-        config = {"configurable": {"thread_id": key}, "run_name": f"lawvn_{kind}"}
+        return {"configurable": {"thread_id": key}}
+
+    def _events(self, graph, kind, data, scope, thread_id, role, live=False):
+        # Thread nội bộ phân vùng bằng principal, không dùng tên tài khoản trong telemetry.
+        config = {**self.thread_config(scope, thread_id), "run_name": f"lawvn_{kind}"}
+        key = config["configurable"]["thread_id"]
         trace = Trace(self.traces, kind)
         review_missing = {"status": "no_pending_review", "basis": []}
         with self._locks[int(key[:4], 16) % len(self._locks)], tracing_context(enabled=False):
@@ -118,7 +124,7 @@ class DemoGraphs:
                     return
                 approved, markdown = data.resume["approved"], data.resume["markdown"]
                 allowed = {hit["chunk_id"] for hit in checkpoint.values["hits"]}
-                invalid = bool(approved and markdown is not None and set(cited_ids(markdown)) - allowed)
+                invalid = bool(approved and markdown is not None and set(generation.cited_ids(markdown)) - allowed)
                 safe = safe_markdown(markdown, allowed) if approved and markdown is not None and not invalid else None
                 data = Command(resume={"approved": approved, "markdown": safe, "invalid_citations": invalid})
             remote, callbacks = remote_run(trace.id, kind, thread_id, role)
@@ -126,17 +132,14 @@ class DemoGraphs:
             status = "error"
             try:
                 state, pending = {}, None
-                for mode, update in graph.stream(data, config, context={"trace": trace},
-                                                 stream_mode=["values", "updates"]):
+                for mode, update in graph_stream(graph, data, config, trace, live):
                     if mode == "values":
                         state = update
+                    elif mode == "interrupt":
+                        pending = update
+                        yield {"node": "review", "interrupted": True}
                     else:
-                        for node, value in update.items():
-                            if node == "__interrupt__":
-                                pending = value[0].value
-                                yield {"node": "review", "interrupted": True}
-                            else:
-                                yield {"node": node}
+                        yield update
                 result = pending or state["result"]
                 status = result["status"]
                 if kind == "draft" and status == "blocked":
@@ -145,11 +148,11 @@ class DemoGraphs:
                 trace.finish(status, remote)
         yield {"result": {**result, "trace_id": trace.id, "thread_id": thread_id}}
 
-    def stream_events(self, question, *, thread_id=None, scope="direct", role="user", draft=False):
+    def stream_events(self, question, *, thread_id=None, scope="direct", role="user", draft=False, live=False):
         graph, kind = (self.draft_graph, "draft") if draft else (self.chat_graph, "chat")
         # Bản nháp mới luôn có thread riêng; tránh ghi đè một interrupt đang chờ.
         thread_id = uuid4().hex if draft else thread_id or uuid4().hex
-        return self._events(graph, kind, self._input(question, scope), scope, thread_id, role)
+        return self._events(graph, kind, self._input(question, scope), scope, thread_id, role, live=live)
 
     @staticmethod
     def _result(events):
@@ -198,7 +201,8 @@ class DemoGraphs:
             score = hit["explain"].get("rrf_score")
             if isinstance(score, (int, float)) and isfinite(score) and score >= self.min_rrf:
                 hits.append(hit)
-        return {"hits": hits}, {"min_rrf_score": self.min_rrf, "hits": [self._explain(h) for h in raw],
+        return {"hits": hits}, {"min_rrf_score": self.min_rrf, "hits": [
+            {**self._explain(h), "provision_ref": h["provision_ref"]} for h in raw],
                                 "accepted": len(hits)}
 
     def _answer(self, state):

@@ -30,9 +30,10 @@ $env:DEMO_MODE = 'true'; $env:AGENTIC_DEMO_LOCAL = '1'; $env:DEMO_LANGFUSE_LOCAL
 $env:QDRANT_URL = 'http://127.0.0.1:6333'; Remove-Item Env:QDRANT_PATH -ErrorAction SilentlyContinue
 $backend = Join-Path $repo 'backend'
 Start-Process -FilePath $py -WorkingDirectory $backend -WindowStyle Hidden `
-  -ArgumentList '-X', 'utf8', '-m', 'uvicorn', 'app.agentic_demo.server:app', '--host', '127.0.0.1', '--port', '8011' `
+  -ArgumentList '-X', 'utf8', '-m', 'uvicorn', 'app.agentic_demo.server:app', '--host', '127.0.0.1', '--port', '8011', '--no-access-log' `
   -RedirectStandardOutput (Join-Path $repo 'data\demo\demo-server.out') `
   -RedirectStandardError (Join-Path $repo 'data\demo\demo-server.err')
 if (-not (Wait-Url 'http://127.0.0.1:8011/health')) { throw 'API demo không lên; xem data\demo\demo-server.err' }
+Write-Host 'Runner  : http://127.0.0.1:8011/runner'
 Write-Host 'API     : http://127.0.0.1:8011/docs  (header X-Demo-Role: user|lawyer|developer|admin)'
 Write-Host 'Kịch bản: .venv\Scripts\python.exe -X utf8 scripts\demo\run_showcase.py  (cần QDRANT_URL như trên)'

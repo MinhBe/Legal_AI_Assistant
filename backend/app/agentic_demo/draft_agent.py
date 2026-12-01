@@ -4,6 +4,7 @@ from math import isfinite
 from uuid import uuid4
 
 from langchain_core.messages import AIMessage, ToolMessage
+from langgraph.config import get_stream_writer
 from langgraph.graph import END, START
 from langgraph.types import interrupt
 from pydantic import ValidationError
@@ -64,11 +65,14 @@ class DraftAgent:
         return {"candidate": reply}, {"usage": usage, "candidate": bool(reply)}
 
     def call_tools(self, state):
+        emit = get_stream_writer()
         hits = {hit["chunk_id"]: hit for hit in state["hits"]}
         messages = list(state["messages"])
         observations = []
         for call in messages[-1].tool_calls:
             name = call["name"]
+            emit({"type": "tool_start", "node": "tools", "tool": name,
+                  "arg_lengths": {key: len(value) for key, value in call["args"].items()}})
             try:
                 result = self.tools[name].invoke(call["args"])
             except ValidationError:
@@ -83,8 +87,13 @@ class DraftAgent:
             elif name == "get_provision" and result:
                 found = [result]
             hits.update((hit["chunk_id"], hit) for hit in found)
-            observations.append({"tool": name, "found": bool(result), "hits": [
-                {"chunk_id": hit["chunk_id"], "explain": hit.get("explain")} for hit in found]})
+            observation = {"tool": name, "found": bool(result), "hits": [
+                {"chunk_id": hit["chunk_id"], "provision_ref": hit["provision_ref"],
+                 "explain": hit.get("explain")} for hit in found]}
+            observations.append(observation)
+            if name == "search_law":
+                emit({"type": "retriever", "node": "tools", "hits": observation["hits"]})
+            emit({"type": "tool_end", "node": "tools", **observation})
             messages.append(ToolMessage(content=json.dumps(result, ensure_ascii=False),
                                         name=name, tool_call_id=call["id"]))
         return {"hits": list(hits.values()), "messages": messages, "steps": state["steps"] + 1}, {

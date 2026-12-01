@@ -1,0 +1,7 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "chat": "./backend/app/agentic_demo/studio.py:chat",
+    "draft": "./backend/app/agentic_demo/studio.py:draft"
+  }
+}

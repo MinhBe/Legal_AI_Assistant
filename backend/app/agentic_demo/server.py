@@ -19,6 +19,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from app.auth.deps import current_user
 
 from .api import router
+from .runner import router as runner_router
 
 ROLES = {"developer", "admin", "lawyer", "user"}
 
@@ -41,6 +42,7 @@ def _local_demo_user(request: Request, x_demo_role: str = Header("user")) -> dic
 
 app.dependency_overrides[current_user] = _local_demo_user
 app.include_router(router)
+app.include_router(runner_router)
 
 
 @app.get("/health")
