@@ -8,6 +8,11 @@ $env:DEMO_VARIANT = 'voice'
 $env:DEMO_LANGFUSE_LOCAL = 'true'
 # Dùng cùng Settings.cloud_route() và môi trường như start_demo.ps1 (8011).
 # Chỉ dùng Ollama nếu người chạy đặt $env:DEMO_LLM_LOCAL_ONLY = 'true'.
+# LLM: gateway DAHL với thư mục key ngoài repo (router xoay key); GLM-5.3-Flash nhanh nhất khi đo.
+if (-not $env:DEMO_LLM_KEYS_DIR) { $env:DEMO_LLM_KEYS_DIR = 'C:\Users\Admin\Documents\RAG\RAG\keys' }
+if (-not $env:CLOUD_LLM_MODEL) { $env:CLOUD_LLM_MODEL = 'zai-org/GLM-5.3-Flash' }
+if (-not $env:CLOUD_LLM_FALLBACK_MODELS) { $env:CLOUD_LLM_FALLBACK_MODELS = 'MiniMaxAI/MiniMax-M2.7' }
+if (-not $env:CLOUD_LLM_TIMEOUT) { $env:CLOUD_LLM_TIMEOUT = '90' }
 $env:QDRANT_URL = 'http://127.0.0.1:6333'
 $env:HF_HOME = 'E:\LawVN-Lab\cache\huggingface'
 $env:HF_HUB_DISABLE_TELEMETRY = '1'
