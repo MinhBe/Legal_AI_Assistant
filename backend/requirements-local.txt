@@ -17,3 +17,10 @@ pypdfium2>=5.0
 pillow>=11.0
 mcp>=1.10
 PyYAML==6.0.3
+
+# RAG staging G1 (Qdrant local/server + BM25)
+qdrant-client>=1.15.1,<2
+langchain-core>=1.8.5,<2
+langchain-qdrant>=1.2.0,<2
+rank-bm25==0.2.2
+onnxruntime>=1.18
