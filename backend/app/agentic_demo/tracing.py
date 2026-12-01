@@ -2,22 +2,20 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
 
-from langchain_core.callbacks import BaseCallbackHandler
+from langgraph.errors import GraphInterrupt
 
 _ID = re.compile(r"[0-9a-f]{32}")
-_USAGE_KEYS = ("input_tokens", "output_tokens", "reasoning_tokens", "cache_read_tokens", "cache_write_tokens")
+USAGE_KEYS = ("input_tokens", "output_tokens", "reasoning_tokens", "cache_read_tokens", "cache_write_tokens")
 
 
-def token_usage(result=None):
-    usage = getattr(result, "usage", None) or {}
-    return {key: usage.get(key) for key in _USAGE_KEYS}
+def token_usage():
+    return dict.fromkeys(USAGE_KEYS)
 
 
 class TraceStore:
@@ -51,42 +49,20 @@ class Trace:
         self.id = uuid4().hex
         self.started = datetime.now(UTC)
         self.row = {"trace_id": self.id, "kind": kind, "started_at": self.started.isoformat(), "spans": []}
-        self.prompt_timing = _PromptTiming()
-
-    def remote_trace(self):
-        # Dùng client SDK v2 sẵn có, chỉ sau khi đã lưu local.
-        try:
-            if os.getenv("LANGFUSE_ENABLED", "").lower() == "true":
-                from app.obs import lf
-
-                client = lf._client()
-                if client is None:
-                    return
-                remote = client.trace(id=self.id, name=self.row["kind"],
-                                      metadata={"status": self.row["status"]})
-                for span in self.row["spans"]:
-                    remote.span(name=span["node"], input=span["input"], output=span["output"],
-                                start_time=datetime.fromisoformat(span["started_at"]),
-                                end_time=datetime.fromisoformat(span["ended_at"]))
-                for start, end in self.prompt_timing.times:
-                    prompt_span = remote.span(name="chat_prompt_template", start_time=start)
-                    prompt_span.end(end_time=end)
-        except Exception:
-            pass  # local là bản ghi bắt buộc; gửi từ xa best effort
-
-    def prompt_config(self):
-        return {"callbacks": [self.prompt_timing]}
 
     def wrap(self, name, node):
         def run(state):
             start, tic = datetime.now(UTC), perf_counter()
-            request = {"question_chars": len(state.get("question", "")),
-                       "compact_tokens_estimated": getattr(state.get("guard_result"), "tokens_after", None),
+            request = {"question_chars": len(state.get("masked", "")),
+                       "compact_tokens_estimated": state.get("guard_data", {}).get("tokens_after"),
                        "hit_count": len(state.get("hits", ()))}
             summary = {}
             try:
                 output, summary = node(state)
                 return output
+            except GraphInterrupt:
+                summary = {"status": "pending_review"}
+                raise
             except Exception as exc:
                 summary = {"error_type": type(exc).__name__}
                 raise
@@ -96,25 +72,12 @@ class Trace:
                                          "elapsed_ms": round((perf_counter() - tic) * 1000, 3)})
         return run
 
-    def finish(self, status):
+    def finish(self, status, remote=None):
         self.row["status"] = status
         self.store.write(self.row)
-        self.remote_trace()
-
-
-class _PromptTiming(BaseCallbackHandler):
-    """Thu thời điểm LangChain tại chỗ, không thu payload."""
-
-    def __init__(self):
-        self.started = {}
-        self.times = []
-
-    def on_chain_start(self, serialized, inputs, *, run_id, **kwargs):
-        self.started[run_id] = datetime.now(UTC)
-
-    def on_chain_end(self, outputs, *, run_id, **kwargs):
-        start = self.started.pop(run_id, None)
-        if start is not None:
-            self.times.append((start, datetime.now(UTC)))
-
-    on_chain_error = on_chain_end
+        if remote is not None:
+            try:
+                remote.update(metadata={"status": status, "nodes": [
+                    {"node": s["node"], "elapsed_ms": s["elapsed_ms"], **s["output"]} for s in self.row["spans"]]})
+            except Exception:  # noqa: BLE001 - JSON local đã lưu, Langfuse là best effort.
+                return

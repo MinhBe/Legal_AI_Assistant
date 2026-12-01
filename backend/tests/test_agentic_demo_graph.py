@@ -3,33 +3,90 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
 from app.agentic_demo import api
 from app.agentic_demo.cache import DemoCache
+from app.agentic_demo.draft_agent import MAX_TOOL_STEPS
 from app.agentic_demo.graph import DemoGraphs
 from app.agentic_demo.guard import guard
+from app.agentic_demo.lc import LawRetriever, law_tools
+from app.agentic_demo.lf_callback import callback_class
 from app.agentic_demo.llm import provider_usage
 from app.agentic_demo.runtime import KnowledgeGraph
 from app.auth.deps import current_user
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+from langchain_core.messages import AIMessage
+from pydantic import Field
 
 CHUNK = {"chunk_id": "chunk-1", "provision_ref": "Điều 25", "doc_title": "Văn bản mẫu",
          "text": "Quy định về thời gian thử việc.", "explain": {"rrf_score": 0.03}}
 QUESTION = "Xin cho tôi hỏi về thời gian thử việc là bao lâu?"
 
 
+class FakeLawModel(FakeMessagesListChatModel):
+    calls: list = Field(default_factory=list)
+    invalid: bool = False
+
+    def bind_tools(self, tools, **kwargs):
+        assert {tool.name for tool in tools} == {"search_law", "get_provision", "kg_neighbors",
+                                                 "list_templates", "load_template"}
+        return self
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        self.calls.append(messages)
+        if messages[-1].type == "human" and "Soạn" in messages[-1].content:
+            self.responses = [AIMessage(content="", tool_calls=[
+                {"name": "load_template", "args": {"id": "notice"}, "id": "t1"},
+                {"name": "search_law", "args": {"query": "thử việc"}, "id": "t2"}])]
+        else:
+            chunk = "khong-co" if self.invalid else "chunk-1"
+            self.responses = [AIMessage(content=f'{{"answer":"Mẫu [{chunk}].","citations":["{chunk}"]}}',
+                                        response_metadata={"demo_usage": {"input_tokens": 18,
+                                                                          "cache_read_tokens": 3}})]
+        self.i = 0
+        return super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+
+
 @pytest.fixture
 def demo(tmp_path):
-    calls = []
-
-    def llm(messages, task):
-        calls.append((messages, task))
-        return SimpleNamespace(text='{"text":"Nội dung mẫu [chunk-1].","chunk_ids":["chunk-1"]}',
-                               usage={"input_tokens": 18, "cache_read_tokens": 3})
-
+    model = FakeLawModel(responses=[])
     retrieval = SimpleNamespace(search=lambda q, **kw: [CHUNK], chunks={"chunk-1": CHUNK})
-    return DemoGraphs(retrieval, llm, tmp_path), calls
+    return DemoGraphs(retrieval, model, tmp_path), model.calls
+
+
+def test_langchain_tools(demo):
+    graphs, _ = demo
+    retrieval = LawRetriever(hybrid=graphs.retriever)
+    [doc] = retrieval.invoke("thử việc")
+    assert doc.metadata["explain"]["rrf_score"] == 0.03
+    tools = {tool.name: tool for tool in law_tools(retrieval, lambda _: {"nodes": []})}
+    assert tools["search_law"].invoke("thử việc")[0]["chunk_id"] == "chunk-1"
+    assert tools["get_provision"].invoke("chunk-1")["provision_ref"] == "Điều 25"
+    assert tools["get_provision"].invoke("không có") is None
+    assert tools["kg_neighbors"].invoke("node-1") == {"nodes": []}
+    assert "notice" in tools["list_templates"].invoke({})
+    assert "{{nguoi_nhan}}" in tools["load_template"].invoke("notice")
+
+
+def test_memory_and_callback(demo, monkeypatch):
+    graphs, calls = demo
+    seen = []
+
+    class Handler(BaseCallbackHandler):
+        def on_chat_model_start(self, serialized, messages, **kwargs):
+            seen.append(str(messages))
+
+    monkeypatch.setattr("app.agentic_demo.graph.remote_run", lambda *args: (None, [Handler()]))
+    first = graphs.chat(QUESTION, thread_id="t1")
+    assert first["thread_id"] == "t1"
+    events = list(graphs.stream_events("Vậy còn trường hợp đó? a@example.com", thread_id="t1"))
+    assert [e["node"] for e in events if "node" in e] == ["guard", "cache_lookup", "retrieve", "answer", "cache_write"]
+    assert "thử việc" in calls[-1][-1].content
+    assert len(seen) == 2 and "a@example.com" not in str(seen)
+    graphs.chat("Vậy còn trường hợp đó?", scope="other", thread_id="t1")
+    assert "Ngữ cảnh lượt trước" not in calls[-1][-1].content
 
 
 def test_guard():
@@ -48,7 +105,7 @@ def test_chat_and_cache(demo):
     answer = graphs.chat(QUESTION)
     assert answer["citations"] == [{"chunk_id": "chunk-1", "provision_ref": "Điều 25",
                                      "doc_title": "Văn bản mẫu"}]
-    user_prompt = calls[0][0][-1]["content"]
+    user_prompt = calls[0][-1].content
     assert "Xin cho tôi" not in user_prompt and "thử việc" in user_prompt
     again = graphs.chat(QUESTION)
     assert len(calls) == 1 and again["answer"] == answer["answer"]
@@ -77,10 +134,45 @@ def test_block_and_low_score(demo):
 def test_draft_checks_corpus_and_masks_pii(demo):
     graphs, calls = demo
     result = graphs.draft("Soạn thông báo thử việc cho a@example.com")
-    assert result["basis"][0]["chunk_id"] == "chunk-1" and result["markdown"].startswith("#")
+    assert result["status"] == "pending_review" and result["basis"][0]["chunk_id"] == "chunk-1"
     assert "a@example.com" not in str(calls) + str(graphs.traces.get(result["trace_id"]))
-    graphs.llm = lambda *args: SimpleNamespace(text='{"text":"Sai [khong-co]", "chunk_ids":["khong-co"]}')
+    assert graphs.resume_draft(result["thread_id"], approved=True, scope="other")["status"] == "no_pending_review"
+    final = graphs.resume_draft(result["thread_id"], approved=True, markdown="Đã sửa [chunk-1].")
+    assert final["status"] == "ok" and final["markdown"] == "Đã sửa [chunk-1]."
+    assert graphs.resume_draft(result["thread_id"], approved=True)["status"] == "no_pending_review"
+    graphs.llm.invalid = True
     assert graphs.draft("Soạn thông báo thử việc")["basis"] == []
+
+
+def test_invalid_edit_and_rejection(demo):
+    graphs, _ = demo
+    first = graphs.draft("Soạn thông báo thử việc")
+    result = graphs.resume_draft(first["thread_id"], True, "Sửa thành [khong-co].")
+    assert result["status"] == "insufficient_basis" and result["basis"] == []
+    second = graphs.draft("Soạn thông báo thử việc")
+    result = graphs.resume_draft(second["thread_id"], False)
+    assert result["status"] == "rejected"
+
+
+def test_draft_bounds_tool_loop(demo, tmp_path):
+    graphs, _ = demo
+
+    class Repeat(FakeMessagesListChatModel):
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    model = Repeat(responses=[AIMessage(content="", tool_calls=[
+        {"name": "list_templates", "args": {}, "id": "t"}])])
+    bounded = DemoGraphs(graphs.retriever, model, tmp_path)
+    result = bounded.draft("Soạn văn bản")
+    assert result["status"] == "insufficient_basis"
+    names = [s["node"] for s in bounded.traces.get(result["trace_id"])["spans"]]
+    assert names.count("tools") == MAX_TOOL_STEPS and names.count("agent") == MAX_TOOL_STEPS + 1
+
+
+def test_load_native_callback():
+    assert issubclass(callback_class(), BaseCallbackHandler)
+    assert callback_class().__module__ == "langfuse.callback.langchain"
 
 
 def test_semantic_candidate_does_not_reuse_answer():
@@ -119,7 +211,13 @@ def test_roles(demo, monkeypatch):
     principal["role"] = "admin"
     assert client.get("/api/demo/traces").status_code == 403
     principal["role"] = "lawyer"
-    assert client.post("/api/demo/draft", json={"question": QUESTION}).status_code == 200
+    pending = client.post("/api/demo/draft", json={"question": "Soạn thông báo thử việc"}).json()
+    assert pending["status"] == "pending_review"
+    review_path = f"/api/demo/draft/{pending['thread_id']}/review"
+    principal["username"] = "other"
+    assert client.post(review_path, json={"approved": True}).status_code == 404
+    principal["username"] = "test"
+    assert client.post(review_path, json={"approved": True}).json()["status"] == "ok"
     principal["role"] = "dev"
     assert client.get("/api/demo/traces?limit=1").status_code == 200
     assert client.get("/api/demo/cache/stats").json()["writes"] == 1
@@ -127,6 +225,6 @@ def test_roles(demo, monkeypatch):
     assert client.get("/api/demo/kg?node_id=b").json()["nodes"] == [{"id": "a"}, {"id": "b"}]
     debug = client.get("/api/demo/rag/debug", params={"q": QUESTION}).json()
     assert debug["hits"][0]["chunk_id"] == "chunk-1"
-    assert len(calls) == 2  # chat và draft, không phải debug
+    assert len(calls) == 3  # một chat, hai lượt model draft, không phải debug
     monkeypatch.delenv("DEMO_MODE")
     assert client.get("/api/demo/traces").status_code == 403

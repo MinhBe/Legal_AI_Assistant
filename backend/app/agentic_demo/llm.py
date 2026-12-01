@@ -1,9 +1,11 @@
-"""Dùng client OpenAI-compatible sẵn có, giữ nguyên usage provider báo về."""
+"""Dùng ChatOpenAI với tuyến hiện có, giữ cả cache usage riêng của provider."""
+import os
 from functools import lru_cache
-from types import SimpleNamespace
+
+from langchain_openai import ChatOpenAI
 
 from app.config import Settings
-from app.llm.router import _usage, get_router, strip_think
+from app.llm.router import _usage, strip_think
 
 
 def _first_reported(*values):
@@ -29,16 +31,51 @@ def _provider_settings():
     return Settings(_env_file=None, cloud_llm_keys_dir="")
 
 
-def route_llm(messages, _task):
+class DemoChatOpenAI(ChatOpenAI):
+    def _create_chat_result(self, response, generation_info=None):
+        result = super()._create_chat_result(response, generation_info)
+        if not isinstance(response, dict):
+            usage = provider_usage(response)
+        else:
+            from types import SimpleNamespace
+
+            raw = dict(response.get("usage") or {})
+            for key in ("prompt_tokens_details", "completion_tokens_details"):
+                if isinstance(raw.get(key), dict):
+                    raw[key] = SimpleNamespace(**raw[key])
+            usage = provider_usage(SimpleNamespace(usage=SimpleNamespace(**raw)))
+        for generation in result.generations:
+            message = generation.message
+            message.response_metadata["demo_usage"] = usage
+            if isinstance(message.content, str):
+                message.content = strip_think(message.content)
+        return result
+
+
+def message_usage(message):
+    from .tracing import USAGE_KEYS
+
+    raw = message.response_metadata.get("demo_usage", {})
+    meta = message.usage_metadata or {}
+    standard = {"input_tokens": meta.get("input_tokens"), "output_tokens": meta.get("output_tokens"),
+                "reasoning_tokens": meta.get("output_token_details", {}).get("reasoning"),
+                "cache_read_tokens": meta.get("input_token_details", {}).get("cache_read"),
+                "cache_write_tokens": meta.get("input_token_details", {}).get("cache_creation")}
+    return {key: _first_reported(raw.get(key), standard.get(key)) for key in USAGE_KEYS}
+
+
+def chat_model(*, tool_calling=False):
     config = _provider_settings()
-    route = config.cloud_route()
+    local_only = os.getenv("DEMO_LLM_LOCAL_ONLY", "").lower() == "true"
+    route = None if local_only else config.cloud_route()
     if route is None:
         base, key, model, timeout = config.ollama_base_url, "ollama", config.local_model, config.local_timeout
     else:
         base, key, model, timeout = route.base_url, route.api_key, route.models[0], config.cloud_llm_timeout
     options = {"extra_body": {"reasoning_effort": route.reasoning_effort}} if route and route.reasoning_effort else {}
-    with get_router()._openai_client(base, key, timeout) as client:
-        response = client.chat.completions.create(model=model, messages=messages, temperature=0,
-                                                  max_tokens=max(1500, route.min_tokens if route else 0), **options)
-    return SimpleNamespace(text=strip_think(response.choices[0].message.content or ""),
-                           usage=provider_usage(response))
+    if tool_calling and route and model.lower().startswith("deepseek"):
+        # Thinking mode yêu cầu phát lại reasoning_content khi có tool; demo không lưu reasoning thô.
+        options = {"extra_body": {"thinking": {"type": "disabled"}}}
+    return DemoChatOpenAI(model=model, base_url=base, api_key=key, timeout=timeout, temperature=0,
+                          max_tokens=max(1500, route.min_tokens if route else 0), max_retries=0,
+                          use_responses_api=False, **options)

@@ -1,4 +1,5 @@
 """Mở demo nội bộ bằng vai trò đã ký; không tin header tự khai vai trò."""
+# ruff: noqa: B008  # FastAPI dùng Depends ở tham số để khai báo dependency.
 from __future__ import annotations
 
 import os
@@ -31,7 +32,7 @@ def get_graphs():
 
     try:
         return graphs()
-    except Exception:
+    except Exception:  # noqa: BLE001 - không gửi chi tiết lỗi ra client.
         raise HTTPException(503, "Kho demo chưa sẵn sàng.") from None
 
 
@@ -40,29 +41,55 @@ def get_kg():
 
     try:
         return knowledge_graph()
-    except Exception:
+    except Exception:  # noqa: BLE001 - biên API.
         raise HTTPException(503, "Đồ thị tri thức demo chưa sẵn sàng.") from None
+
+
+ThreadId = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
 
 
 class RequestBody(BaseModel):
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=6000)]
 
 
+class ChatBody(RequestBody):
+    thread_id: ThreadId | None = None
+
+
+class ReviewBody(BaseModel):
+    approved: bool
+    markdown: Annotated[str, StringConstraints(max_length=16000)] | None = None
+
+
+def _principal(user):
+    role = {"dev": "developer"}.get(user["role"], user["role"])
+    return f"{role}:{user['username']}", role
+
+
 def _run(call, *args):
     try:
         return call(*args)
-    except Exception:
+    except Exception:  # noqa: BLE001 - biên API.
         raise HTTPException(503, "Chưa thể xử lý yêu cầu demo.") from None
 
 
 @router.post("/chat")
-def chat(body: RequestBody, user=Depends(chat_user), demo=Depends(get_graphs)):
-    return _run(demo.chat, body.question, f"{user['role']}:{user['username']}")
+def chat(body: ChatBody, user=Depends(chat_user), demo=Depends(get_graphs)):
+    scope, role = _principal(user)
+    return _run(demo.chat, body.question, scope, body.thread_id, role)
 
 
-@router.post("/draft", dependencies=[Depends(lawyer)])
-def draft(body: RequestBody, demo=Depends(get_graphs)):
-    return _run(demo.draft, body.question)
+@router.post("/draft")
+def draft(body: RequestBody, user=Depends(lawyer), demo=Depends(get_graphs)):
+    return _run(demo.draft, body.question, *_principal(user))
+
+
+@router.post("/draft/{thread_id}/review")
+def review(thread_id: ThreadId, body: ReviewBody, user=Depends(lawyer), demo=Depends(get_graphs)):
+    result = _run(demo.resume_draft, thread_id, body.approved, body.markdown, *_principal(user))
+    if result["status"] == "no_pending_review":
+        raise HTTPException(404, "Không tìm thấy bản nháp chờ duyệt.")
+    return result
 
 
 def get_traces():

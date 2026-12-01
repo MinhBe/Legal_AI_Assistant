@@ -1,7 +1,7 @@
 """Nạp corpus và Qdrant staging một lần để tránh tranh khóa của Qdrant local."""
+import json
 from collections import defaultdict
 from functools import cache
-import json
 from pathlib import Path
 from threading import Lock
 
@@ -26,14 +26,28 @@ def traces():
 def _graphs():
     from .cache import DemoCache
     from .graph import DemoGraphs
-    from .llm import route_llm
+    from .guard import sanitize
+    from .llm import chat_model
     from .retriever import HybridRetriever, LocalE5, connect_qdrant, make_store
 
     embedder = LocalE5()
     client = connect_qdrant()
     try:
         retriever = HybridRetriever(rows("chunks.jsonl"), make_store(client, embedder))
-        return DemoGraphs(retriever, route_llm, traces().path, cache=DemoCache(embedder.embed_query))
+        def neighbors(node_id):
+            # Chỉ đưa lân cận nhỏ và đã che vào model/checkpoint.
+            found = knowledge_graph().neighbors(node_id, 1)
+            if found is None:
+                return None
+            nodes = found["nodes"][:12]
+            ids = {node["id"] for node in nodes}
+            edges = [e for e in found["edges"] if {e["source"], e["target"]} <= ids][:24]
+            return {key: [{k: sanitize(v) if isinstance(v, str) and k not in {"id", "source", "target"} else v
+                           for k, v in row.items() if isinstance(v, (str, int, float))} for row in values]
+                    for key, values in (("nodes", nodes), ("edges", edges))}
+
+        return DemoGraphs(retriever, chat_model(), traces().path, cache=DemoCache(embedder.embed_query),
+                          neighbors=neighbors, draft_llm=chat_model(tool_calling=True))
     except Exception:
         client.close()
         raise

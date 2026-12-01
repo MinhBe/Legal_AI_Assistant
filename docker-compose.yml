@@ -1,6 +1,6 @@
 # Trợ lý pháp luật lao động — stack local.
 # Core (mặc định): postgres (pgvector) + api + web.
-# Quan sát (profile "obs"): langfuse. Bật bằng:  docker compose --profile obs up -d
+# Quan sát (profile "obs"): chỉ chạy Langfuse local; xem scripts/demo/start_langfuse.py.
 #
 #   Web UI   : http://localhost:3000
 #   API docs : http://localhost:8000/docs
@@ -83,15 +83,17 @@ services:
   # --- Quan sát (tùy chọn, M7) ---
   langfuse:
     image: langfuse/langfuse:2
+    pull_policy: never
     profiles: ["obs"]
+    env_file:
+      - path: ./data/demo/langfuse_local.keys
+        required: false
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-lawvn}:${POSTGRES_PASSWORD:-lawvn-dev}@postgres:5432/langfuse
+      DATABASE_URL: ${DEMO_LANGFUSE_DB_URL:-postgresql://${POSTGRES_USER:-lawvn}:${POSTGRES_PASSWORD:-lawvn-dev}@postgres:5432/langfuse}
       NEXTAUTH_URL: http://localhost:3002
-      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:-change-me-dev-secret}
-      SALT: ${LANGFUSE_SALT:-change-me-dev-salt}
       TELEMETRY_ENABLED: "false"
     ports:
-      - "3002:3000"
+      - "127.0.0.1:3002:3000"
     depends_on:
       postgres:
         condition: service_healthy
