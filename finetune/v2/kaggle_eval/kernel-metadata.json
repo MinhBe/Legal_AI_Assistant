@@ -1,0 +1,14 @@
+{
+  "id": "minhart/lawvn-eval-v2",
+  "title": "LawVN Eval v2",
+  "code_file": "kaggle_eval_v2.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": ["minhart/lawvn-v7-holdout"],
+  "kernel_sources": ["minhart/lawvn-qlora-v2"],
+  "competition_sources": []
+}

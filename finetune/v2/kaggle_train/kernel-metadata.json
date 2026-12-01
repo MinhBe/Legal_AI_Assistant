@@ -1,0 +1,14 @@
+{
+  "id": "minhart/lawvn-qlora-v2",
+  "title": "LawVN QLoRA v2",
+  "code_file": "kaggle_qlora_v2.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": ["minhart/lawvn-v7-sft"],
+  "kernel_sources": [],
+  "competition_sources": []
+}

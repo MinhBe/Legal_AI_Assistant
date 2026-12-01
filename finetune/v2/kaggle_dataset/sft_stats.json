@@ -1,0 +1,38 @@
+{
+  "quality_status": "STAGING_NOT_GOLD_APPROVED",
+  "rows": 170,
+  "counts": {
+    "answer": 126,
+    "v7_refusal": 12,
+    "counterfactual_refusal": 32
+  },
+  "by_origin": {
+    "TRAINING_STAGING+LEGAL_QA": 49,
+    "EVALUATION_DATASET": 121
+  },
+  "refusal_rate": 0.25882352941176473,
+  "skipped": {
+    "basis_label_gate": 51,
+    "missing_or_ambiguous_label": 11,
+    "explicit_no_train": 3
+  },
+  "lengths": {
+    "kind": "E5 proxy, not exact Qwen; exact lengths computed on Kaggle",
+    "min": 636,
+    "p50": 1196.5,
+    "p95": 1514,
+    "max": 2834,
+    "over_2048": 1
+  },
+  "retrieval": {
+    "top_k": 6,
+    "min_rrf": 0.022,
+    "corpus_sha256": "e6357042d7615e8e5dd6b6f60dab17bcf4adc84221e2d1da433b9d90b5b6cd27",
+    "e5_sha256": {
+      "model.onnx": "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193",
+      "tokenizer.json": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39"
+    },
+    "prompt": "lawvn-demo-chat (local fallback)",
+    "temporal_mode": "current"
+  }
+}
