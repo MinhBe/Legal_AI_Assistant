@@ -107,7 +107,9 @@ class DraftAgent:
             text = decision["markdown"]
             if text is None:
                 text = state["result"]["markdown"].split("\n\n", 1)[1]
-            verified = verify({"answer": text, "citations": cited_ids(text)}, state["hits"], self.retriever.chunks)
+            # Bản nháp không có marker [chunk_id] thì giữ căn cứ đã kiểm ở bước self_check.
+            ids = cited_ids(text) or [ref["chunk_id"] for ref in state["result"].get("basis", [])]
+            verified = verify({"answer": text, "citations": ids}, state["hits"], self.retriever.chunks)
             result = ({"status": "ok", "markdown": verified[0], "basis": verified[1], "notice": NOTICE}
                       if verified else self.insufficient())
         return {"result": result}, {"status": result["status"], "basis": result["basis"]}
