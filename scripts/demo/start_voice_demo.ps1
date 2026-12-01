@@ -5,6 +5,11 @@ $py = Join-Path $repo '.venv\Scripts\python.exe'
 $env:AGENTIC_DEMO_LOCAL = '1'
 $env:DEMO_MODE = 'true'
 $env:DEMO_VARIANT = 'voice'
+if (-not (Test-Path Env:DEMO_ASR_MODEL_VI)) {
+    $pho = 'E:\LawVN-Lab\models\phowhisper-small-ct2'
+    $env:DEMO_ASR_MODEL_VI = if (Test-Path -LiteralPath $pho -PathType Container) { $pho } else { 'small' }
+}
+if (-not (Test-Path Env:DEMO_ASR_MODEL_OTHER)) { $env:DEMO_ASR_MODEL_OTHER = 'small' }
 $env:DEMO_LANGFUSE_LOCAL = 'true'
 # Dùng cùng Settings.cloud_route() và môi trường như start_demo.ps1 (8011).
 # Chỉ dùng Ollama nếu người chạy đặt $env:DEMO_LLM_LOCAL_ONLY = 'true'.
@@ -24,6 +29,6 @@ Remove-Item Env:QDRANT_PATH -ErrorAction SilentlyContinue
 Push-Location (Join-Path $repo 'backend')
 try {
     Write-Host 'Voice demo: http://127.0.0.1:9000/ (Ctrl+C to stop)'
-    & $py -X utf8 -m uvicorn app.agentic_demo.server:app --host 127.0.0.1 --port 9000 --no-proxy-headers
+    & $py -X utf8 -m uvicorn app.agentic_demo.server:app --host 127.0.0.1 --port 9000 --no-proxy-headers --ws-max-size 6400 --ws-max-queue 16
     if ($LASTEXITCODE -ne 0) { throw "Voice demo exited with code $LASTEXITCODE" }
 } finally { Pop-Location }

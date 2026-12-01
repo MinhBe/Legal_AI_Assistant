@@ -32,18 +32,19 @@ def test_bench_fake_model_and_metrics(bench, tmp_path, monkeypatch):
     events = []
     ticks = iter([1.0, 1.5, 2.0, 2.5, 3.0, 4.0])
     monkeypatch.setattr(bench, 'perf_counter', lambda: next(ticks))
-    monkeypatch.setattr(bench, 'ram_percent', lambda: 85.0)
+    monkeypatch.setattr(bench, 'ram_percent', lambda: 79.9)
     monkeypatch.setattr(bench, 'peak_rss_bytes', lambda: 12345)
-    monkeypatch.setattr(speech, '_model', lambda: events.append('load'))
+    monkeypatch.setattr(speech, 'warm_model', lambda name: events.append(name))
 
-    def transcribe(data, mime):
+    def transcribe(data, mime, lang):
+        assert lang == 'auto'
         events.append(mime)
         assert data == b'fake'
         return 'tôi đi!', {'duration_s': 2.0}
 
     monkeypatch.setattr(speech, 'transcribe', transcribe)
     result = bench.measure_model('stub', tmp_path)
-    assert events == ['load', '', '']
+    assert events == ['stub', '', '']
     assert result['status'] == 'ok' and result['load_s'] == 0.5 and result['peak_rss_bytes'] == 12345
     a, b = result['files']
     assert a['file'] == 'a.wav' and a['rtf'] == 0.25 and a['cer'] == pytest.approx(1 / 6) and a['wer'] == 0.5
@@ -53,10 +54,10 @@ def test_bench_fake_model_and_metrics(bench, tmp_path, monkeypatch):
     assert bench.error_rates(' ', 'text') == (None, None)
 
 
-@pytest.mark.parametrize('percent,status', [(85.1, 'ram_limit'), (None, 'ram_unavailable')])
+@pytest.mark.parametrize('percent,status', [(80.0, 'ram_limit'), (None, 'ram_unavailable')])
 def test_bench_ram_gate(bench, tmp_path, monkeypatch, percent, status):
     monkeypatch.setattr(bench, 'ram_percent', lambda: percent)
-    monkeypatch.setattr(speech, '_model', lambda: pytest.fail('must not load model'))
+    monkeypatch.setattr(speech, 'warm_model', lambda _: pytest.fail('must not load model'))
     assert bench.measure_model('stub', tmp_path)['status'] == status
 
 
@@ -68,6 +69,7 @@ def test_bench_launches_separate_workers_and_writes_reports(bench, tmp_path, mon
         'print(json.dumps(dict(model=sys.argv[2], pid=os.getpid(), status="ok", files=[])))\n', encoding='utf-8',
     )
     (tmp_path / 'sample.wav').touch()
+    monkeypatch.setattr(bench, 'ram_percent', lambda: 50.0)
     monkeypatch.setattr(bench, 'SCRIPT', child)
     monkeypatch.setattr(bench, 'RESULTS_DIR', tmp_path / 'results')
     assert bench.main(['--models', 'small, E:\\x\\phowhisper-small-ct2', '--dir', str(tmp_path)]) == 0

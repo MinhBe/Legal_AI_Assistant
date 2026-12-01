@@ -6,7 +6,8 @@ cửa chặn: chưa đăng nhập -> 401, đã đăng nhập nhưng thiếu quy�
 
 from __future__ import annotations
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException
+from starlette.requests import HTTPConnection
 
 from app.auth import roles, tokens
 from app.config import get_settings
@@ -14,7 +15,7 @@ from app.config import get_settings
 settings = get_settings()
 
 
-def client_id(request: Request) -> str:
+def client_id(request: HTTPConnection) -> str:
     """Mã trình duyệt cho khách vãng lai; thiếu header thì dùng IP."""
     given = (request.headers.get("x-client-id") or "").strip()
     if given:
@@ -22,7 +23,7 @@ def client_id(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def current_user(request: Request) -> dict:
+def current_user(request: HTTPConnection) -> dict:
     """{"username" | None, "role", "client_id"}; token thiếu/hỏng/quá hạn = anonymous."""
     auth = request.headers.get("authorization", "")
     data = tokens.verify(auth[7:].strip()) if auth.lower().startswith("bearer ") else None

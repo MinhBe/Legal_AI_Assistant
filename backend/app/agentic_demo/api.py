@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import os
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, StringConstraints
 
@@ -87,6 +87,7 @@ async def _media_chat(request, user, demo, kind):
 
     from .ingest import EmptyInputError, Incoming
     from .media import AUDIO_LIMIT, FILE_LIMIT, AudioInputError, MediaTypeError, audio_type, document_type
+    from .speech import AsrBusy
     from .upload_request import read_upload
 
     data, claimed, thread = await read_upload(request, AUDIO_LIMIT if kind == "audio" else FILE_LIMIT)
@@ -95,6 +96,8 @@ async def _media_chat(request, user, demo, kind):
         _, mime = await run_in_threadpool(check, data, claimed)
         scope, role = _principal(user)
         return await run_in_threadpool(demo.chat, Incoming(kind, data, mime), scope, thread, role)
+    except AsrBusy:
+        raise HTTPException(409, "ASR đang bận.") from None
     except TooLarge:
         raise HTTPException(413, "Tệp vượt giới hạn xử lý.") from None
     except (MediaTypeError, UnsupportedFile):
@@ -113,6 +116,46 @@ async def chat_audio(request: Request, user=Depends(chat_user), demo=Depends(get
 @router.post("/chat/file", openapi_extra=MULTIPART_SCHEMA)
 async def chat_file(request: Request, user=Depends(chat_user), demo=Depends(get_graphs)):
     return await _media_chat(request, user, demo, "file")
+
+
+@router.post("/asr", openapi_extra=MULTIPART_SCHEMA)
+async def asr(request: Request, lang: Literal['vi', 'en', 'auto'] = 'vi', user=Depends(chat_user)):
+    from .dictation import upload
+    from .media import AUDIO_LIMIT, AudioInputError, MediaTypeError
+    from .speech import AsrBusy
+    from .upload_request import read_upload
+
+    data, mime, _ = await read_upload(request, AUDIO_LIMIT)
+    try:
+        return await run_in_threadpool(upload, data, mime, lang, _principal(user)[1])
+    except AsrBusy:
+        raise HTTPException(409, "ASR đang bận.") from None
+    except MediaTypeError:
+        raise HTTPException(415, "Định dạng hoặc MIME âm thanh không hợp lệ.") from None
+    except AudioInputError as exc:
+        raise HTTPException(422, str(exc)) from None
+    except Exception:  # noqa: BLE001 - không tiết lộ lỗi ASR.
+        raise HTTPException(503, "Chưa thể chép lời.") from None
+
+
+@router.websocket("/asr/stream")
+async def asr_stream(ws: WebSocket, _user=Depends(chat_user)):
+    from .dictation import stream
+    from .speech import LANGUAGES, SESSION
+
+    lang = ws.query_params.get('lang', 'vi')
+    if lang not in LANGUAGES:
+        raise HTTPException(422, "lang phải là vi, en hoặc auto.")
+    if not SESSION.acquire(blocking=False):
+        await ws.accept()
+        await ws.send_json({'type': 'error', 'code': 'busy'})
+        await ws.close(code=1013)
+        return
+    try:
+        await ws.accept()
+        await stream(ws, lang)
+    finally:
+        SESSION.release()
 
 
 @router.post("/draft")

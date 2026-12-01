@@ -118,23 +118,18 @@ def test_langfuse_sdk_hides_payload_but_not_span_metadata():
     assert event['body'] == {'input': '[payload không lưu]', 'output': '[payload không lưu]', 'metadata': metadata}
 
 
-@pytest.mark.parametrize('name,requested,expected,detect_calls', [
-    (r'E:\LawVN-Lab\models\PhoWhisper-small-ct2', 'auto', 'vi', 0),
-    ('small', 'vi', None, 1),
-    ('small', 'auto', None, 0),
-    ('small', 'en', 'en', 0),
+@pytest.mark.parametrize('name,requested,expected', [
+    (r'E:\LawVN-Lab\models\PhoWhisper-small-ct2', 'auto', 'vi'),
+    ('small', 'vi', 'vi'),
+    ('small', 'auto', 'vi'),
+    ('small', 'en', 'en'),
 ])
-def test_asr_model_language_and_quality(monkeypatch, name, requested, expected, detect_calls):
+def test_asr_model_language_and_quality(monkeypatch, name, requested, expected):
     from app.agentic_demo import speech
 
-    calls = []
-
     class Model:
-        model = SimpleNamespace(is_multilingual=True)
-
         def detect_language(self, **_):
-            calls.append('detect')
-            return 'en', 0.9, []
+            pytest.fail('must not detect unless small is already cached')
 
         def transcribe(self, audio, **kw):
             assert len(audio) == 16000 and kw == {'language': expected, 'vad_filter': True, 'beam_size': 2}
@@ -143,10 +138,13 @@ def test_asr_model_language_and_quality(monkeypatch, name, requested, expected, 
                 SimpleNamespace(text=' ', avg_logprob=-0.75, no_speech_prob=0.5),
             ]), SimpleNamespace(language=expected or 'en', language_probability=1.0 if expected else 0.9)
 
-    monkeypatch.setattr(speech, '_model', lambda: (Model(), name))
-    monkeypatch.setenv('DEMO_ASR_LANGUAGE', requested)
-    text, info = speech.transcribe(wav(), 'audio/wav')
-    assert text == 'chào' and len(calls) == detect_calls
+    monkeypatch.setattr(speech, '_MODELS', {})
+    monkeypatch.setattr(speech, '_load_model', lambda actual: Model() if actual == name else pytest.fail(actual))
+    monkeypatch.setattr(speech, '_mark_idle', lambda _: None)
+    monkeypatch.setenv('DEMO_ASR_MODEL_VI', name)
+    monkeypatch.setenv('DEMO_ASR_MODEL_OTHER', name)
+    text, info = speech.transcribe(wav(), 'audio/wav', requested)
+    assert text == 'chào'
     assert info['asr_quality'] == {'language_probability': 1.0 if expected else 0.9, 'avg_logprob': -0.5,
                                    'no_speech_prob': 0.5, 'segment_count': 2}
 
@@ -156,7 +154,8 @@ def test_asr_no_segments(monkeypatch):
 
     model = SimpleNamespace(transcribe=lambda *a, **kw: (iter(()), SimpleNamespace(language='vi',
                                                                                  language_probability=1.0)))
-    monkeypatch.setattr(speech, '_model', lambda: (model, 'phowhisper-tiny-ct2'))
+    monkeypatch.setattr(speech, '_model', lambda _: model)
+    monkeypatch.setattr(speech, '_mark_idle', lambda _: None)
     text, info = speech.transcribe(wav(), 'audio/wav')
     assert text == ''
     assert info['asr_quality'] == {'language_probability': 1.0, 'avg_logprob': None,

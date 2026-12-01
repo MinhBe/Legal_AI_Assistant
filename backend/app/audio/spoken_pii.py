@@ -80,6 +80,14 @@ _BARE_NAME = re.compile(
     rf"\s+)(?P<value>{_SYL})(?!\w)",
     re.IGNORECASE,
 )
+# Tự giới thiệu trong bản chép chữ thường (PhoWhisper): "tôi là minh tôi muốn hỏi".
+# Chỉ che khi từ sau tên mở mệnh đề mới, để "tôi là luật sư", "tôi là người lao động" không bị che.
+_INTRO_NAME = re.compile(
+    rf"(?<!\w)(?P<prefix>(?:tôi|mình|em|cháu)[ ]+(?:là|tên là|tên)[ ]+)(?P<value>{_SYL})"
+    rf"(?=[ ]*[,.?!]|[ ]*$|[ ]+(?:tôi|mình|em|cháu|bạn|và|nhà|năm|ở|đang|sống|làm|hiện|muốn|"
+    rf"có|xin|cho|hỏi|thì|quê)\b)",
+    re.IGNORECASE,
+)
 # người hỏi trên livestream: "bạn tùng hỏi", "bạn trường có hỏi", "bạn là thúy hỏi",
 # "câu hỏi tiếp của bạn phùng là" (đo trên tệp 1, 18/11/2026)
 _ASKER = re.compile(
@@ -291,6 +299,7 @@ def mask_spoken(text: str, *, mapping: dict[str, str], router=None) -> str:
     out = _rule(_NAME_AFTER, "TÊN", out, mapping)
     out = _rule(_NAME_BEFORE_SURNAME, "TÊN", out, mapping)
     out = _named(_BARE_NAME, out, mapping)
+    out = _named(_INTRO_NAME, out, mapping)
     out = _named(_ASKER, out, mapping)
     out = _named(_ASKER_OF, out, mapping)
     out = _named(_CAP_NAME, out, mapping)

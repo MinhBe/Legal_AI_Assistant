@@ -14,6 +14,7 @@ BACKEND = SCRIPT.parents[2] / 'backend'
 HF_HOME = r'E:\LawVN-Lab\cache\huggingface'
 RESULTS_DIR = Path(r'E:\LawVN-Lab\experiments\interview-demo\results')
 AUDIO_SUFFIXES = {'.wav', '.webm', '.ogg', '.opus', '.flac', '.m4a', '.mp3', '.mp4'}
+RAM_START_LIMIT = 80.0
 RAM_LIMIT = 85.0
 
 
@@ -92,11 +93,11 @@ def measure_model(name, directory):
     files = audio_files(directory)
     ram = ram_percent()
     result = {'model': name, 'ram_percent': ram, 'load_s': None, 'peak_rss_bytes': None, 'files': []}
-    if ram is None or ram > RAM_LIMIT:
+    if ram is None or ram >= RAM_START_LIMIT:
         return {**result, 'status': 'ram_unavailable' if ram is None else 'ram_limit'}
     try:
         start = perf_counter()
-        speech._model()  # Nạp cache một lần; tách thời gian nạp khỏi RTF của từng tệp.
+        speech.warm_model(name)  # Nạp cache một lần; tách thời gian nạp khỏi RTF của từng tệp.
         result['load_s'] = perf_counter() - start
     except Exception as exc:  # Chỉ ghi loại lỗi, không ghi nội dung ngoại lệ.
         return {**result, 'status': 'load_error', 'error_type': type(exc).__name__,
@@ -108,7 +109,7 @@ def measure_model(name, directory):
             with path.open('rb') as media:
                 data = media.read(speech.AUDIO_LIMIT + 1)
             start = perf_counter()
-            text, info = speech.transcribe(data, '')
+            text, info = speech.transcribe(data, '', 'auto')
             elapsed, duration = perf_counter() - start, info['duration_s']
             row.update(duration_s=duration, elapsed_s=elapsed, rtf=elapsed / duration if duration > 0 else None)
             reference = path.with_suffix('.txt')
@@ -121,22 +122,39 @@ def measure_model(name, directory):
             'status': 'partial' if any('error_type' in row for row in result['files']) else 'ok'}
 
 
-def run_worker(name, directory):
+def guarded_worker(script, args):
+    ram = ram_percent()
+    if ram is None or ram >= RAM_START_LIMIT:
+        return {'status': 'ram_unavailable' if ram is None else 'ram_limit', 'ram_percent': ram}
     env = {**os.environ, 'HF_HUB_OFFLINE': '1'}
     env.setdefault('HF_HOME', HF_HOME)
-    process = subprocess.run([sys.executable, '-X', 'utf8', str(SCRIPT), '--worker', name, '--dir', str(directory)],
-                             env=env, capture_output=True, text=True, encoding='utf-8', errors='replace', check=False)
-    if process.returncode == 0:
-        try:
-            return json.loads(process.stdout)
-        except json.JSONDecodeError:
-            pass
-    return {'model': name, 'status': 'worker_error', 'exit_code': process.returncode, 'files': []}
+    with subprocess.Popen([sys.executable, '-X', 'utf8', str(script), *args], env=env,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8', errors='replace') as worker:
+        while True:
+            try:
+                stdout, _ = worker.communicate(timeout=0.2)
+                break
+            except subprocess.TimeoutExpired:
+                ram = ram_percent()
+                if ram is None or ram >= RAM_LIMIT:
+                    worker.kill()
+                    worker.communicate()
+                    return {'status': 'ram_unavailable' if ram is None else 'ram_limit', 'ram_percent': ram}
+        if worker.returncode == 0:
+            try:
+                return json.loads(stdout)
+            except json.JSONDecodeError:
+                pass
+        return {'status': 'worker_error', 'exit_code': worker.returncode}
 
 
-def write_reports(day, results):
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    base = RESULTS_DIR / f'asr-bench-{day}'
+def run_worker(name, directory):
+    return {'model': name, 'files': [], **guarded_worker(SCRIPT, ['--worker', name, '--dir', str(directory)])}
+
+
+def write_reports(day, results, directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    base = directory / f'asr-bench-{day}'
     base.with_suffix('.json').write_text(json.dumps({'date': day, 'models': results}, ensure_ascii=False, indent=2)
                                         + '\n', encoding='utf-8')
 
@@ -169,11 +187,13 @@ def main(argv=None):
     mode.add_argument('--models', help='Tên cache hoặc thư mục CT2, cách nhau bằng dấu phẩy.')
     mode.add_argument('--worker', help=argparse.SUPPRESS)
     parser.add_argument('--dir', required=True, type=Path)
+    parser.add_argument('--results-dir', type=Path, default=RESULTS_DIR)
     args = parser.parse_args(argv)
     if args.worker is not None:
         os.environ['HF_HUB_OFFLINE'] = '1'
         os.environ.setdefault('HF_HOME', HF_HOME)
-        os.environ['DEMO_ASR_MODEL'] = args.worker
+        os.environ['DEMO_ASR_MODEL_VI'] = args.worker
+        os.environ['DEMO_ASR_MODEL_OTHER'] = args.worker
         sys.path.insert(0, str(BACKEND))
         print(json.dumps(measure_model(args.worker, args.dir)))
         return 0
@@ -187,7 +207,7 @@ def main(argv=None):
         results.append(result)
         if result['status'] in {'ram_limit', 'ram_unavailable'}:
             break
-    path = write_reports(date.today().isoformat(), results)
+    path = write_reports(date.today().isoformat(), results, args.results_dir)
     print(f'{path}.{{json,md}}')
     return int(any(result['status'] != 'ok' for result in results))
 

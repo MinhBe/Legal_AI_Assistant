@@ -1,50 +1,83 @@
-"""Chép lời CPU trong máy; giới hạn âm thanh trước khi nạp model."""
+"""Chép lời CPU offline; model dùng chung, nạp lười và thu hồi khi rảnh."""
 import os
-from functools import cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Lock
+from threading import Lock, Timer
 
 from app.audio.convert import ConversionError, bounded_wav
 from app.audio.transcribe import _read_wav
 
 from .media import AUDIO_LIMIT, AudioInputError, audio_type
 
-_LOCK = Lock()
+PHOWHISPER = Path(r'E:\LawVN-Lab\models\phowhisper-small-ct2')
+LANGUAGES = {'vi', 'en', 'auto'}
+SESSION = Lock()  # Một phiên upload/chat/stream mỗi tiến trình.
+_LOCK = Lock()  # Bảo vệ cache và không hủy model đang giải mã.
+_MODELS = {}
 
 
-@cache
-def _model():
+class AsrBusy(RuntimeError):
+    pass
+
+
+def _load_model(name):
     from faster_whisper import WhisperModel
 
-    # Có thể thay bằng thư mục PhoWhisper đã chuyển sang CTranslate2.
-    name = os.getenv('DEMO_ASR_MODEL', 'small')
-    return WhisperModel(name, device='cpu', compute_type='int8', cpu_threads=4, num_workers=1), name
+    return WhisperModel(name, device='cpu', compute_type='int8', cpu_threads=4, num_workers=1,
+                        local_files_only=True)
 
 
-def transcribe(data: bytes, mime: str) -> tuple[str, dict]:
-    if len(data) > AUDIO_LIMIT:
-        raise AudioInputError('Âm thanh vượt 15 MiB.')
-    container, mime = audio_type(data, mime)
-    with _LOCK, TemporaryDirectory(prefix='lawvn-voice-') as tmp:
-        wav = Path(tmp) / 'speech.wav'
-        try:
-            seconds = bounded_wav(data, wav, container=container, max_seconds=120)
-        except ConversionError as exc:
-            raise AudioInputError(str(exc)) from None
-        audio = _read_wav(wav)
-        model, name = _model()
-        language = os.getenv('DEMO_ASR_LANGUAGE', 'vi')
+def _vi_model():
+    return os.getenv('DEMO_ASR_MODEL_VI') or (str(PHOWHISPER) if PHOWHISPER.is_dir() else 'small')
+
+
+def _model(name):
+    if name not in _MODELS:
+        _MODELS[name] = (_load_model(name), None)
+    return _MODELS[name][0]
+
+
+def _mark_idle(name):
+    model, previous = _MODELS[name]
+    if previous is not None:
+        previous.cancel()
+
+    def expire():
+        with _LOCK:
+            if _MODELS.get(name, (None, None))[1] is timer:
+                del _MODELS[name]
+
+    timer = Timer(600, expire)
+    timer.daemon = True
+    _MODELS[name] = (model, timer)
+    timer.start()
+
+
+def warm_model(name):
+    """Bench offline: tách thời gian nạp khỏi thời gian chép lời."""
+    with _LOCK:
+        _model(name)
+        _mark_idle(name)
+
+
+def _transcribe(audio, lang, beam_size):
+    with _LOCK:
+        if lang == 'auto':
+            lang = 'vi'
+            if 'small' in _MODELS:
+                try:
+                    lang, _, _ = _MODELS['small'][0].detect_language(audio=audio, vad_filter=True)
+                finally:
+                    _mark_idle('small')
+        name = _vi_model() if lang == 'vi' else os.getenv('DEMO_ASR_MODEL_OTHER') or 'small'
         if 'phowhisper' in name.casefold():
-            language = 'vi'  # PhoWhisper chỉ nhận dạng tiếng Việt; không dò ngôn ngữ.
-        elif language == 'auto':
-            language = None
-        elif language == 'vi' and model.model.is_multilingual:
-            detected, confidence, _ = model.detect_language(audio=audio, vad_filter=True)
-            if detected != 'vi' and confidence >= 0.75:
-                language = None  # Tín hiệu không giống tiếng Việt; cho Whisper tự phát hiện.
-        segments, info = model.transcribe(audio, language=language, vad_filter=True, beam_size=2)
-        segments = list(segments)  # faster-whisper giải mã lười; chỉ duyệt generator một lần.
+            lang = 'vi'
+        model = _model(name)
+        try:
+            segments, info = model.transcribe(audio, language=lang, vad_filter=True, beam_size=beam_size)
+            segments = list(segments)  # faster-whisper giải mã lười trong vùng khóa.
+        finally:
+            _mark_idle(name)
     text = ' '.join(seg.text.strip() for seg in segments if seg.text.strip())
     quality = {
         'language_probability': float(info.language_probability),
@@ -52,5 +85,31 @@ def transcribe(data: bytes, mime: str) -> tuple[str, dict]:
         'no_speech_prob': max((float(s.no_speech_prob) for s in segments), default=None),
         'segment_count': len(segments),
     }
-    return text, {'mime': mime, 'duration_s': round(seconds, 3), 'language': info.language,
-                  'model': Path(name).name, 'asr_quality': quality}
+    return text, {'language': info.language, 'model': Path(name).name, 'asr_quality': quality}
+
+
+def transcribe(data: bytes, mime: str, lang: str = 'vi') -> tuple[str, dict]:
+    if len(data) > AUDIO_LIMIT:
+        raise AudioInputError('Âm thanh vượt 15 MiB.')
+    container, mime = audio_type(data, mime)
+    if not SESSION.acquire(blocking=False):
+        raise AsrBusy
+    try:
+        with TemporaryDirectory(prefix='lawvn-voice-') as tmp:
+            wav = Path(tmp) / 'speech.wav'
+            try:
+                seconds = bounded_wav(data, wav, container=container, max_seconds=120)
+            except ConversionError as exc:
+                raise AudioInputError(str(exc)) from None
+            text, info = _transcribe(_read_wav(wav), lang, 2)
+        return text, {**info, 'mime': mime, 'duration_s': round(seconds, 3)}
+    finally:
+        SESSION.release()
+
+
+def transcribe_pcm(pcm: bytes, lang: str, *, beam_size: int) -> str:
+    """PCM 16 kHz little-endian; caller đã giữ SESSION trọn phiên."""
+    import numpy as np
+
+    audio = np.frombuffer(pcm, dtype='<i2').astype('float32') / 32768
+    return _transcribe(audio, lang, beam_size)[0]
