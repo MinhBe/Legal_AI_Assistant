@@ -212,6 +212,9 @@
     const drop = event => {
       const files = event.dataTransfer?.files;
       if (!files?.length) return;
+      // Chỉ nhận tệp ghi âm; PDF/ảnh để nguyên cho luồng đính kèm của app chủ.
+      const audio = f => (f.type || '').startsWith('audio/') || /\.(m4a|mp3|wav|webm|ogg|oga|opus|flac|aac|mp4)$/i.test(f.name);
+      if (!Array.from(files).every(audio)) return;
       event.preventDefault();
       event.stopPropagation();
       if (files.length !== 1) { message('Mỗi lượt chỉ chép một tệp ghi âm.'); return; }
