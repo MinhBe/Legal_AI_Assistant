@@ -1,4 +1,4 @@
-# Chạy Studio local từ môi trường đã cài langgraph-cli[inmem].
+﻿# Chạy Studio local từ môi trường đã cài langgraph-cli[inmem].
 $ErrorActionPreference = 'Stop'
 $repo = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $env:PYTHONPATH = Join-Path $repo 'backend'

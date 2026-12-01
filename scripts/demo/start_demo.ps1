@@ -1,4 +1,4 @@
-# Khởi động bộ demo agentic: Qdrant server + Langfuse local + API /api/demo (cổng 8011).
+﻿# Khởi động bộ demo agentic: Qdrant server + Langfuse local + API /api/demo (cổng 8011).
 # Chạy từ gốc repo:  powershell -ExecutionPolicy Bypass -File scripts\demo\start_demo.ps1
 # Không in khoá; khoá Langfuse local nằm trong data\demo\langfuse_local.keys (gitignore).
 $ErrorActionPreference = 'Stop'

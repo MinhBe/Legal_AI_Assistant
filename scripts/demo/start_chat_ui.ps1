@@ -1,4 +1,4 @@
-# Agent Chat UI chính thức, checkout ngoài repo. Chạy Studio 2024 trước.
+﻿# Agent Chat UI chính thức, checkout ngoài repo. Chạy Studio 2024 trước.
 param(
   [ValidateSet('chat', 'draft')][string]$Assistant = 'chat',
   [switch]$Install
