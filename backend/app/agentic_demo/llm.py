@@ -32,7 +32,8 @@ def _provider_settings():
     extra = {}
     if not os.getenv("CLOUD_LLM_API_KEY_ENV") and os.getenv("DAHL_API_KEY"):
         extra["cloud_llm_api_key_env"] = "DAHL_API_KEY"
-    return Settings(_env_file=None, cloud_llm_keys_dir="", **extra)
+    # Thư mục nhiều key DAHL (router xoay vòng có sẵn của app); không chép key vào repo.
+    return Settings(_env_file=None, cloud_llm_keys_dir=os.getenv("DEMO_LLM_KEYS_DIR", ""), **extra)
 
 
 def _reject_paid_deepseek(route):

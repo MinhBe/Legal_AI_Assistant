@@ -93,9 +93,21 @@ def _loose_reply(text):
     return {"answer": match["answer"], "citations": json.loads(match["cites"])}
 
 
+_MARKER = re.compile(r"\[([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\]")
+
+
+def _marked_text(text):
+    """Model trả markdown thường kèm [chunk_id] thay cho JSON: lấy marker làm citations;
+    `verify` vẫn kiểm từng ID có trong kết quả truy xuất."""
+    ids = list(dict.fromkeys(_MARKER.findall(text or "")))
+    if not ids:
+        raise ValueError("không có trích dẫn")
+    return {"answer": text.strip(), "citations": ids}
+
+
 def parse_reply(message):
     usage = message_usage(message)
-    for loader in (parse_json, _loose_reply):
+    for loader in (parse_json, _loose_reply, _marked_text):
         try:
             return LegalReply.model_validate(loader(message.content)).model_dump(), usage
         except (ValueError, TypeError, ValidationError):
