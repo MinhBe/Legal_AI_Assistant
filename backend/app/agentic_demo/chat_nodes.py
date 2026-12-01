@@ -24,22 +24,32 @@ class ChatNodes:
     def _explain(hit):
         return {key: hit[key] for key in ('chunk_id', 'explain')}
 
+    def _translate(self, state):
+        text = state['masked']
+        if state['contextual']:
+            text = f"{state['previous_query']}\n{text}"
+        query, meta = self.translator.invoke(text, state['language'], state['scope'])
+        return {'translated_query': query}, meta
+
     def _retrieve(self, state):
         code = state['language']
-        sparse = (sparse_keywords(state['query']) or None) if code == 'en' else None
+        translated = state.get('translated_query')
+        query = translated or state['query']
+        sparse = (sparse_keywords(query) or None) if code == 'en' and not translated else None
         law = self.law.model_copy(update={'sparse_query': sparse}) if sparse else self.law
-        raw = [hit_from_doc(doc) for doc in law.invoke(state['query'])]
+        raw = [hit_from_doc(doc) for doc in law.invoke(query)]
         hits = []
         for hit in raw:
             explain = hit['explain']
             score, cosine, rank = (explain.get(key) for key in ('rrf_score', 'dense_score', 'dense_rank'))
             hybrid = isinstance(score, (int, float)) and isfinite(score) and score >= self.min_rrf
-            crosslingual = (code != 'vi' and rank in range(1, 6) and isinstance(cosine, (int, float))
+            crosslingual = (code != 'vi' and not translated and rank in range(1, 6) and isinstance(cosine, (int, float))
                             and isfinite(cosine) and cosine >= DENSE_MIN_COSINE)
             if hybrid or crosslingual:
                 hits.append(hit)
         return {'hits': hits}, {'min_rrf_score': self.min_rrf, 'hits': [self._explain(h) for h in raw],
-                                'accepted': len(hits), 'sparse_keywords_translated': bool(sparse)}
+                                'accepted': len(hits), 'llm_translation_used': bool(translated),
+                                'sparse_keywords_translated': bool(sparse)}
 
     def _answer(self, state):
         verified, usage = None, token_usage()

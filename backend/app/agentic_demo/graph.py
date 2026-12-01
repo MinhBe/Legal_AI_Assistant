@@ -23,6 +23,7 @@ from .ingest import Incoming, detect_node, guarded, ingest_input
 from .lc import LawRetriever, law_tools
 from .obs import remote_run
 from .tracing import Trace, TraceStore
+from .translation import Translator
 
 BLOCKED = "Xin lỗi, mình không thể xử lý yêu cầu này. Bạn có thể hỏi lại về pháp luật lao động."
 MIN_RRF = 0.022  # Ngưỡng RRF, không phải xác suất đúng.
@@ -35,6 +36,7 @@ class State(TypedDict, total=False):
     guard_data: dict
     previous_query: str
     query: str
+    translated_query: str
     contextual: bool
     scope: str
     hits: list[dict]
@@ -57,6 +59,7 @@ class DemoGraphs(ChatNodes):
                  chat_checkpointer=None, draft_checkpointer=None, draft_llm=None):
         self.retriever, self.llm, self.min_rrf = retriever, llm, min_rrf
         self.law = LawRetriever(hybrid=retriever)
+        self.translator = Translator(llm)
         self.cache = cache if cache is not None else DemoCache()
         self.traces = TraceStore(trace_dir)
         self._locks = [Lock() for _ in range(32)]
@@ -80,7 +83,8 @@ class DemoGraphs(ChatNodes):
 
     def _chat_graph(self, checkpointer):
         graph = self._builder({"detect_lang": detect_node, "guard": self._guard, "cache_lookup": self._lookup,
-                               "retrieve": self._retrieve, "answer": self._answer, "cache_write": self._write})
+                               "translate": self._translate, "retrieve": self._retrieve,
+                               "answer": self._answer, "cache_write": self._write})
 
         def ingest(state, runtime: Runtime[RunContext]):
             context = runtime.context
@@ -91,7 +95,10 @@ class DemoGraphs(ChatNodes):
         graph.add_edge("ingest", "detect_lang")
         graph.add_edge("detect_lang", "guard")
         graph.add_conditional_edges("guard", self._continue, {True: "cache_lookup", False: END})
-        graph.add_conditional_edges("cache_lookup", self._continue, {True: "retrieve", False: END})
+        graph.add_conditional_edges("cache_lookup", self._after_lookup, {
+            "retrieve": "retrieve", "translate": "translate", "end": END,
+        })
+        graph.add_edge("translate", "retrieve")
         graph.add_edge("retrieve", "answer")
         graph.add_edge("answer", "cache_write")
         graph.add_edge("cache_write", END)
@@ -102,11 +109,17 @@ class DemoGraphs(ChatNodes):
         return not state.get("result")
 
     @staticmethod
+    def _after_lookup(state):
+        if state.get('result'):
+            return 'end'
+        return 'translate' if state['language'] != 'vi' and state['query'] else 'retrieve'
+
+    @staticmethod
     def _input(question, scope):
         # Chỉ chat nhận dữ liệu thô qua runtime context; draft và debug vẫn lọc tại biên.
         return {**(guarded(question) if question is not None else {"masked": "", "compact": "", "guard_data": {}}),
                 "scope": sha256(scope.encode()).hexdigest(), "query": "", "contextual": False, "result": {},
-                "prepared_cache": None, "hits": [], "messages": [], "steps": 0}
+                "translated_query": "", "prepared_cache": None, "hits": [], "messages": [], "steps": 0}
 
     def _events(self, graph, kind, data, scope, thread_id, role, incoming=None):
         # Thread nội bộ phân vùng bằng principal đã xác thực, không dùng tên tài khoản trong telemetry.

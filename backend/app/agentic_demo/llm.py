@@ -28,7 +28,21 @@ def provider_usage(response):
 
 @lru_cache(maxsize=1)
 def _provider_settings():
-    return Settings(_env_file=None, cloud_llm_keys_dir="")
+    # Demo dùng gateway DAHL; máy local đặt key ở DAHL_API_KEY nên lấy tên biến đó khi chưa cấu hình.
+    extra = {}
+    if not os.getenv("CLOUD_LLM_API_KEY_ENV") and os.getenv("DAHL_API_KEY"):
+        extra["cloud_llm_api_key_env"] = "DAHL_API_KEY"
+    return Settings(_env_file=None, cloud_llm_keys_dir="", **extra)
+
+
+def _reject_paid_deepseek(route):
+    """Minh không dùng DeepSeek API trả phí: chặn tuyến DeepSeek trực tiếp (fallback cũ của
+    cloud_route khi thiếu key DAHL). Model DeepSeek qua gateway DAHL vẫn được."""
+    from urllib.parse import urlsplit
+
+    host = (urlsplit(route.base_url).hostname or "").lower()
+    if host.endswith("deepseek.com") and os.getenv("DEMO_ALLOW_DEEPSEEK", "").lower() != "true":
+        raise RuntimeError("Tuyến DeepSeek trả phí bị tắt cho demo; đặt DAHL_API_KEY hoặc DEMO_LLM_LOCAL_ONLY=true.")
 
 
 class DemoChatOpenAI(ChatOpenAI):
@@ -69,8 +83,11 @@ def chat_model(*, tool_calling=False):
     local_only = os.getenv("DEMO_LLM_LOCAL_ONLY", "").lower() == "true"
     route = None if local_only else config.cloud_route()
     if route is None:
+        if not local_only and os.getenv("DEMO_VARIANT") == "voice":
+            raise RuntimeError("Bản voice cần cấu hình LLM cloud như bản demo; Ollama chỉ bật tường minh.")
         base, key, model, timeout = config.ollama_base_url, "ollama", config.local_model, config.local_timeout
     else:
+        _reject_paid_deepseek(route)
         base, key, model, timeout = route.base_url, route.api_key, route.models[0], config.cloud_llm_timeout
     options = {"extra_body": {"reasoning_effort": route.reasoning_effort}} if route and route.reasoning_effort else {}
     if tool_calling and route and model.lower().startswith("deepseek"):

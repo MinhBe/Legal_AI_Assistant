@@ -12,6 +12,7 @@ from app.agentic_demo.guard import guard  # noqa: E402
 from app.agentic_demo.lang import sparse_keywords  # noqa: E402
 from app.agentic_demo.llm import chat_model  # noqa: E402
 from app.agentic_demo.retriever import HybridRetriever, LocalE5, connect_qdrant, make_store  # noqa: E402
+from app.agentic_demo.translation import Translator  # noqa: E402
 
 OUTPUT = DEMO / 'eval/holdout_en30.jsonl'
 N = 30
@@ -46,16 +47,27 @@ def translate(cases):
     return output
 
 
-def evaluate(retriever, cases, *, english):
+def evaluate(retriever, cases, *, english, translator=None):
     totals = dict(dense=0.0, hybrid=0.0)
+    statuses = {}
+    if translator:
+        totals['hybrid_translated'] = 0.0
     for row in cases:
-        query = guard(row['question']).compact_query
+        checked = guard(row['question'])
+        query = checked.compact_query
         sparse = (sparse_keywords(query) or None) if english else None
         rankings = retriever.rankings(query, k=5, sparse_query=sparse)
+        if translator:
+            translated, meta = translator.invoke(checked.masked_text, 'en', 'eval')
+            status = meta['status']
+            statuses[status] = statuses.get(status, 0) + 1
+            rankings['hybrid_translated'] = (retriever.search(translated, k=5) if translated else rankings['hybrid'])
+            print(f"Evaluated EN: {sum(statuses.values())}/{len(cases)} ({status})", flush=True)
         expected = set(row['expected_chunk_ids'])
         for mode in totals:
             totals[mode] += len(expected & {hit['chunk_id'] for hit in rankings[mode]}) / len(expected)
-    return {mode: round(value / len(cases), 5) for mode, value in totals.items()}
+    result = {mode: round(value / len(cases), 5) for mode, value in totals.items()}
+    return {**result, 'translation_status': statuses} if translator else result
 
 
 def main():
@@ -70,8 +82,10 @@ def main():
     client = connect_qdrant()
     try:
         retriever = HybridRetriever(list(jsonl(DEMO / 'corpus/chunks.jsonl')), make_store(client, encoder))
-        print(json.dumps({'n': N, 'seed': SEED, 'VI': evaluate(retriever, cases, english=False),
-                          'EN': evaluate(retriever, en, english=True),
+        model = chat_model()
+        print(json.dumps({'n': N, 'seed': SEED, 'translation_model': model.model_name,
+                          'VI': evaluate(retriever, cases, english=False),
+                          'EN': evaluate(retriever, en, english=True, translator=Translator(model)),
                           'EN_without_glossary': evaluate(retriever, en, english=False),
                           'seconds': round(perf_counter() - start, 1)}, indent=2))
     finally:

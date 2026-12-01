@@ -6,7 +6,8 @@ $env:AGENTIC_DEMO_LOCAL = '1'
 $env:DEMO_MODE = 'true'
 $env:DEMO_VARIANT = 'voice'
 $env:DEMO_LANGFUSE_LOCAL = 'true'
-if (-not $env:DEMO_LLM_LOCAL_ONLY) { $env:DEMO_LLM_LOCAL_ONLY = 'true' }
+# Dùng cùng Settings.cloud_route() và môi trường như start_demo.ps1 (8011).
+# Chỉ dùng Ollama nếu người chạy đặt $env:DEMO_LLM_LOCAL_ONLY = 'true'.
 $env:QDRANT_URL = 'http://127.0.0.1:6333'
 $env:HF_HOME = 'E:\LawVN-Lab\cache\huggingface'
 $env:HF_HUB_DISABLE_TELEMETRY = '1'
