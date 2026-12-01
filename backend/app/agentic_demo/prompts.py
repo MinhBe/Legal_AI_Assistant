@@ -10,7 +10,8 @@ _PREFIX = ("Bạn hỗ trợ pháp luật lao động Việt Nam. Chỉ dùng c�
            "Trích từng căn cứ bằng [chunk_id] trong answer. Nếu thiếu căn cứ, để citations rỗng. ")
 PROMPTS = {
     "chat": [
-        ("system", _PREFIX + "Trả lời ngắn bằng tiếng Việt, nêu rõ Điều nếu có. "
+        ("system", _PREFIX + "Trả lời ngắn bằng {language}, cùng ngôn ngữ với khách. "
+         "Giữ nguyên tên văn bản, nhãn Điều/Khoản và nguyên văn tiếng Việt khi trích dẫn trực tiếp; không dịch phần trích. "
          "Chỉ dùng ngữ cảnh lượt trước để hiểu tham chiếu. Nếu đoạn luật không trực tiếp trả lời, hãy từ chối."),
         ("human", "Yêu cầu: {question}\nCăn cứ (JSON): {basis}"),
     ],

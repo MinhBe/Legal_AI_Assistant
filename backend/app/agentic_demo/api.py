@@ -5,10 +5,13 @@ from __future__ import annotations
 import os
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, StringConstraints
 
 from app.auth.deps import current_user
+
+from .upload_request import MULTIPART_SCHEMA
 
 router = APIRouter(prefix="/api/demo", tags=["agentic-demo"])
 
@@ -77,6 +80,39 @@ def _run(call, *args):
 def chat(body: ChatBody, user=Depends(chat_user), demo=Depends(get_graphs)):
     scope, role = _principal(user)
     return _run(demo.chat, body.question, scope, body.thread_id, role)
+
+
+async def _media_chat(request, user, demo, kind):
+    from app.upload.extract import TooLarge, UnsupportedFile
+
+    from .ingest import EmptyInputError, Incoming
+    from .media import AUDIO_LIMIT, FILE_LIMIT, AudioInputError, MediaTypeError, audio_type, document_type
+    from .upload_request import read_upload
+
+    data, claimed, thread = await read_upload(request, AUDIO_LIMIT if kind == "audio" else FILE_LIMIT)
+    try:
+        check = audio_type if kind == "audio" else document_type
+        _, mime = await run_in_threadpool(check, data, claimed)
+        scope, role = _principal(user)
+        return await run_in_threadpool(demo.chat, Incoming(kind, data, mime), scope, thread, role)
+    except TooLarge:
+        raise HTTPException(413, "Tệp vượt giới hạn xử lý.") from None
+    except (MediaTypeError, UnsupportedFile):
+        raise HTTPException(415, "Định dạng hoặc MIME tệp không hợp lệ.") from None
+    except (AudioInputError, EmptyInputError) as exc:
+        raise HTTPException(422, str(exc)) from None
+    except Exception:  # noqa: BLE001 - không gửi chi tiết engine hay nội dung lên client.
+        raise HTTPException(503, "Chưa thể xử lý yêu cầu demo.") from None
+
+
+@router.post("/chat/audio", openapi_extra=MULTIPART_SCHEMA)
+async def chat_audio(request: Request, user=Depends(chat_user), demo=Depends(get_graphs)):
+    return await _media_chat(request, user, demo, "audio")
+
+
+@router.post("/chat/file", openapi_extra=MULTIPART_SCHEMA)
+async def chat_file(request: Request, user=Depends(chat_user), demo=Depends(get_graphs)):
+    return await _media_chat(request, user, demo, "file")
 
 
 @router.post("/draft")

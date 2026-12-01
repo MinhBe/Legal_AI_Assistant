@@ -47,6 +47,7 @@ class Trace:
     def __init__(self, store, kind):
         self.store = store
         self.id = uuid4().hex
+        self.remote = None
         self.started = datetime.now(UTC)
         self.row = {"trace_id": self.id, "kind": kind, "started_at": self.started.isoformat(), "spans": []}
 
@@ -67,9 +68,15 @@ class Trace:
                 summary = {"error_type": type(exc).__name__}
                 raise
             finally:
+                end = datetime.now(UTC)
                 self.row["spans"].append({"node": name, "input": request, "output": summary,
-                                         "started_at": start.isoformat(), "ended_at": datetime.now(UTC).isoformat(),
+                                         "started_at": start.isoformat(), "ended_at": end.isoformat(),
                                          "elapsed_ms": round((perf_counter() - tic) * 1000, 3)})
+                if name in {"asr", "ocr"} and self.remote is not None:
+                    try:
+                        self.remote.span(name=name, start_time=start, end_time=end, metadata=summary)
+                    except Exception:  # noqa: BLE001 - trace JSON vẫn là nguồn dự phòng.
+                        pass
         return run
 
     def finish(self, status, remote=None):

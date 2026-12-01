@@ -15,7 +15,7 @@ from app.gateway.pii import TIEN, mask
 from app.obs.metrics import estimate_tokens
 
 _WORD = re.compile(r"[^\W_]+")
-_PLACEHOLDER = re.compile(r"\[(?:CCCD|SĐT|EMAIL|TÊN|ĐỊA_CHỈ|STK)_\d+\]|\[đã ẩn\]")
+_PLACEHOLDER = re.compile(r"\[(?:CCCD|SĐT|EMAIL|TÊN|ĐỊA_CHỈ|STK|SỐ|TỔ_CHỨC)_\d+\]|\[đã ẩn\]")
 _LEET = str.maketrans("013457", "oieast")
 _STOP = set("xin cho tôi hỏi mình là về những các một thì này đó vậy giúp".split())
 _EXTRA_INJECTION = re.compile(

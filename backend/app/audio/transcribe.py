@@ -12,14 +12,13 @@ from pathlib import Path
 
 from app.config import get_settings
 
-settings = get_settings()
-
 _MODEL = None
 _MODEL_NAME: str | None = None
 
 
 def _model():
     global _MODEL, _MODEL_NAME
+    settings = get_settings()
     name = settings.audio_model
     if _MODEL is None or _MODEL_NAME != name:
         from faster_whisper import WhisperModel  # không cần khi chỉ chạy tệp văn bản
@@ -49,7 +48,7 @@ def run(wav: Path, on_progress: Callable[[float], None] | None = None) -> list[d
     # Đưa thẳng mảng PCM thay vì đường dẫn: faster-whisper 1.1.1 giải mã bằng PyAV và gọi
     # av.open(metadata_errors=...), tham số mà PyAV 14+ đã bỏ. convert.to_wav đã ra 16 kHz mono.
     segments, _info = _model().transcribe(
-        _read_wav(wav), language=settings.audio_language, vad_filter=True
+        _read_wav(wav), language=get_settings().audio_language, vad_filter=True
     )
     out: list[dict] = []
     for seg in segments:  # generator: chạy dần, nhờ vậy báo được tiến trình

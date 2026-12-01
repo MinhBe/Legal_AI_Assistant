@@ -62,7 +62,9 @@ def remote_run(trace_id, kind, thread_id, role):
     try:
         client = demo_client()
         if client is not None:
-            trace = client.trace(id=trace_id, name=kind, session_id=thread_id, user_id=role)
+            variant = os.getenv("DEMO_VARIANT")
+            trace = client.trace(id=trace_id, name=kind, session_id=thread_id, user_id=role,
+                                 tags=[f"variant={variant}"] if variant else [])
             return trace, [_handler(trace)]
     except Exception:  # noqa: BLE001 - vẫn chạy với trace JSON.
         return None, []

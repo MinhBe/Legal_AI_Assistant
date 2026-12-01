@@ -3,12 +3,10 @@
 import hashlib
 import json
 import os
-import re
 import unicodedata
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal, TypedDict
 
 import numpy as np
 from langchain_core.documents import Document
@@ -18,50 +16,14 @@ from langchain_qdrant.qdrant import QdrantVectorStoreError
 from qdrant_client import QdrantClient, models
 from rank_bm25 import BM25Okapi
 
+from .retrieval_types import Chunk, Hit, Mode, tokens
+
 ROOT = Path(__file__).resolve().parents[3]
 COLLECTION = "lawvn_agentic_demo_g1"
 MODEL_DIR = ROOT / "data/models/semantic-e5-small"
 DEFAULT_INDEX_DIR = ROOT / "data/demo/qdrant"
 MANIFEST_NAME = "INDEX_MANIFEST.json"
 BATCH_SIZE = 32
-TERMS = re.compile(r"[^\W_]+")
-
-
-Mode = Literal["dense", "bm25", "hybrid"]
-
-
-class Source(TypedDict):
-    doc_id: str
-    doc_title: str
-    provision_ref: str
-
-
-class Chunk(Source):
-    # Các trường nguồn trực tiếp là nguồn đầu, giữ tương thích với luồng trích dẫn cũ.
-    chunk_id: str
-    text: str
-    quality_status: str
-    sources: list[Source]
-
-
-class Explain(TypedDict):
-    dense_score: float | None
-    dense_rank: int | None
-    bm25_score: float | None
-    bm25_rank: int | None
-    rrf_score: float
-    matched_terms: list[str]
-    provision_ref: str
-    quality_status: str
-    sources: list[Source]
-
-
-class Hit(Chunk):
-    explain: Explain
-
-
-def tokens(text: str) -> list[str]:
-    return TERMS.findall(unicodedata.normalize("NFC", text).lower())
 
 
 class LocalE5(Embeddings):
@@ -244,10 +206,10 @@ class HybridRetriever:
             sparse = {self.ids[i]: (n, float(scores[i])) for n, i in enumerate(order, 1)}
         return dense, sparse
 
-    def _results(self, query: str, k: int, mode: Mode) -> dict[Mode, list[Hit]]:
+    def _results(self, query: str, k: int, mode: Mode, sparse_query: str | None = None) -> dict[Mode, list[Hit]]:
         if mode not in {"dense", "bm25", "hybrid"}:
             raise ValueError(f"Chế độ tìm kiếm không hỗ trợ: {mode}")
-        query_tokens = tokens(query)
+        query_tokens = tokens(sparse_query if sparse_query is not None else query)
         if k <= 0 or not query_tokens or not self.ids:
             return {"dense": [], "bm25": [], "hybrid": []}
         dense, sparse = self._rank(query, query_tokens, max(k, self.candidate_k), mode)
@@ -270,9 +232,9 @@ class HybridRetriever:
                 "bm25": [result[key] for key in list(sparse)[:k]],
                 "hybrid": [result[key] for key in hybrid[:k]]}
 
-    def rankings(self, query: str, k: int = 10) -> dict[Mode, list[Hit]]:
+    def rankings(self, query: str, k: int = 10, *, sparse_query: str | None = None) -> dict[Mode, list[Hit]]:
         """Trả ba bảng xếp hạng nhưng chỉ chạy mỗi nhánh truy xuất một lần."""
-        return self._results(query, k, "hybrid")
+        return self._results(query, k, "hybrid", sparse_query)
 
-    def search(self, query: str, k: int = 10, mode: Mode = "hybrid") -> list[Hit]:
-        return self._results(query, k, mode)[mode]
+    def search(self, query: str, k: int = 10, mode: Mode = "hybrid", *, sparse_query: str | None = None) -> list[Hit]:
+        return self._results(query, k, mode, sparse_query)[mode]
