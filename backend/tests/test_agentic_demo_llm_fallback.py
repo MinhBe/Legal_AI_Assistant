@@ -8,10 +8,6 @@ from langchain_core.messages import AIMessage
 from app.agentic_demo.llm import DemoChatOpenAI
 
 
-class _Resp:
-    status_code = 429
-    headers = {}
-    request = None
 
 
 def _rate_limit():
@@ -48,3 +44,19 @@ def test_non_retryable_error_is_raised(monkeypatch):
     monkeypatch.setattr(ChatOpenAI, "_generate", fake)
     with pytest.raises(ValueError):
         _llm().invoke("hi")
+
+
+def test_timeout_skips_other_keys_of_same_model(monkeypatch):
+    import httpx
+
+    seen = []
+
+    def fake(self, messages, stop=None, run_manager=None, **kw):
+        seen.append(self.model_name)
+        if self.model_name == "glm":
+            raise openai.APITimeoutError(request=httpx.Request("POST", "http://x"))
+        return ChatResult(generations=[ChatGeneration(message=AIMessage(content="ok"))])
+
+    monkeypatch.setattr(ChatOpenAI, "_generate", fake)
+    assert _llm().invoke("hi").content == "ok"
+    assert seen == ["glm", "minimax"]

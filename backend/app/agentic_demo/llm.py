@@ -46,13 +46,20 @@ def _reject_paid_deepseek(route):
         raise RuntimeError("Tuyến DeepSeek trả phí bị tắt cho demo; đặt DAHL_API_KEY hoặc DEMO_LLM_LOCAL_ONLY=true.")
 
 
-_RETRYABLE = ("RateLimitError", "InternalServerError", "APITimeoutError", "APIConnectionError")
+_RETRYABLE = ("RateLimitError", "InternalServerError", "TimeoutError", "APIConnectionError")
+
+
+def _names(exc):
+    return (type(exc).__name__, type(exc.__cause__).__name__ if exc.__cause__ else "")
 
 
 def _retryable(exc):
-    # langchain_openai bọc lỗi SDK (OpenAIRateLimitError…): xét cả tên lớp và lỗi gốc.
-    names = (type(exc).__name__, type(exc.__cause__).__name__ if exc.__cause__ else "")
-    return any(n.endswith(r) for n in names for r in _RETRYABLE)
+    # langchain_openai bọc lỗi SDK (OpenAIRateLimitError, OpenAITimeoutError…): xét tên và lỗi gốc.
+    return any(n.endswith(r) for n in _names(exc) for r in _RETRYABLE)
+
+
+def _timed_out(exc):
+    return any(n.endswith("TimeoutError") for n in _names(exc))
 
 
 class DemoChatOpenAI(ChatOpenAI):
@@ -62,34 +69,40 @@ class DemoChatOpenAI(ChatOpenAI):
 
     fallback_pairs: list = []
 
-    def _candidates(self):
+    def _candidates(self, slow):
+        # Model đã hết giờ chờ thì các key khác của nó cũng nghẽn: bỏ qua, sang model kế.
         yield self
         for model, key in self.fallback_pairs:
+            if model in slow:
+                continue
             yield DemoChatOpenAI(model=model, base_url=self.openai_api_base, api_key=key,
                                  timeout=self.request_timeout, temperature=self.temperature,
                                  max_tokens=self.max_tokens, max_retries=0,
                                  use_responses_api=False, extra_body=self.extra_body)
 
+    def _failed(self, exc, llm, slow):
+        if not _retryable(exc):
+            raise exc
+        if _timed_out(exc):
+            slow.add(llm.model_name)
+        return exc
+
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
-        last = None
-        for llm in self._candidates():
+        last, slow = None, set()
+        for llm in self._candidates(slow):
             try:
                 return ChatOpenAI._generate(llm, messages, stop=stop, run_manager=run_manager, **kwargs)
             except Exception as exc:  # noqa: BLE001
-                if not _retryable(exc):
-                    raise
-                last = exc
+                last = self._failed(exc, llm, slow)
         raise last
 
     async def _agenerate(self, messages, stop=None, run_manager=None, **kwargs):
-        last = None
-        for llm in self._candidates():
+        last, slow = None, set()
+        for llm in self._candidates(slow):
             try:
                 return await ChatOpenAI._agenerate(llm, messages, stop=stop, run_manager=run_manager, **kwargs)
             except Exception as exc:  # noqa: BLE001
-                if not _retryable(exc):
-                    raise
-                last = exc
+                last = self._failed(exc, llm, slow)
         raise last
 
     def _create_chat_result(self, response, generation_info=None):

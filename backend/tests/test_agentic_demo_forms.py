@@ -197,3 +197,23 @@ def test_ocr_conversion_metadata(api, monkeypatch):
     payload = {key: row[key] for key in ('title', 'fields')}
     edited = client.put(url + '/' + row['id'], headers=headers, json={**payload, 'approved': True})
     assert edited.status_code == 200 and edited.json()['conversion'] == row['conversion']
+
+
+def test_review_errors_name_every_bad_field_in_plain_words():
+    """Minh 02/12: lỗi phải chỉ rõ ô nào sai, sai gì, nhập thế nào."""
+    import pytest
+
+    from types import SimpleNamespace as NS
+
+    from app.agentic_demo.forms.workflow import _validated
+
+    template = NS(fields=[NS(name='ngay', label='Ngày', type='number', choices=[]),
+                          NS(name='ngay_sinh', label='Ngày sinh', type='date', choices=[]),
+                          NS(name='ngay_cap', label='Ngày cấp', type='date', choices=[])])
+    with pytest.raises(ValueError) as err:
+        _validated(template, {'ngay': '31/11/2026', 'ngay_sinh': '31/11/2001', 'ngay_cap': '12/12/2025'},
+                   strict=True)
+    text = str(err.value)
+    assert 'Có 2 ô cần sửa' in text and 'Ô "Ngày": chỉ nhận một con số' in text
+    assert 'Ô "Ngày sinh": ngày 31/11/2001 không có thật' in text and 'Ngày cấp' not in text
+    assert _validated(template, {'ngay': '2', 'ngay_cap': '12/12/2025'}, strict=True)['ngay_cap'] == '2025-12-12'

@@ -42,40 +42,52 @@ class Context:
 def _normalize(field, value):
     if value is None or (isinstance(value, str) and not value.strip()):
         return None
+    # Mỗi lỗi nói rõ sai gì và nhập thế nào, để luật sư sửa được ngay (Minh 02/12).
     if field.type == 'checkbox':
         if type(value) is not bool:
-            raise ValueError
+            raise ValueError('chỉ nhận đánh dấu có/không')
         return value
-    if not isinstance(value, str) or len(value) > 4000:
-        raise ValueError
+    if not isinstance(value, str):
+        raise ValueError('giá trị không phải chữ')
+    if len(value) > 4000:
+        raise ValueError(f'dài {len(value)} ký tự, tối đa 4000')
     value = value.replace('\r\n', '\n').replace('\r', '\n').strip()
     if MARKER.search(value) or any((ord(ch) < 32 and ch != '\n') or 0xD800 <= ord(ch) <= 0xDFFF
                                   or ord(ch) in (0xFFFE, 0xFFFF) for ch in value):
-        raise ValueError
+        raise ValueError('có ký tự điều khiển hoặc mã giữ chỗ không được phép')
     if field.type == 'date':
+        vn = re.fullmatch(r'([0-9]{1,2})[/.-]([0-9]{1,2})[/.-]([0-9]{4})', value)
+        if vn:
+            value = f'{vn[3]}-{int(vn[2]):02d}-{int(vn[1]):02d}'
         if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', value):
-            raise ValueError
-        date.fromisoformat(value)
+            raise ValueError(f'"{value}" không phải ngày; nhập dạng ngày/tháng/năm, ví dụ 02/12/2026')
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            y, m, d = value.split('-')
+            raise ValueError(f'ngày {d}/{m}/{y} không có thật trên lịch') from None
     if field.type == 'number' and not re.fullmatch(r'[+-]?[0-9]+(?:\.[0-9]+)?', value):
-        raise ValueError
+        raise ValueError(f'chỉ nhận một con số (ví dụ 2), không nhận "{value}"')
     if field.type == 'choice' and value not in field.choices:
-        raise ValueError
+        raise ValueError('chỉ chọn một trong: ' + ', '.join(field.choices))
     return value
 
 
 def _validated(template, raw, *, strict):
-    values = {}
+    values, errors = {}, []
     if strict and set(raw) - {f.name for f in template.fields}:
         raise ValueError('Biểu mẫu có tên trường không thuộc phiên bản đã chọn.')
     for field in template.fields:
         try:
             value = _normalize(field, raw.get(field.name))
-        except ValueError:
-            if strict:
-                raise ValueError(f'Giá trị không đúng kiểu cho trường {field.name}.') from None
+        except ValueError as exc:
+            errors.append(f'Ô "{field.label}": {exc}')
             continue
         if value is not None:
             values[field.name] = value
+    if strict and errors:
+        # Báo hết mọi ô sai trong một lần, theo nhãn luật sư nhìn thấy chứ không theo tên kỹ thuật.
+        raise ValueError(f'Có {len(errors)} ô cần sửa: ' + '; '.join(errors) + '.')
     return values
 
 
