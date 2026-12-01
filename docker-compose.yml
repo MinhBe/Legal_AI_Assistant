@@ -98,6 +98,18 @@ services:
       postgres:
         condition: service_healthy
 
+  # Vector DB cho demo agentic (profile "rag"). Server thay cho Qdrant local mode:
+  # nhiều process dùng chung được và không đọc pickle từ thư mục. Chỉ bind loopback.
+  qdrant:
+    image: qdrant/qdrant:v1.15.1
+    container_name: lawvn-qdrant
+    profiles: ["rag"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - ${QDRANT_STORAGE:-E:/LawVN-Lab/storage/qdrant}:/qdrant/storage
+
 volumes:
   pgdata:
   modelcache:
