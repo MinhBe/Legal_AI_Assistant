@@ -1,4 +1,4 @@
-"""Dictation tách khỏi chat: chỉ xuất văn bản qua mask_spoken và guard."""
+"""Dictation tách khỏi chat: chỉ chép lời nguyên văn; trace chỉ lưu bản đã che."""
 import asyncio
 import json
 from time import monotonic, perf_counter
@@ -36,9 +36,10 @@ def upload(data, mime, lang, role):
 
     def extract(_):
         raw, info = transcribe(data, mime, lang)
-        text = masked(raw)
-        summary.update(info, chars=len(raw), transcript_masked=text[:500])
-        return {'text': text, **{k: info[k] for k in ('language', 'model', 'duration_s')},
+        # Công cụ transcript chỉ chép lời: trả nguyên văn cho ô nhập của chính người nói;
+        # bản che PII chỉ dùng để ghi trace, chat vẫn qua guard khi gửi.
+        summary.update(info, chars=len(raw), transcript_masked=masked(raw)[:500])
+        return {'text': raw, **{k: info[k] for k in ('language', 'model', 'duration_s')},
                 'elapsed_ms': round((perf_counter() - start) * 1000, 3)}, summary
 
     try:
@@ -84,12 +85,8 @@ class Utterance:
         pcm = bytes(self.buffer[:len(self.buffer) - self.silent * FRAME])
         if kind == 'final':
             self.__init__()
-        text = await run_in_threadpool(_decode_masked, pcm, lang, 1 if kind == 'partial' else 2) if pcm else ''
+        text = await run_in_threadpool(decode_pcm, pcm, lang, beam_size=1 if kind == 'partial' else 2) if pcm else ''
         await ws.send_json({'type': kind, 'text': text})
-
-
-def _decode_masked(pcm, lang, beam):
-    return masked(decode_pcm(pcm, lang, beam_size=beam))
 
 
 async def stream(ws, lang):

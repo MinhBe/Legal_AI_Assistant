@@ -80,8 +80,9 @@ def test_post_asr_no_graph(local, monkeypatch, tmp_path, role):
     [trace_row] = store.list(1)
     assert trace_row['kind'] == 'asr'
     assert events[0]['tags'] == ['variant=voice'] and events[0]['user_id'] == role
-    assert events[-1]['metadata']['transcript_masked'] == row['text']
-    assert '[SỐ_' in row['text'] and 'jane@example.com' not in str(events) + str(row)
+    # Ô nhập nhận nguyên văn; trace chỉ có bản đã che.
+    assert 'jane@example.com' in row['text'] and '[SỐ_' in events[-1]['metadata']['transcript_masked']
+    assert 'jane@example.com' not in str(events)
     assert 'không chín' not in str(store.get(trace_row['trace_id']))
 
 
@@ -101,7 +102,7 @@ def test_stream_frames_stop_and_busy(local, monkeypatch):
         for _ in range(15):
             ws.send_bytes(speech_frame)
         partial = ws.receive_json()
-        assert partial['type'] == 'partial' and 'jane@example.com' not in partial['text']
+        assert partial == {'type': 'partial', 'text': 'Thử việc. jane@example.com'}
         for _ in range(8):
             ws.send_bytes(b'\0\0' * 1600)
         assert ws.receive_json() == {'type': 'final', 'text': partial['text']}
