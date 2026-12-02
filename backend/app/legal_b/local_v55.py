@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from typing import Literal
 from app.legal_b import local_audit
 from app.legal_b.local_identity import LAWYER_NAMES,LawyerCode,route_question
+from app.legal_b.local_model_catalog import ModelId, model_rows
 from app.legal_b.local_research import research_events
 from app.legal_b import local_feedback, local_v55_media
 
@@ -297,6 +298,12 @@ def health():
 def graph_unavailable():
     return """<!doctype html><meta charset="utf-8"><style>:root{color-scheme:light dark;font-family:Segoe UI,sans-serif}body{display:grid;place-items:center;min-height:90vh;text-align:center;color:#888}p{max-width:420px;line-height:1.7}</style><p>Knowledge Graph chưa nối kho dữ liệu local đã duyệt. Không nhúng bản online trong phiên thử này.</p>"""
 
+@app.get('/api/models')
+def models(req: Request):
+    actor(req)
+    return model_rows()
+
+
 class AttachmentMeta(BaseModel):
     name:str=Field(max_length=240)
     size:int=Field(ge=0)
@@ -308,6 +315,7 @@ class ChatIn(BaseModel):
     thread_id:str|None=None
     request_id:str|None=None
     input_source:Literal['text','audio']='text'
+    model:ModelId|None=None
     attachments:list[AttachmentMeta]=Field(default_factory=list,max_length=20)
 class EscIn(BaseModel):
     question:str=Field(min_length=1,max_length=4000)
@@ -324,7 +332,8 @@ def chat(d:ChatIn,req:Request):
     thread=d.thread_id if d.thread_id and re.fullmatch(re.escape(a)+r"-[0-9a-f]{32}",d.thread_id) else a+"-"+uuid4().hex
     if lawyer is None:
         def normal():
-            for event,payload in research_events(question,thread,has_attachments=bool(d.attachments),origin=d.input_source):
+            for event,payload in research_events(question,thread,has_attachments=bool(d.attachments),
+                                                  origin=d.input_source,model_id=d.model):
                 yield "event: "+event+"\ndata: "+json.dumps(payload,ensure_ascii=False)+"\n\n"
         return StreamingResponse(normal(),media_type="text/event-stream",
                                  headers={"Cache-Control":"no-store","X-Accel-Buffering":"no"})

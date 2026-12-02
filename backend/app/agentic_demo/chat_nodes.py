@@ -39,7 +39,8 @@ class ChatNodes:
         text = state['masked']
         if state['contextual']:
             text = f"{state['previous_query']}\n{text}"
-        query, meta = self.translator.invoke(text, state['language'], state['scope'])
+        translator = self.chat_translator_for(state.get('model')) if self.chat_model_for else self.translator
+        query, meta = translator.invoke(text, state['language'], state['scope'])
         return {'translated_query': query}, meta
 
     def _retrieve(self, state):
@@ -79,7 +80,9 @@ class ChatNodes:
             question = state['compact']
             if state['contextual']:
                 question = f"{question}\nNgữ cảnh lượt trước: {state['previous_query']}"
-            model = local_chat_model(choice) if (choice := state.get('model')) else self.llm
+            choice = state.get('model')
+            model = self.chat_model_for(choice) if self.chat_model_for else (
+                local_chat_model(choice) if choice else self.llm)
             reply, usage = answer_chain(model).invoke({**rag_input(question, state['hits']),
                                                        'language': language_label(code)})
             verified = verify(reply, state['hits'], self.retriever.chunks)

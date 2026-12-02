@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
 from threading import Lock
@@ -22,7 +23,6 @@ from .draft_agent import DraftAgent
 from .generation import safe_markdown
 from .ingest import Incoming, detect_node, guarded, ingest_input
 from .lc import LawRetriever, law_tools
-from .llm import ModelChoice
 from .obs import remote_run
 from .tracing import Trace, TraceStore, graph_stream
 from .translation import Translator
@@ -43,7 +43,7 @@ class State(TypedDict, total=False):
     hits: list[dict]
     result: dict
     prepared_cache: tuple | None
-    model: ModelChoice | None
+    model: str | None
     messages: list
     steps: int
     candidate: dict
@@ -62,11 +62,14 @@ class RunContext(TypedDict):
 class DemoGraphs(ChatNodes):
     def __init__(self, retriever, llm, trace_dir: Path, *, cache=None, min_rrf=MIN_RRF, neighbors=None,
                  chat_checkpointer=None, draft_checkpointer=None, draft_llm=None,
-                 variant=None, temporal_mode=None, local_files=False):
+                 variant=None, temporal_mode=None, local_files=False, chat_model_for=None):
         self.retriever, self.llm, self.min_rrf = retriever, llm, min_rrf
         self.variant, self.local_files = variant, local_files
         self.law = LawRetriever(hybrid=retriever, temporal_mode=temporal_mode)
         self.translator = Translator(llm)
+        self.chat_model_for = chat_model_for
+        if chat_model_for is not None:
+            self.chat_translator_for = lru_cache(maxsize=4)(lambda choice: Translator(chat_model_for(choice)))
         self.cache = cache if cache is not None else DemoCache()
         self.traces = TraceStore(trace_dir)
         self._locks = [Lock() for _ in range(32)]

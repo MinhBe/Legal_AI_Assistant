@@ -54,15 +54,15 @@ def test_health_cache_includes_failure(monkeypatch):
 
     def get(url, **kwargs):
         calls.append(url)
-        assert not kwargs['follow_redirects']
+        assert kwargs == {'timeout': 3, 'follow_redirects': False}
         return httpx.Response(503 if len(calls) == 1 else 200, json={'status': 'ok'})
 
     monkeypatch.setattr(routing.httpx, 'get', get)
     url = 'https://demo.trycloudflare.com/v1'
     assert not routing.primary_healthy(url)
-    now[0] = 59
+    now[0] = 29
     assert not routing.primary_healthy(url) and len(calls) == 1
-    now[0] = 60
+    now[0] = 30
     assert routing.primary_healthy(url) and routing.primary_healthy(url) and len(calls) == 2
     assert routing.primary_healthy('https://next.trycloudflare.com/v1') and len(calls) == 3
     assert calls[0] == 'https://demo.trycloudflare.com/health'

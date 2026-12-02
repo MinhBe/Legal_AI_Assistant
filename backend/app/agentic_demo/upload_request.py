@@ -8,7 +8,8 @@ class _TooLarge(MultiPartException):
     pass
 
 
-async def read_upload(request: Request, limit: int, *, include_name=False, include_question=False):
+async def read_upload(request: Request, limit: int, *, include_name=False, include_question=False,
+                      include_model=False):
     content_type = request.headers.get('content-type', '')
     if content_type.partition(';')[0].strip().lower() != 'multipart/form-data':
         raise HTTPException(415, 'Cần tải lên bằng multipart/form-data.')
@@ -24,7 +25,8 @@ async def read_upload(request: Request, limit: int, *, include_name=False, inclu
 
     try:
         form = await MultiPartParser(request.headers, bounded_stream(), max_files=1,
-                                     max_fields=1, max_part_size=12000 if include_question else 64).parse()
+                                     max_fields=1 + int(include_model),
+                                     max_part_size=12000 if include_question else 64).parse()
     except _TooLarge as exc:
         raise HTTPException(413, str(exc)) from None
     except MultiPartException:
@@ -45,8 +47,15 @@ async def read_upload(request: Request, limit: int, *, include_name=False, inclu
             question = form.get('question', '')
             if not isinstance(question, str) or len(question) > 3000:
                 raise HTTPException(422, 'Câu hỏi không hợp lệ.')
-            return (*result, question.strip())
-        return (*result, file.filename or '') if include_name else result
+            result = (*result, question.strip())
+        elif include_name:
+            result = (*result, file.filename or '')
+        if include_model:
+            model = form.get('model')
+            if model is not None and (not isinstance(model, str) or len(model) > 32):
+                raise HTTPException(422, 'Model không hợp lệ.')
+            return (*result, model)
+        return result
     finally:
         await form.close()
 

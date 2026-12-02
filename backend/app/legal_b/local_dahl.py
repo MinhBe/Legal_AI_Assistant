@@ -18,12 +18,13 @@ from app.gateway.pii import mask
 from app.legal_b.local_audit import observe_dahl
 from app.legal_b.local_usage import provider_usage,prompt_fingerprint
 
-BASE = "https://inference.dahl.global/v1"
-# Unicorn-R3 8B tự host trên GPU Kaggle (llama.cpp, API kiểu OpenAI), chọn song song với DAHL.
-UNICORN = "Fine-tune Unicorn"
+from app.legal_b.local_model_catalog import DAHL_BASE, DAHL_MODELS, UNICORN_PROFILE, ModelId
+
+BASE = DAHL_BASE
+UNICORN = UNICORN_PROFILE
 _KAGGLE = Path(r"E:\LawVN-Lab\source\lawvn-integrated\data\demo\kaggle")
-MODELS = ("zai-org/GLM-5.3-Flash", "MiniMaxAI/MiniMax-M2.7", UNICORN)
-DEFAULT = MODELS[0]
+DEFAULT = DAHL_MODELS[ModelId.GLM]
+MODELS = (DEFAULT, DAHL_MODELS[ModelId.MINIMAX], UNICORN, DAHL_MODELS[ModelId.DEEPSEEK])
 _LOCK = threading.Lock()
 _CURSOR = 0
 _COOLDOWN = 0.0

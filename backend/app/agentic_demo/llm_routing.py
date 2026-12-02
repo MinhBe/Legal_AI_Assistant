@@ -39,7 +39,7 @@ def safe_base_url(value, *, require_v1=False):
     return value.rstrip('/')
 
 
-def primary_endpoint():
+def primary_coordinates():
     values = {}
     explicit = os.getenv('DEMO_PRIMARY_LLM_URL', '').strip().rstrip('/')
     if not explicit:
@@ -59,9 +59,14 @@ def primary_endpoint():
         url = safe_base_url(url, require_v1=True)
     except ValueError:
         return None
-    key = os.getenv(os.getenv('DEMO_PRIMARY_LLM_KEY_ENV') or 'LAWVN_UNICORN_KEY', '').strip()
     model = (os.getenv('DEMO_PRIMARY_LLM_MODEL') or values.get('DEMO_PRIMARY_LLM_MODEL') or 'unicorn-r3').strip()
-    return (url, model, key) if model and key else None
+    return (url, model) if model else None
+
+
+def primary_endpoint():
+    coordinates = primary_coordinates()
+    key = os.getenv(os.getenv('DEMO_PRIMARY_LLM_KEY_ENV') or 'LAWVN_UNICORN_KEY', '').strip()
+    return (*coordinates, key) if coordinates and key else None
 
 
 def primary_healthy(base_url):
@@ -76,7 +81,7 @@ def primary_healthy(base_url):
             ok = isinstance(data, dict) and data.get('status') == 'ok'
         except (httpx.HTTPError, ValueError):
             ok = False
-        _health_entry = (base_url, monotonic() + 60, ok)
+        _health_entry = (base_url, monotonic() + 30, ok)
         return ok
 
 

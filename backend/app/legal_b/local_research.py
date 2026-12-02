@@ -16,10 +16,10 @@ BLOCKED = "Yêu cầu không phù hợp với chức năng tra cứu pháp luậ
 CHUNK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{1,127}$")
 
 
-def request_research(question: str, thread: str, *, origin='text') -> dict:
+def request_research(question: str, thread: str, *, origin='text', model_id=None) -> dict:
     from .local_v55_rag import ask
 
-    return ask(question, thread, origin=origin)
+    return ask(question, thread, origin=origin, model_id=model_id)
 
 
 def legal_question(question):
@@ -63,7 +63,7 @@ def project_result(result: dict) -> tuple[str,str,list[dict]]:
     return "STAGING_RESEARCH",answer.strip()+"\n\n"+notice,projected
 
 
-def research_events(question: str, thread: str, *, has_attachments: bool=False, origin='text'):
+def research_events(question: str, thread: str, *, has_attachments: bool=False, origin='text', model_id=None):
     yield "start",{"thread_id":thread}
     decision=gate(question)
     if has_attachments or decision.data_class!=CLASS_C:
@@ -73,6 +73,8 @@ def research_events(question: str, thread: str, *, has_attachments: bool=False, 
     yield "step",{"label":"Đang tra cứu kho pháp luật demo"}
     try:
         options = {'origin': origin} if origin != 'text' else {}
+        if model_id is not None:
+            options['model_id'] = model_id
         result=request_research(decision.message,thread,**options)
         status,answer,refs=project_result(result)
     except (httpx.HTTPError, APIError, DatabaseError, ValueError, TypeError, KeyError, RuntimeError, OSError, ImportError):
@@ -81,6 +83,8 @@ def research_events(question: str, thread: str, *, has_attachments: bool=False, 
         return
     if result.get('source') and result.get('language'):
         yield 'input_meta', {'source': result['source']['type'], 'language': result['language']}
+    if 'model' in result:
+        yield 'model', result['model']
     yield "token",{"text":answer}
     if refs:
         yield "section",{"title":"Căn cứ truy xuất","detail":"",

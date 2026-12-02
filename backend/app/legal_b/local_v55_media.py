@@ -66,6 +66,7 @@ def register(app, actor, accounts):
     from app.agentic_demo.tracing import TraceStore
     from app.agentic_demo.upload_request import read_upload
 
+    from .local_model_catalog import ModelId
     from .local_research import project_result
     from .local_v55_rag import TRACE_DIR, ask_file
 
@@ -101,13 +102,19 @@ def register(app, actor, accounts):
     @app.post('/api/assistant/research/file')
     async def research_file(request: Request):
         account = actor(request, {'customer', 'admin', 'lawyer'})
-        data, claimed, _, question = await read_upload(request, FILE_LIMIT, include_question=True)
+        data, claimed, _, question, model = await read_upload(request, FILE_LIMIT, include_question=True,
+                                                               include_model=True)
+        try:
+            model_id = ModelId(model) if model is not None else None
+        except ValueError:
+            raise HTTPException(422, 'Model không hợp lệ.') from None
         try:
             _, mime = await run_in_threadpool(document_type, data, claimed)
-            result = await run_in_threadpool(ask_file, data, mime, account, question)
+            result = await run_in_threadpool(ask_file, data, mime, account, question, model_id=model_id)
             status, answer, citations = project_result(result)
             return {'status': status, 'answer': answer, 'citations': citations,
-                    'source': 'file', 'language': result['language'], 'trace_id': result['trace_id']}
+                    'source': 'file', 'language': result['language'], 'trace_id': result['trace_id'],
+                    'model': result['model']}
         except MediaTypeError:
             raise HTTPException(415, 'Chỉ hỗ trợ PDF, ảnh hoặc DOCX hợp lệ.') from None
         except EmptyInputError:
