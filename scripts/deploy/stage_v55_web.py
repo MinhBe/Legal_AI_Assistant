@@ -10,10 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def stage(output, api_origin):
     output.mkdir(parents=True, exist_ok=False)
-    relative = Path('deploy/app-v55')
-    source = ROOT / relative
-    target = output / relative
-    target.mkdir(parents=True)
+    source = ROOT / 'deploy/app-v55'
+    target = output  # Project lawvn-app có Root Directory là `.`.
     for name in ('index.html', 'cloud-v55.js'):
         shutil.copyfile(source / name, target / name)
     config = json.loads((source / 'vercel.json').read_text(encoding='utf-8'))

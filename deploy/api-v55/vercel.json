@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastapi",
+  "functions": {
+    "index.py": {
+      "maxDuration": 60,
+      "includeFiles": "{cloud_models/e5-int8/*.gz,cloud_data/guard_terms.yaml,cloud_vendor/onnxruntime/**}",
+      "excludeFiles": "**/__pycache__/**"
+    }
+  }
+}

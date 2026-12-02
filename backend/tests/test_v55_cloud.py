@@ -67,23 +67,26 @@ def test_browser_mic_and_cloud_adapter():
     assert "prefs.locale = 'vi'" in adapter and 'X-LawVN-Demo-Account' not in adapter
 
 
-def test_unicorn_then_glm_429_to_minimax(monkeypatch):
+@pytest.mark.parametrize('endpoint', [None, 'https://fixture.trycloudflare.com/v1'])
+def test_unicorn_then_glm_429_to_minimax(monkeypatch, endpoint):
     monkeypatch.setenv('LAWVN_UNICORN_KEY', 'test-only-unicorn')
     monkeypatch.setenv('DAHL_TOKENS', 'test-only-dahl')
     seen = []
 
     def upstream(request):
         seen.append((request.url.host, json.loads(request.content)['model']))
-        if len(seen) < 3:
-            return httpx.Response(503 if len(seen) == 1 else 429)
+        if request.url.host == 'fixture.trycloudflare.com':
+            return httpx.Response(503)
+        if seen[-1][1] == llm.DAHL_MODELS['glm']:
+            return httpx.Response(429)
         return httpx.Response(200, json={'choices': [{'message': {'content': 'test'}}]})
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(upstream))
     monkeypatch.setattr(llm.httpx, 'AsyncClient', lambda **kwargs: client)
-    response = asyncio.run(llm.complete([], llm.ModelId.UNICORN, 'https://fixture.trycloudflare.com/v1'))
+    response = asyncio.run(llm.complete([], llm.ModelId.UNICORN, endpoint))
     assert response == ('test', 'minimax')
-    assert seen == [('fixture.trycloudflare.com', 'unicorn-r3'),
-                    ('inference.dahl.global', llm.DAHL_MODELS['glm']),
+    unicorn = [('fixture.trycloudflare.com', 'unicorn-r3')] if endpoint else []
+    assert seen == [*unicorn, ('inference.dahl.global', llm.DAHL_MODELS['glm']),
                     ('inference.dahl.global', llm.DAHL_MODELS['minimax'])]
 
 

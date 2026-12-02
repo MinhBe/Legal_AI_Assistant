@@ -1,11 +1,11 @@
 # V5.5 online — bàn giao cho Claude/Minh
 
-**Chỉ dùng cho demo công khai.** Không nhập hồ sơ thật, PII, tài liệu nội bộ hoặc dữ liệu điều tra. P1 không deploy, không thay alias, không ghi Neon/Vercel thật. Các bước dưới đây do người được Minh phê duyệt thực hiện.
+**Chỉ dùng cho demo công khai.** Không nhập hồ sơ thật, PII, tài liệu nội bộ hoặc dữ liệu điều tra. Chỉ người được Minh phê duyệt thực hiện các bước có thay đổi trên dịch vụ thật. Kết quả D1 Preview ghi ở `.pi/runs/D1-REPORT.md`.
 
 ## Thiết kế và giới hạn
 
 - `lawvn-app` giữ giao diện static V5.5 và `/api/*` cùng origin. Cookie host-only không cần CORS; `/graph` chuyển tới đồ thị public hiện có. Cloud adapter thay luồng chọn danh tính bằng đăng nhập; bản local không tải adapter này.
-- `lawvn-api` dùng `backend/api/index.py` với `LAWVN_RUNTIME=cloud`. **Deploy cây staging, không deploy trực tiếp checkout.** Staging giữ các Root Directory đã cấu hình (`backend/`, `deploy/app-v55/`), đưa `requirements-vercel.txt` thành `requirements.txt` ở backend, và chỉ mang file được liệt kê. Cách này không đổi manifest hay entry mặc định của local/legacy.
+- **Deploy cây staging, không deploy trực tiếp checkout.** Cả `lawvn-api` và `lawvn-app` có Root Directory `.`. API staging dùng cấu hình `fastapi` và entry ASGI `deploy/api-v55/index.py` được chép ra `index.py` ở gốc. Vercel chuyển `/health` và `/api/*` vào ASGI với path gốc; không cần rewrite từng đường dẫn trong project API. Staging đưa `backend/requirements-vercel.txt` thành `requirements.txt` và chỉ mang file được liệt kê. Cách này không đổi manifest hay entry mặc định của local/legacy.
 - Một lượt chat trả JSON thay SSE để không phụ thuộc buffering của rewrite. Không checkpoint hội thoại; hỏi đủ ngữ cảnh từng lượt. Chat dùng E5 int8/pgvector + BM25 trong Function + RRF như V7, lọc hiệu lực bằng code và kiểm ID trích dẫn. Không coi kết quả staging là căn cứ pháp lý đã duyệt.
 - Function x86-64, Python 3.12, ONNX Runtime CPU. Model/tokenizer gzip nằm trong bundle, đọc vào RAM, không tải model từ mạng. Staging lấy phần inference từ wheel CPU Linux chính thức, giữ license/notice; không mang bộ quantization/dev vào Function. Không đổi phiên bản runtime/wheel hoặc requirements mà chưa đo lại bundle và recall.
 - Unicode tiếng Việt qua Web Speech API nếu trình duyệt hỗ trợ, có thể dùng dịch vụ nhận dạng của nhà cung cấp trình duyệt. Từ chối quyền hoặc không hỗ trợ thì nhập tay. Không đưa audio lên API LawVN. Không có PhoWhisper, OCR ảnh/PDF scan, workforce/Ollama, hồ sơ/cộng tác local, các màn chi tiết Langfuse local hoặc xử lý nền.
@@ -22,9 +22,9 @@
 
 `LAWVN_SESSION_SECRET` ngẫu nhiên tối thiểu 32 byte. `LAWVN_ALLOWED_ORIGINS` là danh sách phân tách bằng dấu phẩy, đúng origin HTTPS (không slash cuối), gồm alias preview đã chọn và `https://tuvanluat.vercel.app` khi định phát hành. `DAHL_TOKENS` phân tách bằng dấu phẩy hoặc xuống dòng; chỉ gọi `inference.dahl.global`, kể cả chọn DeepSeek. Unicorn dùng URL lưu ở bảng Neon, cache tối đa 30 giây mỗi Function; 429/lỗi tuyến chuyển GLM rồi MiniMax. Danh mục báo **đã cấu hình**, không bảo đảm provider đang online.
 
-## Trình tự vận hành (chưa chạy)
+## Trình tự vận hành
 
-1. **Lấy mốc rollback.** Ghi URL deployment hiện phục vụ `tuvanluat.vercel.app`, trạng thái `/graph` và cấu hình redirect. Xác nhận account `minhbe`, scope `eng17`, Root Directory tương ứng, preset Other cho cả hai dự án. Không đổi alias API cũ để không làm web legacy gọi nhầm route.
+1. **Lấy mốc rollback.** Ghi URL deployment hiện phục vụ `tuvanluat.vercel.app`, trạng thái `/graph` và cấu hình redirect. Xác nhận account `minhbe`, scope `eng17`, Root Directory `.` cho cả hai dự án; API staging khai báo preset `fastapi` trong `vercel.json`. Không đổi alias API cũ để không làm web legacy gọi nhầm route.
 2. **Chuẩn bị Neon.** Chọn branch/database demo riêng. Dùng kết nối direct với TLS và bật `vector` (`CREATE EXTENSION IF NOT EXISTS vector;`) bằng role quản trị Neon. Chỉ nạp `chunks.jsonl` V7 đã kiểm duyệt, không restore dump từ lab. Gán `NEON_DATABASE_URL` cho loader/seed bằng cơ chế bí mật của người vận hành. Chạy từ repo:
 
    ```powershell
@@ -56,10 +56,9 @@
    .venv/Scripts/python.exe scripts/deploy/stage_v55_web.py .pi/p1-web-release --api-origin <HTTPS_API_PREVIEW>
    vercel link --cwd .pi/p1-web-release --project lawvn-app --scope eng17
    vercel deploy --cwd .pi/p1-web-release --scope eng17
-   vercel alias set <WEB_PREVIEW_URL> <WEB_PREVIEW_ALIAS> --scope eng17
    ```
 
-5. **Smoke qua alias preview.** Kiểm `/api/cloud/status` và browser giữ cookie `Secure`, `HttpOnly`, `SameSite=Lax` qua rewrite; `X-LawVN-Demo-Account` đơn lẻ không được đăng nhập. Đăng nhập từng vai trò. Chat từ khách với câu nghỉ hằng năm phải có dẫn chiếu mở được, mốc tra cứu và model thực dùng. Thử Unicorn online rồi offline → GLM, thử GLM 429 → MiniMax trên cơ chế thử đã duyệt (không cưỡng bức phát nhiều lượt). Xác minh giới hạn chat theo hai tài khoản và hai IP thật, `429`/`Retry-After`, đặc biệt `x-vercel-forwarded-for` qua static rewrite. Gửi phản hồi; admin tải DOCX/PDF có chữ → duyệt, luật sư tải Word hoàn chỉnh; khách/dev bị 403; scan/ảnh/tệp quá cỡ bị từ chối. Kiểm mic `vi-VN` (gồm nhập tay khi không có quyền), sign-out, `/graph`, cold-start/độ trễ và bundle. Nếu rewrite, cookie, quota, truy hồi hoặc auth không đạt thì **không đổi alias chính**.
+5. **Smoke qua URL preview bất biến (hoặc alias preview đã được duyệt riêng).** Kiểm `/api/cloud/status` và browser giữ cookie `Secure`, `HttpOnly`, `SameSite=Lax` qua rewrite; `X-LawVN-Demo-Account` đơn lẻ không được đăng nhập. Đăng nhập từng vai trò. Chat từ khách với câu nghỉ hằng năm phải có dẫn chiếu mở được, mốc tra cứu và model thực dùng. Thử Unicorn online rồi offline → GLM, thử GLM 429 → MiniMax trên cơ chế thử đã duyệt (không cưỡng bức phát nhiều lượt). Xác minh giới hạn chat theo hai tài khoản và hai IP thật, `429`/`Retry-After`, đặc biệt `x-vercel-forwarded-for` qua static rewrite. Gửi phản hồi; admin tải DOCX/PDF có chữ → duyệt, luật sư tải Word hoàn chỉnh; khách/dev bị 403; scan/ảnh/tệp quá cỡ bị từ chối. Kiểm mic `vi-VN` (gồm nhập tay khi không có quyền), sign-out, `/graph`, cold-start/độ trễ và bundle. Nếu rewrite, cookie, quota, truy hồi hoặc auth không đạt thì **không đổi alias chính**.
 6. **Phát hành và rollback (cần Minh duyệt).** Bảo đảm cả hai deployment bất biến sẽ còn được giữ, API rewrite có thể phục vụ domain chính và allowlist đã gồm domain chính. Chỉ chuyển alias UI sau khi tất cả smoke pass:
 
    ```powershell

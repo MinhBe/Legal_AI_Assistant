@@ -9,8 +9,9 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / 'backend'
+DEPLOY = ROOT / 'deploy/api-v55'
 FILES = (
-    'api/index.py', 'vercel.json', 'app/__init__.py', 'app/config.py',
+    'app/__init__.py', 'app/config.py',
     'app/agent/__init__.py', 'app/agent/guard.py', 'app/gateway/__init__.py', 'app/gateway/pii.py',
     'app/obs/__init__.py', 'app/obs/metrics.py', 'app/legal_b/local_model_catalog.py',
     'app/agentic_demo/__init__.py', 'app/agentic_demo/pg_store.py', 'app/agentic_demo/retriever.py',
@@ -45,11 +46,13 @@ def stage(output):
     if not all((artifacts / name).is_file() for name in ARTIFACTS):
         raise SystemExit('Thiếu E5 int8; chạy export_e5_int8.py trước.')
     output.mkdir(parents=True, exist_ok=False)  # Không đụng staging/link cũ.
-    target = output / 'backend'
+    target = output  # Project lawvn-api có Root Directory là `.`.
     for name in FILES:
         path = target / name
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(BACKEND / name, path)
+    for name in ('index.py', 'vercel.json'):
+        shutil.copyfile(DEPLOY / name, target / name)
     shutil.copyfile(BACKEND / 'requirements-vercel.txt', target / 'requirements.txt')
     (target / 'cloud_data').mkdir()
     shutil.copyfile(ROOT / 'data/guard_terms.yaml', target / 'cloud_data/guard_terms.yaml')
@@ -70,5 +73,5 @@ def stage(output):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('output', type=Path, help='Thư mục staging mới; giữ Root Directory backend/ trên Vercel.')
+    parser.add_argument('output', type=Path, help='Thư mục staging mới; Root Directory của project Vercel là `.`.')
     stage(parser.parse_args().output)
