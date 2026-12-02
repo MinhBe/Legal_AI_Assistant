@@ -61,9 +61,11 @@ class RunContext(TypedDict):
 
 class DemoGraphs(ChatNodes):
     def __init__(self, retriever, llm, trace_dir: Path, *, cache=None, min_rrf=MIN_RRF, neighbors=None,
-                 chat_checkpointer=None, draft_checkpointer=None, draft_llm=None):
+                 chat_checkpointer=None, draft_checkpointer=None, draft_llm=None,
+                 variant=None, temporal_mode=None, local_files=False):
         self.retriever, self.llm, self.min_rrf = retriever, llm, min_rrf
-        self.law = LawRetriever(hybrid=retriever)
+        self.variant, self.local_files = variant, local_files
+        self.law = LawRetriever(hybrid=retriever, temporal_mode=temporal_mode)
         self.translator = Translator(llm)
         self.cache = cache if cache is not None else DemoCache()
         self.traces = TraceStore(trace_dir)
@@ -118,11 +120,11 @@ class DemoGraphs(ChatNodes):
         graph.add_edge("cache_write", END)
         return graph.compile(checkpointer=checkpointer)
 
-    @staticmethod
-    def _after_lookup(state):
+    def _after_lookup(self, state):
         if state.get("result"):
             return "end"
-        return "translate" if state.get("language", "vi") != "vi" and state["query"] else "retrieve"
+        return ("translate" if state.get("language", "vi") != "vi" and state["query"]
+                and not self._local_file(state) else "retrieve")
 
     @staticmethod
     def _input(question, scope):
@@ -155,7 +157,10 @@ class DemoGraphs(ChatNodes):
                 invalid = bool(approved and markdown is not None and set(generation.cited_ids(markdown)) - allowed)
                 safe = safe_markdown(markdown, allowed) if approved and markdown is not None and not invalid else None
                 data = Command(resume={"approved": approved, "markdown": safe, "invalid_citations": invalid})
-            remote, callbacks = remote_run(trace.id, kind, thread_id, role)
+            options = {'variant': self.variant} if self.variant else {}
+            remote, callbacks = remote_run(trace.id, kind, thread_id, role, **options)
+            if self.variant:
+                trace.row['variant'] = self.variant
             config["callbacks"] = callbacks
             trace.remote = remote
             status = "error"

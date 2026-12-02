@@ -1,7 +1,7 @@
 """Tách node truy xuất và trả lời để graph chỉ giữ điều phối."""
 from math import isfinite
 
-from .generation import INSUFFICIENT, NOTICE, citations_outside_basis, rag_input, verify
+from .generation import INSUFFICIENT, NOTICE, citations, citations_outside_basis, rag_input, verify
 from .lang import language_label, sparse_keywords
 from .lc import answer_chain, hit_from_doc
 from .llm import local_chat_model
@@ -12,12 +12,17 @@ DENSE_MIN_COSINE = 0.80  # Dự phòng đa ngữ khi không có BM25 hỗ trợ;
 
 
 class ChatNodes:
+    def _local_file(self, state):
+        return self.local_files and state.get('source', {}).get('type') == 'file'
+
     def _lookup(self, state):
+        if self._local_file(state):
+            return {}, {'cache': 'miss', 'bypass': 'local_file'}
         if state.get('model'):
             return {}, {'cache': 'miss', 'bypass': 'model_override'}
         if state['guard_data']['action'] != 'allow' or not state['query'] or state['contextual']:
             return {}, {'cache': 'miss', 'bypass': 'masked_contextual_or_empty'}
-        policy, point = mode_for(state['query'])
+        policy, point = mode_for(state['query'], self.law.temporal_mode)
         prepared = self.cache.prepare(state['masked'], f"{state['scope']}:{state['language']}:{policy}:{point}")
         found, candidate = self.cache.lookup(prepared)
         if found:
@@ -42,11 +47,9 @@ class ChatNodes:
         translated = state.get('translated_query')
         query = translated or state['query']
         sparse = (sparse_keywords(query) or None) if code == 'en' and not translated else None
-        policy, point = mode_for(state['query'])
-        # Preserve the date selected from the original question, not the translation.
-        temporal = f'as_of:{point}' if policy == 'as_of' else policy
+        # Temporal policy consumes the original query, never an LLM-translated date.
         law = self.law.model_copy(update={'k': 50, 'sparse_query': sparse,
-                                          'temporal_mode': temporal if translated else None})
+                                          'temporal_query': state['query'] if translated else None})
         ranked = law.invoke(query)
         raw = [hit_from_doc(doc) for doc in ranked[:self.law.k]]
         hits = []
@@ -67,6 +70,11 @@ class ChatNodes:
     def _answer(self, state):
         verified, usage, reply = None, token_usage(), {}
         code = state['language']
+        if state['hits'] and self._local_file(state):
+            hits = state['hits'][:3]
+            extracts = '\n\n'.join(f"[{h['chunk_id']}] {h['text'][:650]}" for h in hits)
+            result = {'status': 'ok', 'answer': extracts, 'citations': citations(hits), 'notice': NOTICE}
+            return {'result': result}, {'status': 'ok', 'llm_route': 'local_extract', 'usage': usage}
         if state['hits']:
             question = state['compact']
             if state['contextual']:

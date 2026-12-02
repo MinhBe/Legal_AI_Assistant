@@ -112,11 +112,12 @@ def _word_value(value, kind=None):
 
 
 class Forms:
-    def __init__(self, root: Path, model_factory, *, remote=False):
+    def __init__(self, root: Path, model_factory, *, remote=False, variant='forms'):
         self.library = Library(root)
         self.model_factory = model_factory
         self.trace_store = TraceStore(root / 'trace')
         self.remote = remote
+        self.variant = variant
         # Một worker demo; khóa cập nhật version và giữ các lượt resume không chạy đua.
         self.lock = RLock()
         saver = InMemorySaver()
@@ -171,10 +172,11 @@ class Forms:
 
     def _run(self, ident, input_, description=''):
         trace = Trace(self.trace_store, 'forms-fill')
+        trace.row['variant'] = self.variant
         remote, status = None, 'error'
         if self.remote and (client := demo_client()) is not None:
             try:
-                remote = client.trace(id=trace.id, name='forms-fill', session_id=ident, tags=['variant=forms'])
+                remote = client.trace(id=trace.id, name='forms-fill', session_id=ident, tags=[f'variant={self.variant}'])
             except Exception:  # noqa: BLE001 - quan sát không cản xuất Word.
                 pass
         try:

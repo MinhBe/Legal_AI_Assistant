@@ -23,11 +23,13 @@ class LawRetriever(BaseRetriever):
     k: int = 6
     sparse_query: str | None = None
     temporal_mode: str | None = None
+    temporal_query: str | None = None
 
     def _get_relevant_documents(self, query, *, run_manager):
         if not query:
             return []
-        options = {key: value for key in ('sparse_query', 'temporal_mode') if (value := getattr(self, key))}
+        options = {key: value for key in ('sparse_query', 'temporal_mode', 'temporal_query')
+                   if (value := getattr(self, key))}
         hits, _ = filter_chunks(self.hybrid.search(query, k=self.k, **options))
         docs = []
         for hit in hits:

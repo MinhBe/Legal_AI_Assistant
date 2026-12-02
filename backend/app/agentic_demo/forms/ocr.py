@@ -56,14 +56,13 @@ def _validate(raw):
 
 
 def _dahl_client():
-    from ..llm import _provider_settings, chat_model
+    from ..llm import _provider_settings, dahl_chat_model
 
-    route = _provider_settings().cloud_route()
+    config = _provider_settings()
+    route = config.cloud_route()
     if not route or urlsplit(route.base_url).hostname != _GATEWAY:
         return None
-    model = chat_model()
-    if urlsplit(str(model.openai_api_base)).hostname != _GATEWAY:
-        return None
+    model = dahl_chat_model(config, route, non_streaming=True, retry=False)
     return model.root_client.with_options(timeout=25, max_retries=0)
 
 

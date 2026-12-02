@@ -156,8 +156,10 @@ def test_forms_keeps_dahl_fallback_but_never_deepseek(monkeypatch):
     monkeypatch.setattr(api, '_provider_settings', lambda: SimpleNamespace(
         cloud_route=lambda: SimpleNamespace(base_url=host)))
     model = Model()
-    monkeypatch.setattr(api, 'chat_model', lambda: model)
+    monkeypatch.setattr(api, 'dahl_chat_model', lambda config, route, **kw: (
+        model if kw['model'] == api.FORMS_MODEL else pytest.fail('Sai model DAHL chính')))
     assert api._model().fallback_pairs == [('model-khac', 'k1')]
-    model.model_name = 'model-khac'
-    with pytest.raises(RuntimeError, match='GLM-5.3-Flash'):
+    monkeypatch.setattr(api, '_provider_settings', lambda: SimpleNamespace(
+        cloud_route=lambda: SimpleNamespace(base_url='https://api.deepseek.com/v1')))
+    with pytest.raises(RuntimeError, match='gateway DAHL'):
         api._model()

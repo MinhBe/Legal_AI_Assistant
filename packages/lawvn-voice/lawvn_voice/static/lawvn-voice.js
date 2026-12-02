@@ -13,10 +13,11 @@
     return new Blob([header.buffer, ...chunks], {type:'audio/wav'});
   }
 
-  function attachVoice(textarea, {baseUrl} = {}) {
+  function attachVoice(textarea, {baseUrl, headers, protocols, button: existingButton, onText, renderButton} = {}) {
     const base = new URL((baseUrl || '/api/voice').replace(/\/$/, '') + '/', location.href);
     const endpoint = name => new URL(name, base);
-    const button = document.createElement('button');
+    const button = existingButton || document.createElement('button');
+    button.classList.add('lawvn-voice-button');
     button.type = 'button';
     const preview = document.createElement('span');
     preview.className = 'lawvn-voice-partial';
@@ -26,13 +27,20 @@
     const status = document.createElement('span');
     status.className = 'lawvn-voice-status';
     status.setAttribute('role', 'status');
-    textarea.after(preview, button, status);
+    if (existingButton) textarea.after(preview, status);
+    else textarea.after(preview, button, status);
     const message = text => { status.textContent = text; };
     const partial = (text = '') => { preview.textContent = text; preview.hidden = !text; };
     let active;
+    const micState = recording => {
+      const label = recording ? 'Dừng đọc' : 'Bắt đầu đọc';
+      if (renderButton) renderButton(button, recording);
+      else button.textContent = recording ? label : `🎙 ${label}`;
+      button.setAttribute('aria-label', label);
+      button.setAttribute('aria-pressed', String(recording));
+    };
     const idle = () => {
-      button.textContent = '🎙 Bắt đầu đọc';
-      button.setAttribute('aria-pressed', 'false');
+      micState(false);
       button.disabled = false;
       partial();
     };
@@ -60,6 +68,7 @@
       setValue.call(textarea, left + inserted + right);
       textarea.setSelectionRange(left.length + inserted.length, left.length + inserted.length);
       textarea.dispatchEvent(new Event('input', {bubbles:true}));
+      onText?.();
     }
 
     function release(session) {
@@ -88,7 +97,7 @@
       try {
         const body = new FormData();
         body.append('file', file, name);
-        const response = await fetch(endpoint('asr'), {method:'POST', body, signal:session.abort.signal});
+        const response = await fetch(endpoint('asr'), {method:'POST', headers, body, signal:session.abort.signal});
         const data = await response.json();
         if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : `HTTP ${response.status}`);
         if (active !== session) return;
@@ -127,7 +136,7 @@
       session.stopped = true;
       release(session);
       button.disabled = true;
-      button.setAttribute('aria-pressed', 'false');
+      micState(false);
       message('Đang chốt bản chép…');
       if (session.failed || !session.socket || session.socket.readyState !== WebSocket.OPEN) {
         fallback(session);
@@ -141,7 +150,7 @@
       try {
         const url = endpoint('asr/stream');
         url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-        const socket = session.socket = new WebSocket(url);
+        const socket = session.socket = new WebSocket(url, protocols);
         socket.onopen = () => {
           for (const bytes of session.frames) {
             if (active !== session || session.failed || session.fallback) break;
@@ -196,8 +205,7 @@
         context.createMediaStreamSource(media).connect(node).connect(context.destination);
         session.timer = setTimeout(() => stop(session), 118000);
         button.disabled = false;
-        button.textContent = 'Dừng đọc';
-        button.setAttribute('aria-pressed', 'true');
+        micState(true);
         message(session.failed ? 'Đang ghi âm; sẽ chép lời sau khi dừng.' : 'Đang nghe…');
       } catch (err) {
         const reason = {NotAllowedError:'trình duyệt hoặc hệ điều hành đang chặn quyền micro',
@@ -232,7 +240,8 @@
         button.onclick = null;
         textarea.removeEventListener('dragover', drag);
         textarea.removeEventListener('drop', drop);
-        for (const element of [button, preview, status]) element.remove();
+        for (const element of [preview, status]) element.remove();
+        if (!existingButton) button.remove();
       },
     };
   }

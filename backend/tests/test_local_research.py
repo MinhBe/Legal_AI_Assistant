@@ -1,6 +1,7 @@
-"""Unified V5.5 research routing: HTTP contract and fail-closed staging boundary."""
-from unittest.mock import patch,MagicMock
-import hashlib
+"""Unified V5.5 research: SSE contract and fail-closed staging boundary."""
+from unittest.mock import patch, MagicMock
+
+from app.legal_b import local_v55_rag
 import httpx,pytest
 from app.legal_b import local_research as r
 
@@ -68,17 +69,14 @@ def test_success_event_contract():
     assert "internal-trace-not-for-customer" not in str(ev)
     assert "internal-thread" not in str(ev)
 
-def test_fixed_local_endpoint_and_account_scoped_threads():
-    client=MagicMock()
-    client.__enter__.return_value=client
-    client.post.return_value=httpx.Response(200,json=FIXTURE,request=httpx.Request("POST",r.DEMO_CHAT_URL))
-    with patch.object(r.httpx,"Client",return_value=client) as ctor:
-        for owner in ("customer-x","customer-y"):
-            assert r.request_research("Luật lao động",owner+"-"+"a"*32)==FIXTURE
-    assert ctor.call_count==2 and client.post.call_count==2
-    bodies=[c.kwargs["json"] for c in client.post.call_args_list]
-    assert all(c.args==(r.DEMO_CHAT_URL,) and c.kwargs["headers"]=={"X-Demo-Role":"user"} for c in client.post.call_args_list)
-    assert all(set(b)=={"question","thread_id"} and len(b["thread_id"])==32 for b in bodies)
-    assert bodies[0]["thread_id"]!=bodies[1]["thread_id"]
-    assert ctor.call_args.kwargs["trust_env"] is False
-    assert ctor.call_args.kwargs["follow_redirects"] is False
+def test_v7_uses_account_scoped_threads():
+    graph = MagicMock()
+    graph.chat.return_value = FIXTURE
+    graph.traces.get.return_value = {'trace_id': FIXTURE['trace_id'], 'spans': []}
+    with patch.object(local_v55_rag, 'graphs', return_value=graph):
+        for owner in ('customer-x', 'customer-y'):
+            assert r.request_research('Luật lao động', owner+'-'+'a'*32)==FIXTURE
+    first, second = [c.args for c in graph.chat.call_args_list]
+    assert first[0].payload == second[0].payload == 'Luật lao động'
+    assert first[1] == 'v55:customer-x' and second[1] == 'v55:customer-y'
+    assert len(first[2]) == len(second[2]) == 32 and first[2] != second[2]

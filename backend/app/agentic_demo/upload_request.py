@@ -4,7 +4,11 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 
-async def read_upload(request: Request, limit: int):
+class _TooLarge(MultiPartException):
+    pass
+
+
+async def read_upload(request: Request, limit: int, *, include_name=False, include_question=False):
     content_type = request.headers.get('content-type', '')
     if content_type.partition(';')[0].strip().lower() != 'multipart/form-data':
         raise HTTPException(415, 'Cần tải lên bằng multipart/form-data.')
@@ -15,12 +19,14 @@ async def read_upload(request: Request, limit: int):
         async for chunk in request.stream():
             seen += len(chunk)
             if seen > full_limit:
-                raise HTTPException(413, 'Tệp vượt giới hạn kích thước.')
+                raise _TooLarge('Tệp vượt giới hạn kích thước.')
             yield chunk
 
     try:
         form = await MultiPartParser(request.headers, bounded_stream(), max_files=1,
-                                     max_fields=1, max_part_size=64).parse()
+                                     max_fields=1, max_part_size=12000 if include_question else 64).parse()
+    except _TooLarge as exc:
+        raise HTTPException(413, str(exc)) from None
     except MultiPartException:
         raise HTTPException(400, 'Multipart không hợp lệ.') from None
     try:
@@ -34,7 +40,13 @@ async def read_upload(request: Request, limit: int):
                 raise HTTPException(422, 'thread_id không hợp lệ.')
         if (file.size or 0) > limit:
             raise HTTPException(413, 'Tệp vượt giới hạn kích thước.')
-        return await file.read(limit + 1), file.content_type, thread
+        result = await file.read(limit + 1), file.content_type, thread
+        if include_question:
+            question = form.get('question', '')
+            if not isinstance(question, str) or len(question) > 3000:
+                raise HTTPException(422, 'Câu hỏi không hợp lệ.')
+            return (*result, question.strip())
+        return (*result, file.filename or '') if include_name else result
     finally:
         await form.close()
 

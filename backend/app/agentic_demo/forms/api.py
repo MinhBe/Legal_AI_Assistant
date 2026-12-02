@@ -5,12 +5,14 @@ from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints
 
 from ..api import ThreadId, _principal, _require, lawyer
-from ..llm import _provider_settings, chat_model
+from ..llm import _provider_settings, dahl_chat_model
+from ..upload_request import MULTIPART_SCHEMA, read_upload
 from .content import MAX_UPLOAD, UploadError
 from .schema import Template, TemplateEdit, Values
 from .workflow import Forms
@@ -24,12 +26,11 @@ FORMS_MODEL = 'zai-org/GLM-5.3-Flash'
 
 
 def _model():
-    route = _provider_settings().cloud_route()
+    config = _provider_settings()
+    route = config.cloud_route()
     if not route or urlsplit(route.base_url).hostname != 'inference.dahl.global':
         raise RuntimeError('Forms cần cấu hình gateway DAHL.')
-    model = chat_model()
-    if urlsplit(str(model.openai_api_base)).hostname != 'inference.dahl.global' or model.model_name != FORMS_MODEL:
-        raise RuntimeError(f'Forms chỉ dùng {FORMS_MODEL} qua DAHL.')
+    model = dahl_chat_model(config, route, model=FORMS_MODEL, non_streaming=True)
     # GLM free trên DAHL hay 429 cho mọi key (Minh gặp "Chưa đề xuất được giá trị"): giữ dự phòng
     # key khác/model khác nhưng chỉ trong DAHL và không bao giờ DeepSeek.
     if hasattr(model, 'fallback_pairs'):
@@ -56,10 +57,12 @@ class ReviewRequest(BaseModel):
     approved: StrictBool
 
 
-@router.post('/templates', response_model=Template, status_code=201, dependencies=[Depends(admin)])
-def upload(file: UploadFile = File(...), forms=Depends(get_forms)):
+@router.post('/templates', response_model=Template, status_code=201, dependencies=[Depends(admin)],
+             openapi_extra=MULTIPART_SCHEMA)
+async def upload(request: Request, forms=Depends(get_forms)):
+    data, _, _, name = await read_upload(request, MAX_UPLOAD, include_name=True)
     try:
-        return forms.library.create(file.file.read(MAX_UPLOAD + 1), file.filename or '', forms.model_factory)
+        return await run_in_threadpool(forms.library.create, data, name, forms.model_factory)
     except UploadError as exc:
         raise HTTPException(exc.status, str(exc)) from None
     except Exception:  # noqa: BLE001 - lỗi model/parser không gửi nội dung hoặc khóa ra ngoài.

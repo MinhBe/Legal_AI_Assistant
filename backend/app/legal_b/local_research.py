@@ -1,18 +1,13 @@
-"""V5.5 customer research bridge to the existing local staging RAG service.
-
-Only ordinary public legal questions may leave the V5.5 process for the
-demo graph. This is not production legal advice or corpus admission.
-No retries, no uploads, no automatic intake, no new model/provider.
-"""
+"""V5.5 projection of public-law V7 research into the existing chat protocol."""
 from __future__ import annotations
 
-import hashlib
 import re
 import httpx
+from openai import APIError
+from psycopg import Error as DatabaseError
 
 from app.gateway.classify import gate, CLASS_C
 
-DEMO_CHAT_URL = "http://127.0.0.1:8011/api/demo/chat"
 NOTICE = "Nguồn thuộc kho staging, chưa được luật sư đối chiếu; chưa xác nhận hiệu lực pháp luật."
 UNAVAILABLE = "Dịch vụ tra cứu pháp luật hiện chưa khả dụng. Vui lòng thử lại hoặc dùng /luatsu."
 PRIVATE = "Tra cứu tự động trong bản demo chỉ nhận câu hỏi pháp luật không chứa dữ liệu cá nhân hoặc tệp khách hàng. Hãy bỏ thông tin riêng tư hoặc dùng /luatsu."
@@ -21,27 +16,28 @@ BLOCKED = "Yêu cầu không phù hợp với chức năng tra cứu pháp luậ
 CHUNK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{1,127}$")
 
 
-def request_research(question: str, thread: str) -> dict:
-    # The upstream local demo has a shared demo-user identity. Domain-separate
-    # the existing account-scoped UUID so checkpoint histories stay separate.
-    upstream_thread = hashlib.sha256(("lawvn-v55-public-research-v1\0"+thread).encode("utf-8")).hexdigest()[:32]
-    with httpx.Client(trust_env=False, follow_redirects=False,
-                      timeout=httpx.Timeout(180,connect=3)) as client:
-        response = client.post(DEMO_CHAT_URL, headers={"X-Demo-Role":"user"},
-                               json={"question":question,"thread_id":upstream_thread})
-        response.raise_for_status()
-        result=response.json()
-    if not isinstance(result,dict):
-        raise ValueError("Invalid research response")
-    return result
+def request_research(question: str, thread: str, *, origin='text') -> dict:
+    from .local_v55_rag import ask
+
+    return ask(question, thread, origin=origin)
+
+
+def legal_question(question):
+    from .local_assistant_reads import normalized
+
+    return bool(re.search(r'\b(?:phap luat|luat lao dong|bo luat|nghi dinh|thong tu|thu viec|'
+                          r'hop dong lao dong|bao hiem xa hoi|tro cap thoi viec|tien luong|nghi phep|'
+                          r'labou?r law|probation|employment contract|annual leave|severance)\b',
+                          normalized(question)))
 
 
 def project_result(result: dict) -> tuple[str,str,list[dict]]:
     status=result.get("status")
+    english = result.get('language') == 'en'
     if status=="blocked":
-        return "BLOCKED",BLOCKED,[]
+        return "BLOCKED", 'This request is outside legal research.' if english else BLOCKED, []
     if status=="insufficient_basis":
-        return "INSUFFICIENT_BASIS",INSUFFICIENT,[]
+        return "INSUFFICIENT_BASIS", 'There is insufficient legal basis in the demo corpus.' if english else INSUFFICIENT, []
     if status!="ok":
         raise ValueError("Unknown research status")
     answer=result.get("answer")
@@ -63,10 +59,11 @@ def project_result(result: dict) -> tuple[str,str,list[dict]]:
     # Replace only exact citation markers that the upstream verifier accepted.
     for i,ref in enumerate(projected,1):
         answer=answer.replace("["+ref["chunk_id"]+"]","["+str(i)+"]")
-    return "STAGING_RESEARCH",answer.strip()+"\n\n"+NOTICE,projected
+    notice = 'Staging sources have not been verified by a lawyer; their legal effect is not confirmed.' if english else NOTICE
+    return "STAGING_RESEARCH",answer.strip()+"\n\n"+notice,projected
 
 
-def research_events(question: str, thread: str, *, has_attachments: bool=False):
+def research_events(question: str, thread: str, *, has_attachments: bool=False, origin='text'):
     yield "start",{"thread_id":thread}
     decision=gate(question)
     if has_attachments or decision.data_class!=CLASS_C:
@@ -75,12 +72,15 @@ def research_events(question: str, thread: str, *, has_attachments: bool=False):
         return
     yield "step",{"label":"Đang tra cứu kho pháp luật demo"}
     try:
-        result=request_research(decision.message,thread)
+        options = {'origin': origin} if origin != 'text' else {}
+        result=request_research(decision.message,thread,**options)
         status,answer,refs=project_result(result)
-    except (httpx.HTTPError,ValueError,TypeError,KeyError):
+    except (httpx.HTTPError, APIError, DatabaseError, ValueError, TypeError, KeyError, RuntimeError, OSError, ImportError):
         yield "token",{"text":UNAVAILABLE}
         yield "done",{"status":"RESEARCH_UNAVAILABLE","local_demo":True}
         return
+    if result.get('source') and result.get('language'):
+        yield 'input_meta', {'source': result['source']['type'], 'language': result['language']}
     yield "token",{"text":answer}
     if refs:
         yield "section",{"title":"Căn cứ truy xuất","detail":"",

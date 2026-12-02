@@ -212,13 +212,13 @@ class HybridRetriever:
         return dense, sparse
 
     def _results(self, query: str, k: int, mode: Mode, temporal_mode: str | None,
-                 sparse_query: str | None) -> dict[Mode, list[Hit]]:
+                 sparse_query: str | None, temporal_query: str | None = None) -> dict[Mode, list[Hit]]:
         if mode not in {"dense", "bm25", "hybrid"}:
             raise ValueError(f"Chế độ tìm kiếm không hỗ trợ: {mode}")
         query_tokens = tokens(sparse_query if sparse_query is not None else query)
         if k <= 0 or not query_tokens or not self.ids:
             return {"dense": [], "bm25": [], "hybrid": []}
-        policy, point = mode_for(query, temporal_mode)
+        policy, point = mode_for(query if temporal_query is None else temporal_query, temporal_mode)
         eligible = {key: hit for key, chunk in self.chunks.items() if (hit := temporal_hit(chunk, policy, point))}
         dense, sparse = self._rank(query, query_tokens, max(k, self.candidate_k), mode, eligible)
         selected = dict.fromkeys([*dense, *sparse])
@@ -245,5 +245,5 @@ class HybridRetriever:
         return self._results(query, k, "hybrid", temporal_mode, sparse_query)
 
     def search(self, query: str, k: int = 10, mode: Mode = "hybrid", *, temporal_mode: str | None = None,
-               sparse_query: str | None = None) -> list[Hit]:
-        return self._results(query, k, mode, temporal_mode, sparse_query)[mode]
+               sparse_query: str | None = None, temporal_query: str | None = None) -> list[Hit]:
+        return self._results(query, k, mode, temporal_mode, sparse_query, temporal_query)[mode]

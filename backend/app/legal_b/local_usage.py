@@ -199,6 +199,8 @@ def read_rows(db,days=0):
         if cutoff and (not row["time_known"] or at<cutoff):continue
         rec=row.pop("receipt")
         row.update(normalize(rec,at if row["time_known"] else None))
+        if rec.get('variant') == 'v55':
+            row.update(variant='v55', llm_route=rec.get('llm_route'), wire_model=rec.get('wire_model'))
         row.update(elapsed_ms=finite(rec.get("elapsed_ms")),http_status=number(rec.get("http_status")),
             finish_reason=rec.get("finish_reason"),error_code=rec.get("code"),receipt_id=rec.get("id"),
             prompt_profile=rec.get("prompt_profile"),at=at,**{k:row["context"].get(k) for k in ("owner","customer","case_code","stage")})

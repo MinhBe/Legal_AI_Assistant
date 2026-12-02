@@ -21,7 +21,7 @@ _llm_routes = ContextVar('demo_llm_routes', default=None)
 
 def record_llm_route(metadata):
     if (routes := _llm_routes.get()) is not None:
-        routes.append({key: metadata[key] for key in ('llm_route', 'llm_route_reason') if key in metadata})
+        routes.append({key: metadata[key] for key in ('llm_route', 'llm_route_reason', 'model_name') if key in metadata})
 
 
 def token_usage():

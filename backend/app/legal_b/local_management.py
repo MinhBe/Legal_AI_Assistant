@@ -83,6 +83,7 @@ class Command(Strict):
 
 
 class UnifiedCommand(Command):
+    input_source: Literal['audio', 'text'] = 'text'
     case_id: str | None = None
     agent_id: str | None = None
 

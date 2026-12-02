@@ -24,6 +24,8 @@ class Incoming:
     kind: str
     payload: str | bytes
     mime: str = ''
+    origin: str = 'text'
+    note: str = ''
 
 
 def guarded(text, *, spoken_redacted=False):
@@ -49,6 +51,9 @@ def ingest_input(incoming, trace):
     kind = incoming.kind
     source = {'type': kind}
     if kind == 'text':
+        if incoming.origin == 'audio':
+            text = mask_spoken(incoming.payload, mapping={})
+            return _prepare(text, {'type': 'audio'}, spoken_redacted=text != incoming.payload)
         return _prepare(incoming.payload, source)
 
     def extract(_):
@@ -74,7 +79,9 @@ def ingest_input(incoming, trace):
             raise EmptyInputError(_EMPTY)
         return extracted
     text, info = extracted
-    return _prepare(text, {**source, **info})
+    if not text.strip():
+        raise EmptyInputError(_EMPTY)
+    return _prepare(f'{incoming.note}\n{text}' if incoming.note else text, {**source, **info})
 
 
 def detect_node(state):

@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from app.legal_b import local_dahl as dahl, local_audit
 from app.legal_b.local_case_desk import hash_of
 from app.legal_b.local_collaboration import owner_of,label
-from app.legal_b import local_tools as tools
+from app.legal_b import local_tools as tools, local_research
 
 
 class PrivateConversation:
@@ -74,10 +74,12 @@ class PrivateConversation:
             if old:return old
             if any(t.get("context_case_id")==context_case_id and t["status"] in {"QUEUED","RUNNING"} for t in turns):
                 raise ValueError("Trợ lý đang trả lời câu hỏi trước")
-            if not dahl.info()["configured"]:
+            research = local_research.legal_question(q)
+            if not research and not dahl.info()["configured"]:
                 raise ValueError("Dahl chưa sẵn sàng")
             t = {"id": uuid4().hex, "request_id": d.request_id, "request_hash": digest,
                  "question": q, "context_case_id":context_case_id, "workspace_version":1, "status": "QUEUED", "created": time.time(),
+                 "input_source": getattr(d, 'input_source', 'text'), "legal_research": research,
                  "answer": None, "receipt": None, "error": None}
             turns.append(t)
             self.l.save()
@@ -107,7 +109,7 @@ class PrivateConversation:
             assistant=l.management.assistants["assistant-"+owner.lower()]
             model=assistant["model_profile"]
             history=[t for t in self.threads[owner] if t.get("workspace_version")==1
-                     and t.get("context_case_id")==cid and t["status"]=="COMPLETED" and t.get("source") not in {"LOCAL_REGISTRY","TOOL_CALLING"}][-4:]
+                     and t.get("context_case_id")==cid and t["status"]=="COMPLETED" and t.get("source") not in {"LOCAL_REGISTRY","TOOL_CALLING","V7_RESEARCH"}][-4:]
             policy=("Bạn là "+label(owner)+". Trả lời bằng tiếng Việt, đúng trọng tâm. "
                     "Không giả vờ đã gọi công cụ hoặc thực thi nếu chưa có biên nhận. "
                     "Có truy vấn nội bộ chỉ đọc theo quyền chủ sở hữu: hồ sơ, Agent, Skill, trạng thái công việc và thông báo. "
@@ -134,6 +136,7 @@ class PrivateConversation:
             with local_audit.scope(actor=assistant["id"],source="runtime",step_id=turn["id"],request_id=turn["request_id"]):
                 l.save()
         rec = None
+        research_result = None
         decision = None
         mode = None
         error = None
@@ -149,7 +152,17 @@ class PrivateConversation:
                 with local_audit.scope(actor=assistant["id"],step_id=turn["id"],request_id=turn["request_id"],
                                        owner=owner,stage="WORKSPACE_CHAT" if cid else "CHAT",case_id=cid):
                     who="admin" if owner=="ADMIN" else "lawyer-"+owner.lower()
-                    rec,mode,decision=tools.select(model,who,cid,messages)
+                    if turn.get('legal_research'):
+                        scope = who + '-' + hash_of([owner, cid])[:32]
+                        events = dict(local_research.research_events(
+                            turn['question'], scope, origin=turn.get('input_source', 'text')))
+                        research_result = {
+                            'answer': events['token']['text'], 'source': 'V7_RESEARCH',
+                            'citations': events.get('section', {}).get('citations', []),
+                            'input_meta': events.get('input_meta'), 'research_status': events['done']['status'],
+                        }
+                    else:
+                        rec,mode,decision=tools.select(model,who,cid,messages)
         except dahl.DahlUnavailable as e:
             error = str(e)
             unknown = bool(e.details.get("outcome_unknown"))
@@ -167,7 +180,9 @@ class PrivateConversation:
                     turn["status"]="CANCELLED";turn["error"]="Quyền hồ sơ đã thay đổi; kết quả không được sử dụng."
                     if rec:turn["receipt"]={k:v for k,v in rec.items() if k not in {"output","tool_calls"}}
                     turn["finished"]=time.time();l.save();return True
-            if rec and decision is not None and not error:
+            if research_result is not None:
+                turn.update(research_result, status='COMPLETED')
+            elif rec and decision is not None and not error:
                 turn["receipt"]={k:v for k,v in rec.items() if k not in {"output","tool_calls"}}
                 try:
                     # Never execute a model choice before the scope is rechecked.

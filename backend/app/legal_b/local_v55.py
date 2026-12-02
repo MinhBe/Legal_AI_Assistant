@@ -16,7 +16,7 @@ from typing import Literal
 from app.legal_b import local_audit
 from app.legal_b.local_identity import LAWYER_NAMES,LawyerCode,route_question
 from app.legal_b.local_research import research_events
-from app.legal_b import local_feedback
+from app.legal_b import local_feedback, local_v55_media
 
 REPO = Path(__file__).resolve().parents[3]
 ORIGINAL = REPO / "deploy/app-v55/index.html"
@@ -151,6 +151,7 @@ else setStep('welcome');
         "nav.splice(0,1);nav.splice(1,0,{id:'customer_cases',i:'folder',vi:'Hồ sơ của tôi',en:'My cases',zh:'My cases'});"
         "rolePages.admin.splice(3,0,{id:'admin_skills',i:'layers',vi:'Quản lý Skill',en:'Skills',zh:'Skills'});"
         "rolePages.dev.unshift({id:'dev_audit',i:'list',vi:'Nhật ký hệ thống',en:'Audit history',zh:'Audit history'},{id:'dev_skills',i:'layers',vi:'Quản lý Skill',en:'Skills',zh:'Skills'});"
+        "for(const role of ['admin','lawyer'])rolePages[role].push({id:'v55_forms',i:'file',vi:'Biểu mẫu',en:'Forms',zh:'表单'});"
         "rolePages.admin.push({id:'admin_usage',i:'bars',vi:'Thống kê AI',en:'AI usage',zh:'AI usage'});"
         "rolePages.admin=rolePages.admin.filter(x=>!['admin_graph','admin_knowledge','esc_queue'].includes(x.id));"
         "rolePages.dev=rolePages.dev.filter(x=>!['dev_retrieval','dev_eval','dev_graph','dev_trace'].includes(x.id));"
@@ -174,7 +175,8 @@ else setStep('welcome');
     one("localName(nav[4])", "localName(nav.find(x=>x.id==='calc'))")
     one("localName(nav[5])", "localName(nav.find(x=>x.id==='watch'))")
     one("function renderWorkspace(){const p=$('workspacePage');",
-        (Path(__file__).with_name("local_v55_tags.js")).read_text(encoding="utf-8")
+        (Path(__file__).with_name("local_v55_media.js")).read_text(encoding="utf-8")
+        +"\n"+(Path(__file__).with_name("local_v55_tags.js")).read_text(encoding="utf-8")
         +"\n"+(Path(__file__).with_name("local_v55_workforce.js")).read_text(encoding="utf-8")
         +"\n"+(Path(__file__).with_name("local_v55_case_desk.js")).read_text(encoding="utf-8")
         +"\n"+(Path(__file__).with_name("local_v55_management.js")).read_text(encoding="utf-8")
@@ -183,32 +185,45 @@ else setStep('welcome');
         +"\n"+(Path(__file__).with_name("local_v55_usage.js")).read_text(encoding="utf-8")
         +"\n"+(Path(__file__).with_name("local_v55_feedback.js")).read_text(encoding="utf-8")
         +"\nfunction renderWorkspace(){const p=$('workspacePage');"
+        +"if(currentPage==='v55_forms'){p.classList.remove('workflow-host');v55FormsView(p);return;}"
         +"if(['admin_usage','dev_usage'].includes(currentPage)){p.classList.remove('workflow-host');usageRender(p);return;}"
         +"if(['admin_skills','dev_skills'].includes(currentPage)){p.classList.remove('workflow-host');skillRender(p);return;}"
         +"if(currentPage==='dev_audit'){p.classList.remove('workflow-host');auditRender(p);return;}"
         +"if(currentPage==='esc_queue'&&prefs.role==='dev'){p.classList.remove('workflow-host');feedbackRender(p);return;}"
         +"if(['admin_assistant','admin_workforce','admin_lawyers','admin_desk','lawyer_assistant','lawyer_bots','lawyer_queue','lawyer_case','lawyer_plan','lawyer_workspace'].includes(currentPage)){p.classList.remove('workflow-host');mgRender(p);return;}if(currentPage==='customer_cases'){p.classList.remove('workflow-host');renderDesk(p);return;}")
-    one("</head>", "<style id=\"lawvn-management-css\">"+Path(__file__).with_name("local_v55_management.css").read_text(encoding="utf-8")+"</style></head>")
+    one("</head>", '<script src="/api/voice/lawvn-voice.js"></script>'
+        + "<style id=\"lawvn-management-css\">" + Path(__file__).with_name("local_v55_management.css").read_text(encoding="utf-8")
+        + "</style></head>")
     old_recent = next(l for l in src.splitlines() if l.startswith("function renderRecents()"))
     one(old_recent, old_recent.replace("const s=$('recents');", "const s=$('recents');if(prefs.role==='lawyer'){s.replaceChildren();$('recentsLabel').textContent='Workspace hồ sơ';$('newChatBtn').classList.add('hide');mgWorkspaceInit();return;}if(prefs.role==='admin'){s.replaceChildren();$('newChatBtn').classList.add('hide');return;}"))
     one("function openApp(){clearInterval(warmTimer);", "function openApp(){clearInterval(warmTimer);let requested=demoParams.get('page');if(prefs.role==='lawyer'&&requested==='lawyer_assistant'&&mgSelected.lawyer_workspace)requested='lawyer_workspace';if(prefs.role==='lawyer'&&requested==='lawyer_intake')requested='lawyer_queue';if(prefs.role==='admin'&&['admin_graph','admin_knowledge','esc_queue'].includes(requested))requested='admin_assistant';if(prefs.role==='dev'&&['dev_retrieval','dev_eval','dev_graph','dev_trace'].includes(requested))requested='esc_queue';if(prefs.role==='customer'){prefs.features=prefs.features.filter(x=>customerPageIds.has(x));if(requested&&!customerPageIds.has(requested))requested='research';}if(currentNav().some(x=>x.id===requested)||(prefs.role==='lawyer'&&requested==='lawyer_workspace'&&mgSelected.lawyer_workspace))currentPage=requested;")
     one("if(!currentNav().some(x=>x.id===currentPage))currentPage=roleDefault[prefs.role];","if(!currentNav().some(x=>x.id===currentPage)&&!(prefs.role==='lawyer'&&currentPage==='lawyer_workspace'&&mgSelected.lawyer_workspace))currentPage=roleDefault[prefs.role];")
-    one("function switchPage(id,clearMenus=true){currentPage=id;", "function switchPage(id,clearMenus=true){mgStop();auditStop();skillStop();usageStop();routeClose();if(prefs.role==='lawyer'&&id==='lawyer_intake')id='lawyer_queue';if(prefs.role==='admin'&&['admin_graph','admin_knowledge','esc_queue'].includes(id))id='admin_assistant';if(prefs.role==='dev'&&['dev_retrieval','dev_eval','dev_graph','dev_trace'].includes(id))id='esc_queue';if(prefs.role==='customer'&&!customerPageIds.has(id))id='research';currentPage=id;mgMobileNav();mgSyncUrl();")
-    one("async function streamAnswer(question,ans){", "async function streamAnswer(question,ans){if(!chatThreadId)chatThreadId=demoId+'-'+crypto.randomUUID().replace(/-/g,'');ans.requestId=ans.requestId||crypto.randomUUID();")
-    one("message:question||'(tệp đính kèm)',thread_id:chatThreadId,history,demo:true", "message:(ans.routeLawyer==='POOL'?'/luatsu ':'')+(question||'(tệp đính kèm)'),thread_id:chatThreadId,request_id:ans.requestId,attachments:attachments.map(a=>({name:a.file.name,size:a.file.size,media_type:a.file.type||''})),demo:true")
-    one("else if(ev==='error'){throw new Error(d.message||d.detail||'lỗi')}", "else if(ev==='case_received'){ans.caseId=d.case_id;ans.actions=[{label:'Xem hồ sơ và tiến độ',act:'case',primary:true}]}else if(ev==='error'){throw new Error(d.message||d.detail||'lỗi')}")
-    one("function sendMessage(){const input=$('messageInput');const text=input.value.trim();","function sendMessage(){const input=$('messageInput');if(!routeReady())return;const text=input.value.trim();")
+    one("function switchPage(id,clearMenus=true){currentPage=id;", "function switchPage(id,clearMenus=true){v55StaffVoice?.destroy();v55StaffVoice=undefined;mgStop();auditStop();skillStop();usageStop();routeClose();if(prefs.role==='lawyer'&&id==='lawyer_intake')id='lawyer_queue';if(prefs.role==='admin'&&['admin_graph','admin_knowledge','esc_queue'].includes(id))id='admin_assistant';if(prefs.role==='dev'&&['dev_retrieval','dev_eval','dev_graph','dev_trace'].includes(id))id='esc_queue';if(prefs.role==='customer'&&!customerPageIds.has(id))id='research';currentPage=id;mgMobileNav();mgSyncUrl();")
+    one("async function streamAnswer(question,ans){", """async function streamAnswer(question,ans){
+ if(!chatThreadId)chatThreadId=demoId+'-'+crypto.randomUUID().replace(/-/g,'');ans.requestId=ans.requestId||crypto.randomUUID();
+ const input=$('messageInput');const inputSource=v55VoiceDrafts.delete(input)?'audio':'text';
+ if(attachments.length&&ans.routeLawyer!=='POOL'){
+  const files=attachments.map(a=>a.file);
+  try{if(files.length!==1)throw Error('Tra cứu tệp hỗ trợ một ảnh hoặc PDF mỗi lượt.');
+   const result=await v55ResearchFile(files[0],question);ans.text=v55FileText(result);ans.inputMeta=result;
+  }catch(e){ans.text=e.message||'Chưa đọc được tệp.'}
+  renderChatMessages();return;
+ }""")
+    one("message:question||'(tệp đính kèm)',thread_id:chatThreadId,history,demo:true", "message:(ans.routeLawyer==='POOL'?'/luatsu ':'')+(question||'(tệp đính kèm)'),thread_id:chatThreadId,request_id:ans.requestId,input_source:inputSource,attachments:attachments.map(a=>({name:a.file.name,size:a.file.size,media_type:a.file.type||''})),demo:true")
+    one("else if(ev==='error'){throw new Error(d.message||d.detail||'lỗi')}", "else if(ev==='input_meta'){ans.inputMeta=d;paint()}else if(ev==='case_received'){ans.caseId=d.case_id;ans.actions=[{label:'Xem hồ sơ và tiến độ',act:'case',primary:true}]}else if(ev==='error'){throw new Error(d.message||d.detail||'lỗi')}")
+    one("function sendMessage(){const input=$('messageInput');const text=input.value.trim();","function sendMessage(){const input=$('messageInput');if(v55CustomerVoice?.busy||!routeReady())return;const text=input.value.trim();")
     one("sessionMessages.push({who:'user',text:msg});","sessionMessages.push({who:'user',text:msg,routeLawyer:routeSelected});")
     one("const ans={who:'system',text:'Đang tra cứu văn bản…'};","const ans={who:'system',text:routeSelected==='POOL'?'Đang tiếp nhận yêu cầu…':'Đang tra cứu văn bản…',routeLawyer:routeSelected};")
     one("streamAnswer(text,ans);input.value='';resizeInput();","streamAnswer(text,ans);input.value='';routeReset();resizeInput();")
     one("else if(ev==='case_received'){ans.caseId=d.case_id;","else if(ev==='case_received'){ans.caseId=d.case_id;") if False else None
     one("else if(ev==='case_received'){ans.caseId=d.case_id;","else if(ev==='case_received'){ans.caseId=d.case_id;")
     one("const feed=$('chatFeed');feed.innerHTML=sessionMessages.map","const feed=$('chatFeed');feed.innerHTML=sessionMessages.map")
-    one(chr(36)+"{escapeHTML(m.text)}"+chr(36)+"{m.clarify",chr(36)+"{m.who==='user'&&m.routeLawyer?'<div class=\"message-route\">'+escapeHTML('Chuyển tư vấn pháp lý')+'</div>':''}"+chr(36)+"{escapeHTML(m.text)}"+chr(36)+"{m.clarify")
+    one(chr(36)+"{escapeHTML(m.text)}"+chr(36)+"{m.clarify",chr(36)+"{m.who==='user'&&m.routeLawyer?'<div class=\"message-route\">'+escapeHTML('Chuyển tư vấn pháp lý')+'</div>':''}"+chr(36)+"{m.inputMeta?'<div class=\"message-route\">'+escapeHTML(v55InputLabel(m.inputMeta))+'</div>':''}"+chr(36)+"{escapeHTML(m.text)}"+chr(36)+"{m.clarify")
     old_key=" $('messageInput').oninput=resizeInput;"
     # Attach after the original handlers rather than replacing unrelated composer behavior.
     old_line=next(l for l in src.splitlines() if l.startswith("$('messageInput').oninput=resizeInput;"))
-    one(old_line,old_line+"routeInit();mgNotificationInit();feedbackInit();")
+    one(old_line,old_line+"routeInit();mgNotificationInit();feedbackInit();\n"
+        "const v55CustomerVoice=demoAccount.role==='customer'?v55AttachVoice($('messageInput'),$('micBtn')):undefined;")
     one(chr(36)+"{rb('Tạo ca kiểm thử','make-eval',true)}","")
     one("const weak=/Không đủ căn cứ|chưa trả lời chắc chắn|Chưa có câu trả lời/.test(ans.text);", "const weak=false;")
     one("if(a.act==='ask'){", "if(a.act==='case'){deskSelected=m.caseId||null;switchPage('customer_cases');return}if(a.act==='ask'){")
@@ -249,7 +264,7 @@ async def loopback(request: Request, call_next):
     res=await local_audit.audit_http(request,call_next,conn,"v55")
     res.headers["Cache-Control"]="no-store"
     res.headers["X-Content-Type-Options"]="nosniff"
-    res.headers["Permissions-Policy"]="microphone=(), camera=()"
+    res.headers["Permissions-Policy"]="microphone=(self), camera=()"
     res.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'"
     return res
 
@@ -262,6 +277,7 @@ def actor(req, roles=None, required=True):
     return a
 
 local_feedback.register_feedback(app,conn,actor,ACCOUNTS)
+local_v55_media.register(app, actor, ACCOUNTS)
 
 @app.get("/",response_class=HTMLResponse)
 def index(req:Request):
@@ -289,6 +305,7 @@ class ChatIn(BaseModel):
     message:str=Field(min_length=1,max_length=3000)
     thread_id:str|None=None
     request_id:str|None=None
+    input_source:Literal['text','audio']='text'
     attachments:list[AttachmentMeta]=Field(default_factory=list,max_length=20)
 class EscIn(BaseModel):
     question:str=Field(min_length=1,max_length=4000)
@@ -305,7 +322,7 @@ def chat(d:ChatIn,req:Request):
     thread=d.thread_id if d.thread_id and re.fullmatch(re.escape(a)+r"-[0-9a-f]{32}",d.thread_id) else a+"-"+uuid4().hex
     if lawyer is None:
         def normal():
-            for event,payload in research_events(question,thread,has_attachments=bool(d.attachments)):
+            for event,payload in research_events(question,thread,has_attachments=bool(d.attachments),origin=d.input_source):
                 yield "event: "+event+"\ndata: "+json.dumps(payload,ensure_ascii=False)+"\n\n"
         return StreamingResponse(normal(),media_type="text/event-stream",
                                  headers={"Cache-Control":"no-store","X-Accel-Buffering":"no"})

@@ -443,7 +443,9 @@ function mgAssistant(wrap,data,full,workspace=null){
  for(const t of turns){
   const reply=mgGroup('mg-reply',mgRow(mgIcon('headset'),mgEl('strong',assistant.name)));
   if(t.status==='COMPLETED'){reply.append(mgEl('p',t.answer));if(t.source==='LOCAL_REGISTRY')reply.append(mgSub('Dữ liệu hệ thống'));if(t.source==='TOOL_CALLING'&&t.tool_trace?.length)reply.append(mgGroup('mg-stack',...t.tool_trace.map(x=>mgRow(mgIcon('code'),mgSub(x.name),mgSub(({COMPLETED:'Đã truy xuất',PROPOSED:'Chờ xác nhận',DENIED:'Không có quyền',FAILED:'Lỗi'})[x.status]||x.status)))));for(const link of t.links||[])if(data.cases.some(c=>c.id===link.id))reply.append(mgButton('Mở '+link.label,()=>mgGo(admin?'admin_desk':'lawyer_workspace',link.id),false,'folder'))}
-  else reply.append(mgStatus(t.status),mgSub(t.error||'Đang chờ kết quả từ Dahl…'));
+  else reply.append(mgStatus(t.status),mgSub(t.error||'Đang chờ kết quả từ mô hình…'));
+  if(t.input_meta)reply.append(mgSub(v55InputLabel(t.input_meta)));
+  for(const citation of t.citations||[])reply.append(mgSub(citation.display));
   entries.push({at:t.created,node:mgGroup('mg-stack',mgEl('div',t.question,'mg-bubble'),reply)})
  }
  const collab=workspace?{}:(data.collaboration||{});
@@ -483,19 +485,32 @@ function mgAssistant(wrap,data,full,workspace=null){
  const target=mgSelect([['',assistant.name],...ownAgents.map(a=>[a.id,a.name])],workspace?'':storage.getItem('mg-direct-target')||'','Người nhận');target.onchange=()=>storage.setItem('mg-direct-target',target.value);
  if(!admin&&!workspace)chat.append(wfField('Trao đổi với',target));
  const draftKey=workspace?'mg-workspace-draft:'+workspace.workspace_id:'mg-unified-draft';input.value=storage.getItem(draftKey)||'';input.oninput=()=>storage.setItem(draftKey,input.value);
+ const file=mgEl('input');file.type='file';file.accept='image/*,application/pdf,.docx';file.hidden=true;
+ const fileButton=mgButton('Đính kèm',()=>file.click(),false,'file');fileButton.disabled=busy;
+ const fileLabel=mgSub('');file.addEventListener('change',()=>{fileLabel.textContent=file.files[0]?.name||''});
+ const mic=mgEl('button',undefined,'composer-btn mic-btn');
  let rid=crypto.randomUUID();
  const send=mgButton('Gửi',async()=>{
+  if(v55StaffVoice?.busy)return;
+  if(file.files.length){
+   if(target.value)throw Error('Tra cứu tệp chỉ gửi cho trợ lý, không giao Agent.');
+   const answer=await v55ResearchFile(file.files[0],input.value.trim());
+   transcript.append(mgGroup('mg-reply',mgSub(v55InputLabel(answer)),mgEl('p',v55FileText(answer))));
+   transcript.scrollTop=transcript.scrollHeight;
+   file.value='';fileLabel.textContent='';return;
+  }
   if(!input.value.trim())throw Error('Nhập yêu cầu');
-  const result=await mgApi('assistant/message',{instruction:input.value,request_id:rid,agent_id:workspace?null:target.value||null,case_id:workspace?.workspace_id||null,
+  const result=await mgApi('assistant/message',{instruction:input.value,request_id:rid,input_source:v55VoiceDrafts.has(input)?'audio':'text',agent_id:workspace?null:target.value||null,case_id:workspace?.workspace_id||null,
    replace_plan_hash:workspace&&full?.status==='WAITING_PLAN'?full.run.plan_hash:null});
   if(result.kind==='inbox')mgOpenNotifications();
   if(result.kind==='notification')showToast('Đã gửi thông báo đến '+result.message.recipient_name);
   if(result.kind==='admin_action')showToast('Đã chuẩn bị thao tác quản trị');
   if(result.kind==='team')showToast('Đã giao '+result.job.steps.length+' lượt cho Agent');
-  storage.removeItem(draftKey);input.value='';await mgRefresh()
+  v55VoiceDrafts.delete(input);storage.removeItem(draftKey);input.value='';await mgRefresh()
  },true,'arrowup');send.disabled=busy;
  input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!send.disabled){e.preventDefault();send.click()}});
- chat.append(mgGroup('mg-compose',input,mgBetween(admin?mgSub('Thao tác quản trị cần xác nhận'):workspace?mgEl('span'):mgSub('Hội thoại cá nhân'),send)));
+ chat.append(mgGroup('mg-compose',input,file,fileLabel,mgBetween(admin?mgSub('Thao tác quản trị cần xác nhận'):workspace?mgEl('span'):mgSub('Hội thoại cá nhân'),mgRow(fileButton,mic,send))));
+ v55StaffVoice?.destroy();v55StaffVoice=v55AttachVoice(input,mic);mic.hidden=!v55StaffVoice;mic.disabled=busy;
 
  if(admin){
   info.append(mgSub('Ví dụ: Tạo 3 Agent tra cứu cho '+lawyerLabel('A')),mgSub('Cấp skill <tên Skill> cho <tên Agent>'),mgSub('Phân công <tên Agent> cho '+lawyerLabel('B')),mgButton('Quản lý Agent',()=>mgGo('admin_workforce')),mgButton('Quản lý Skill',()=>switchPage('admin_skills')))

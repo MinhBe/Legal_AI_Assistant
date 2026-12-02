@@ -24,10 +24,15 @@ def traces():
 
 @cache
 def _graphs():
+    from .llm import chat_model
+
+    return build_graphs(chat_model(), draft_model=chat_model(tool_calling=True))
+
+
+def build_graphs(model, *, draft_model=None, trace_dir=None, **options):
     from .cache import DemoCache
     from .graph import DemoGraphs
     from .guard import sanitize
-    from .llm import chat_model
     from .retriever import HybridRetriever, LocalE5
     from .vector_store import open_dense_store
 
@@ -47,8 +52,8 @@ def _graphs():
                            for k, v in row.items() if isinstance(v, (str, int, float))} for row in values]
                     for key, values in (("nodes", nodes), ("edges", edges))}
 
-        return DemoGraphs(retriever, chat_model(), traces().path, cache=DemoCache(embedder.embed_query),
-                          neighbors=neighbors, draft_llm=chat_model(tool_calling=True))
+        return DemoGraphs(retriever, model, trace_dir or traces().path, cache=DemoCache(embedder.embed_query),
+                          neighbors=neighbors, draft_llm=draft_model, **options)
     except Exception:
         close()
         raise

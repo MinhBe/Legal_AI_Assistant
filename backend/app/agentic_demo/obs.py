@@ -58,11 +58,11 @@ def _handler(remote):
     return PrivateHandler(stateful_client=remote, mask=hide_payload)
 
 
-def remote_run(trace_id, kind, thread_id, role):
+def remote_run(trace_id, kind, thread_id, role, *, variant=None):
     try:
         client = demo_client()
         if client is not None:
-            variant = os.getenv("DEMO_VARIANT")
+            variant = variant or os.getenv("DEMO_VARIANT")
             trace = client.trace(id=trace_id, name=kind, session_id=thread_id, user_id=role,
                                  tags=[f"variant={variant}"] if variant else [])
             return trace, [_handler(trace)]

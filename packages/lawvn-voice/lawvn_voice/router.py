@@ -127,7 +127,7 @@ async def _stream(ws, notify):
     await ws.close()
 
 
-def create_router(*, dependencies=(), on_transcript=None) -> APIRouter:
+def create_router(*, dependencies=(), on_transcript=None, select_subprotocol=None) -> APIRouter:
     """Gắn dependency xác thực cho HTTP/WS; tài nguyên JS không chứa dữ liệu riêng."""
     router = APIRouter()
     asr = APIRouter(dependencies=list(dependencies))
@@ -165,7 +165,8 @@ def create_router(*, dependencies=(), on_transcript=None) -> APIRouter:
 
     @asr.websocket('/asr/stream')
     async def stream(ws: WebSocket):
-        await ws.accept()
+        protocol = select_subprotocol(ws) if select_subprotocol is not None else None
+        await ws.accept(subprotocol=protocol)
         if not engine.SESSION.acquire(blocking=False):
             await ws.send_json({'type': 'error', 'code': 'busy'})
             await ws.close(code=1013)

@@ -343,9 +343,13 @@ async def audit_http(request,call_next,connect,source):
     incoming=request.headers.get("x-lawvn-audit-id","")
     rid=incoming if source=="runtime" and re.fullmatch(r"[a-f0-9]{32}",incoming) else uuid4().hex
     base={"method":request.method,"path":path,"query":dict(request.query_params)}
-    if request.method not in {"GET","HEAD","OPTIONS"}:
+    uploads = {'/api/voice/asr', '/api/assistant/research/file', '/api/demo/forms/templates'}
+    if request.method == 'POST' and path in uploads:
+        # The endpoint enforces a streaming limit; do not buffer or log these bodies.
+        base['body'] = {'format': 'bounded-upload'}
+    elif request.method not in {"GET","HEAD","OPTIONS"}:
         raw=await request.body()
-        if path.startswith("/api/manage/assistant/") or path.startswith("/api/manage/notifications/") or path=="/api/feedback":
+        if path.startswith("/api/manage/assistant/") or path.startswith("/api/manage/notifications/") or path in {"/api/feedback", "/api/demo/forms/fill"} or path.startswith('/api/demo/forms/fill/'):
             # Keep technical request receipts without copying private message bodies
             # into the Coder's request-level read view.
             base["body"]={"format":"private-command","bytes":len(raw),"sha256":sha256(raw).hexdigest()}

@@ -60,7 +60,7 @@ async function main() {
     static OPEN = 1;
     readyState = 0;
     sends = [];
-    constructor(url) { socket = this; this.url = url; }
+    constructor(url, protocols) { socket = this; this.url = url; this.protocols = protocols; }
     send(bytes) { this.sends.push(bytes); }
     close() { this.readyState = 3; }
     open() { this.readyState = 1; this.onopen(); }
@@ -69,7 +69,7 @@ async function main() {
   class FormData { append(key, ...args) { this[key] = args; } }
   const navigator = {mediaDevices:{getUserMedia:async () => media}};
   const window = {AudioWorkletNode};
-  const context = {document:{createElement: () => ({setAttribute() {}, style:{}, remove() {}})}, navigator, window,
+  const context = {document:{createElement: () => ({setAttribute() {}, classList:{add() {}}, style:{}, remove() {}})}, navigator, window,
     location:{href:'https://localhost/'}, HTMLTextAreaElement:Textarea, Event, AbortController,
     AudioContext, AudioWorkletNode, WebSocket, FormData, URL, Blob,
     fetch:async (url, opts) => {
@@ -77,7 +77,9 @@ async function main() {
       return {ok:true, json:async () => ({text:opts.body.file[1] === 'ghi-am.wav' ? 'fallback' : 'từ tệp'})};
     }, setTimeout:() => 0, clearTimeout:() => {}};
   vm.runInNewContext(readFileSync(dir + '/lawvn-voice.js', 'utf8'), context);
-  const voice = window.attachVoice(field, {baseUrl:'/demo'});
+  const headers = {'X-LawVN-Demo-Account':'lawyer-a'};
+  const protocols = ['lawvn-demo.lawyer-a'];
+  const voice = window.attachVoice(field, {baseUrl:'/demo', headers, protocols});
   const [partial, button, status] = field.children;
   await button.onclick();
   socket.open();
@@ -107,6 +109,8 @@ async function main() {
   await new Promise(setImmediate);
   assert.equal(field.value, 'Đầu fallback Cuối');
   const [url, options] = fetches[0];
+  assert.equal(options.headers, headers);
+  assert.equal(socket.protocols, protocols);
   assert.equal(url, 'https://localhost/demo/asr');
   const [wav, filename] = options.body.file;
   assert.equal(filename, 'ghi-am.wav');

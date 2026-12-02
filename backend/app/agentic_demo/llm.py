@@ -248,20 +248,27 @@ def chat_model(*, tool_calling=False):
     space = _space_model(required=False)
     if route is None or getattr(route, "source", None) == "DEEPSEEK_API_KEY":
         return KaggleFirstChat(_unicorn_model, RoutedChat(None, space) if space is not None else None)
-    model = route.models[0]
+    primary = dahl_chat_model(config, route, tool_calling=tool_calling, non_streaming=space is not None)
+    fallback = primary if space is None else RoutedChat(primary, space)
+    return KaggleFirstChat(_unicorn_model, fallback)
+
+
+def dahl_chat_model(config, route, *, model=None, tool_calling=False, non_streaming=False, retry=True):
+    model = model or route.models[0]
     options = {"extra_body": {"reasoning_effort": route.reasoning_effort}} if route.reasoning_effort else {}
     if tool_calling and model.lower().startswith("deepseek"):
         # Thinking mode yêu cầu phát lại reasoning_content khi có tool; demo không lưu reasoning thô.
         options = {"extra_body": {"thinking": {"type": "disabled"}}}
     primary = DemoChatOpenAI(model=model, base_url=_validated_url(route.base_url), api_key=route.api_key,
                              timeout=config.cloud_llm_timeout, temperature=0, max_tokens=max(1500, route.min_tokens),
-                             max_retries=0, use_responses_api=False, disable_streaming=space is not None,
+                             max_retries=0, use_responses_api=False, disable_streaming=non_streaming,
                              metadata={"llm_route": "dahl"}, **options)
+    if not retry:
+        return primary
     keys = list(dict.fromkeys(getattr(route, 'api_keys', None) or [route.api_key]))
     start = random.randrange(len(keys))
     primary.fallback_pairs = [(name, key) for name in route.models
                               for key in (keys[start:] + keys[:start])[:3] if (name, key) != (model, route.api_key)]
     if primary.fallback_pairs:
         primary.disable_streaming = True
-    fallback = primary if space is None else RoutedChat(primary, space)
-    return KaggleFirstChat(_unicorn_model, fallback)
+    return primary
