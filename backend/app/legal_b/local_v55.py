@@ -208,12 +208,12 @@ else setStep('welcome');
  if(attachments.length&&ans.routeLawyer!=='POOL'){
   const files=attachments.map(a=>a.file);
   try{if(files.length!==1)throw Error('Tra cứu tệp hỗ trợ một ảnh hoặc PDF mỗi lượt.');
-   const result=await v55ResearchFile(files[0],question);ans.text=v55FileText(result);ans.inputMeta=result;
+   const result=await v55ResearchFile(files[0],question);ans.text=v55FileText(result);ans.inputMeta=result;ans.modelMeta=result.model;
   }catch(e){ans.text=e.message||'Chưa đọc được tệp.'}
   renderChatMessages();return;
  }""")
-    one("message:question||'(tệp đính kèm)',thread_id:chatThreadId,history,demo:true", "message:(ans.routeLawyer==='POOL'?'/luatsu ':'')+(question||'(tệp đính kèm)'),thread_id:chatThreadId,request_id:ans.requestId,input_source:inputSource,attachments:attachments.map(a=>({name:a.file.name,size:a.file.size,media_type:a.file.type||''})),demo:true")
-    one("else if(ev==='error'){throw new Error(d.message||d.detail||'lỗi')}", "else if(ev==='input_meta'){ans.inputMeta=d;paint()}else if(ev==='case_received'){ans.caseId=d.case_id;ans.actions=[{label:'Xem hồ sơ và tiến độ',act:'case',primary:true}]}else if(ev==='error'){throw new Error(d.message||d.detail||'lỗi')}")
+    one("message:question||'(tệp đính kèm)',thread_id:chatThreadId,history,demo:true", "message:(ans.routeLawyer==='POOL'?'/luatsu ':'')+(question||'(tệp đính kèm)'),thread_id:chatThreadId,request_id:ans.requestId,input_source:inputSource,model:v55CustomerModel||null,attachments:attachments.map(a=>({name:a.file.name,size:a.file.size,media_type:a.file.type||''})),demo:true")
+    one("else if(ev==='error'){throw new Error(d.message||d.detail||'lỗi')}", "else if(ev==='input_meta'){ans.inputMeta=d;paint()}else if(ev==='model'){ans.modelMeta=d;paint()}else if(ev==='case_received'){ans.caseId=d.case_id;ans.actions=[{label:'Xem hồ sơ và tiến độ',act:'case',primary:true}]}else if(ev==='error'){throw new Error(d.message||d.detail||'lỗi')}")
     one("function sendMessage(){const input=$('messageInput');const text=input.value.trim();","function sendMessage(){const input=$('messageInput');if(v55CustomerVoice?.busy||!routeReady())return;const text=input.value.trim();")
     one("sessionMessages.push({who:'user',text:msg});","sessionMessages.push({who:'user',text:msg,routeLawyer:routeSelected});")
     one("const ans={who:'system',text:'Đang tra cứu văn bản…'};","const ans={who:'system',text:routeSelected==='POOL'?'Đang tiếp nhận yêu cầu…':'Đang tra cứu văn bản…',routeLawyer:routeSelected};")
@@ -221,11 +221,11 @@ else setStep('welcome');
     one("else if(ev==='case_received'){ans.caseId=d.case_id;","else if(ev==='case_received'){ans.caseId=d.case_id;") if False else None
     one("else if(ev==='case_received'){ans.caseId=d.case_id;","else if(ev==='case_received'){ans.caseId=d.case_id;")
     one("const feed=$('chatFeed');feed.innerHTML=sessionMessages.map","const feed=$('chatFeed');feed.innerHTML=sessionMessages.map")
-    one(chr(36)+"{escapeHTML(m.text)}"+chr(36)+"{m.clarify",chr(36)+"{m.who==='user'&&m.routeLawyer?'<div class=\"message-route\">'+escapeHTML('Chuyển tư vấn pháp lý')+'</div>':''}"+chr(36)+"{m.inputMeta?'<div class=\"message-route\">'+escapeHTML(v55InputLabel(m.inputMeta))+'</div>':''}"+chr(36)+"{escapeHTML(m.text)}"+chr(36)+"{m.clarify")
+    one(chr(36)+"{escapeHTML(m.text)}"+chr(36)+"{m.clarify",chr(36)+"{m.who==='user'&&m.routeLawyer?'<div class=\"message-route\">'+escapeHTML('Chuyển tư vấn pháp lý')+'</div>':''}"+chr(36)+"{m.inputMeta?'<div class=\"message-route\">'+escapeHTML(v55InputLabel(m.inputMeta))+'</div>':''}"+chr(36)+"{m.modelMeta?'<div class=\"message-route\">'+escapeHTML(v55ModelLabel(m.modelMeta))+'</div>':''}"+chr(36)+"{escapeHTML(m.text)}"+chr(36)+"{m.clarify")
     old_key=" $('messageInput').oninput=resizeInput;"
     # Attach after the original handlers rather than replacing unrelated composer behavior.
     old_line=next(l for l in src.splitlines() if l.startswith("$('messageInput').oninput=resizeInput;"))
-    one(old_line,old_line+"routeInit();mgNotificationInit();feedbackInit();\n"
+    one(old_line,old_line+"routeInit();mgNotificationInit();feedbackInit();v55ModelPickerInit();\n"
         "const v55CustomerVoice=demoAccount.role==='customer'?v55AttachVoice($('messageInput'),$('micBtn')):undefined;")
     one(chr(36)+"{rb('Tạo ca kiểm thử','make-eval',true)}","")
     one("const weak=/Không đủ căn cứ|chưa trả lời chắc chắn|Chưa có câu trả lời/.test(ans.text);", "const weak=false;")
@@ -257,12 +257,20 @@ async def lifespan(app):
     yield
 
 app=FastAPI(title="LawVN V5.5 Local Restoration",lifespan=lifespan)
+# Demo công khai qua tunnel (tài liệu handoff mục 7.3, Minh đồng ý 2026-12-02): chỉ bật khi đặt
+# LAWVN_PUBLIC_HOSTS, ví dụ "abc.trycloudflare.com". Kết nối vẫn phải đến từ loopback (cloudflared chạy
+# trên máy), uvicorn chạy --no-proxy-headers. Host/Origin chỉ được nới đúng cho danh sách này.
+_PUBLIC_HOSTS={h.strip().lower() for h in os.getenv("LAWVN_PUBLIC_HOSTS","").split(",") if h.strip()}
+_LOCAL_HOSTS={"127.0.0.1:8766","localhost:8766"}
+_LOCAL_ORIGINS={None,"http://127.0.0.1:8766","http://localhost:8766"}
 @app.middleware("http")
 async def loopback(request: Request, call_next):
-    if request.client.host not in {"127.0.0.1","::1"} or request.headers.get("host") not in {"127.0.0.1:8766","localhost:8766"}:
+    host=(request.headers.get("host") or "").lower()
+    if request.client.host not in {"127.0.0.1","::1"} or (host not in _LOCAL_HOSTS and host not in _PUBLIC_HOSTS):
         return JSONResponse({"detail":"Local operator only"},status_code=403)
     if request.method not in {"GET","HEAD","OPTIONS"}:
-        if request.headers.get("origin") not in {None,"http://127.0.0.1:8766","http://localhost:8766"}:
+        origin=request.headers.get("origin")
+        if origin not in _LOCAL_ORIGINS and origin not in {"https://"+h for h in _PUBLIC_HOSTS}:
             return JSONResponse({"detail":"Cross-origin mutation denied"},status_code=403)
     res=await local_audit.audit_http(request,call_next,conn,"v55")
     res.headers["Cache-Control"]="no-store"
@@ -458,8 +466,8 @@ async def desk_stream(cid:str,req:Request,after:int=0):
 @app.api_route("/api/manage/{rest:path}",methods=["GET","POST"])
 async def management_proxy(rest:str,req:Request):
     who=actor(req,{"admin","lawyer"})
-    allowed=(req.method=="GET" and (rest in {"state","notifications","workspaces"} or re.fullmatch(r"cases/[a-f0-9]{32}/workspace",rest))) or (req.method=="POST" and (
-        rest in {"agents","cases","assistant/chat","assistant/message","assistant/team","assistant/notify"} or re.fullmatch(r"agents/[A-Za-z0-9_-]+/(?:configure|skills|grants)|cases/[a-f0-9]{32}/(?:command|plan|reply|revise)|notifications/[a-f0-9]{32}/read|assistant/actions/[a-f0-9]{32}/confirm",rest)))
+    allowed=(req.method=="GET" and (rest in {"state","notifications","workspaces","models/status"} or re.fullmatch(r"cases/[a-f0-9]{32}/workspace",rest))) or (req.method=="POST" and (
+        rest in {"agents","cases","assistant/chat","assistant/message","assistant/team","assistant/notify"} or re.fullmatch(r"agents/[A-Za-z0-9_-]+/(?:configure|skills|grants)|cases/[a-f0-9]{32}/(?:command|plan|reply|revise)|notifications/[a-f0-9]{32}/read|assistant/actions/[a-f0-9]{32}/confirm|models/[A-Za-z0-9_-]+/(?:policy|select)",rest)))
     if not allowed:raise HTTPException(404,"Không tìm thấy chức năng quản lý")
     if req.method=="POST" and (rest=="agents" or rest=="cases" or rest.startswith("agents/")) and who!="admin":
         raise HTTPException(403,"Chỉ Quản lý quản trị và cấp quyền nhân sự")
