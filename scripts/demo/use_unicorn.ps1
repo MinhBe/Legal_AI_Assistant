@@ -9,8 +9,8 @@ if (-not (Test-Path $keyFile)) { throw "Thiếu $keyFile (khoá chỉ nằm trê
 # Khoá chỉ đi vào biến môi trường của tiến trình, không in ra màn hình.
 $env:LAWVN_UNICORN_KEY = ([IO.File]::ReadAllText($keyFile)).Trim()
 [IO.File]::WriteAllText((Join-Path $repo 'data\demo\kaggle\serve.log'), "$Line`n")
-& (Join-Path $repo '.venv\Scripts\python.exe') -X utf8 (Join-Path $repo 'scripts\demo\kaggle_endpoint.py')
-if ($LASTEXITCODE) { throw 'Không đọc được dòng LAWVN_ENDPOINT hoặc dấu vân tay khoá không khớp.' }
+& (Join-Path $repo '.venv\Scripts\python.exe') -X utf8 (Join-Path $repo 'scripts\demo\kaggle_endpoint.py') --sync-neon
+if ($LASTEXITCODE) { throw 'Không cập nhật được cấu hình endpoint; xem thông báo trên.' }
 # Khởi động lại API 8011 để nhận khoá; tuyến: Kaggle Unicorn -> DAHL -> Space 1.7B.
 Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
   Where-Object { $_.CommandLine -match 'agentic_demo\.server.*8011' } |

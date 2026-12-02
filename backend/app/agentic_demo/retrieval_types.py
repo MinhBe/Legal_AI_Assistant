@@ -1,12 +1,14 @@
 """Tách kiểu dữ liệu và giao diện dense để dùng chung hai backend."""
+from __future__ import annotations
+
 import re
 import unicodedata
 from typing import TYPE_CHECKING, Literal, NotRequired, Protocol, TypedDict
 
-from langchain_core.documents import Document
-from langchain_core.embeddings import Embeddings
-
 if TYPE_CHECKING:
+    from langchain_core.documents import Document
+    from langchain_core.embeddings import Embeddings
+
     from .retriever import LocalE5
 
 Mode = Literal["dense", "bm25", "hybrid"]
@@ -19,7 +21,7 @@ class DenseStore(Protocol):
 
     def similarity_search_with_score(self, query: str, k: int) -> list[tuple[Document, float]]: ...
 
-    def verify_index(self, encoder: "LocalE5", expected_ids: set[str]) -> None: ...
+    def verify_index(self, encoder: LocalE5, expected_ids: set[str]) -> None: ...
 
 
 class Source(TypedDict):

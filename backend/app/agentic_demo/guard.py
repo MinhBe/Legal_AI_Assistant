@@ -1,6 +1,7 @@
 """Lọc câu hỏi trong máy để không gửi PII hoặc chỉ thị giả sang mô hình."""
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -43,7 +44,10 @@ def _fold(word: str) -> str:
 
 @lru_cache(maxsize=1)
 def _terms():
-    path = Path(__file__).resolve().parents[3] / "data/guard_terms.yaml"
+    here = Path(__file__).resolve()
+    bundled = here.parents[2] / 'cloud_data/guard_terms.yaml'
+    path = (bundled if os.getenv('LAWVN_RUNTIME') == 'cloud' and bundled.is_file()
+            else here.parents[3] / 'data/guard_terms.yaml')
     config = yaml.safe_load(path.read_text(encoding="utf-8"))
     return {action: [tuple(map(_fold, _WORD.findall(term))) for term in config[action]]
             for action in ("block", "mask")}
@@ -70,6 +74,8 @@ def _redact_terms(text: str) -> tuple[str, bool, bool]:
 def _keywords(text: str) -> list[str]:
     text = _PLACEHOLDER.sub(" ", text).lower()
     try:
+        if os.getenv('LAWVN_RUNTIME') == 'cloud':
+            return [word for word in _WORD.findall(text) if word not in _STOP]
         from underthesea import word_tokenize
 
         parts = word_tokenize(text)

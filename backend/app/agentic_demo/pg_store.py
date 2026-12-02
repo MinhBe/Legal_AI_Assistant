@@ -1,15 +1,17 @@
 """Lưu E5 trong schema demo riêng; chuyển khoảng cách cosine về điểm như Qdrant."""
+from __future__ import annotations
+
 import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from langchain_core.documents import Document
-
 from .retriever import BATCH_SIZE, COLLECTION
 
 if TYPE_CHECKING:
+    from langchain_core.documents import Document
+
     from .retrieval_types import Chunk
     from .retriever import LocalE5
 
@@ -70,36 +72,46 @@ class PgVectorStore:
         db = connect_pg()
         return cls(db, embedder), db.close
 
+    @staticmethod
+    def document(page_content, metadata):
+        from langchain_core.documents import Document
+
+        return Document(page_content=page_content, metadata=metadata)
+
     def similarity_search_with_score(self, query: str, k: int) -> list[tuple[Document, float]]:
         if k <= 0:
             return []
         vector = _vector(self.embeddings.embed_query(query))
         records = self.db.execute(DENSE_SQL, (vector, k)).fetchall()
-        return [(Document(page_content=text, metadata=payload), 1.0 - distance)
+        return [(self.document(page_content=text, metadata=payload), 1.0 - distance)
                 for text, payload, distance in records]
 
     def ids(self) -> set[str]:
         return {str(row[0]) for row in self.db.execute("SELECT chunk_id FROM agentic_demo.chunks")}
 
-    def verify_index(self, encoder: "LocalE5", expected_ids: set[str]) -> None:
+    def verify_index(self, encoder: LocalE5, expected_ids: set[str]) -> None:
+        with self.db.transaction():
+            self.db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            self.verify_snapshot(encoder, expected_ids)
+
+    def verify_snapshot(self, encoder: LocalE5, expected_ids: set[str]) -> None:
+        """Kiểm manifest trong snapshot do caller quản lý."""
         import psycopg
 
-        msg = "Index/manifest pgvector thiếu hoặc không khớp; chạy scripts/demo/index_pgvector.py."
+        msg = "Index/manifest pgvector thiếu hoặc không khớp với corpus và encoder."
         try:
-            with self.db.transaction():
-                self.db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-                row = self.db.execute("SELECT metadata FROM agentic_demo.index_manifest WHERE collection=%s",
-                                      (COLLECTION,)).fetchone()
-                manifest = row[0] if row else {}
-                signature = _signature(encoder, len(expected_ids))
-                if any(manifest.get(key) != v for key, v in signature.items()):
-                    raise RuntimeError(msg)
-                if datetime.fromisoformat(manifest["indexed_at"]).tzinfo is None or self.ids() != expected_ids:
-                    raise RuntimeError(msg)
+            row = self.db.execute("SELECT metadata FROM agentic_demo.index_manifest WHERE collection=%s",
+                                  (COLLECTION,)).fetchone()
+            manifest = row[0] if row else {}
+            signature = _signature(encoder, len(expected_ids))
+            if not expected_ids or any(manifest.get(key) != v for key, v in signature.items()):
+                raise RuntimeError(msg)
+            if datetime.fromisoformat(manifest["indexed_at"]).tzinfo is None or self.ids() != expected_ids:
+                raise RuntimeError(msg)
         except (psycopg.errors.UndefinedTable, AttributeError, KeyError, TypeError, ValueError):
             raise RuntimeError(msg) from None
 
-    def index(self, chunks: list["Chunk"]) -> int:
+    def index(self, chunks: list[Chunk]) -> int:
         expected = {row["chunk_id"] for row in chunks}
         if not expected or len(expected) != len(chunks):
             raise RuntimeError("Corpus trống hoặc trùng chunk_id.")

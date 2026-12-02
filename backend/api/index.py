@@ -7,6 +7,16 @@ giữ nguyên đường dẫn gốc — không thêm `/api` lần nữa, không 
 
 from __future__ import annotations
 
-from app.main import app
+import os
+import sys
+from pathlib import Path
+
+if os.getenv('LAWVN_RUNTIME') == 'cloud':
+    vendor = Path(__file__).resolve().parents[1] / 'cloud_vendor'
+    if vendor.is_dir():
+        sys.path.insert(0, str(vendor))
+    from app.v55_cloud import app
+else:
+    from app.main import app
 
 __all__ = ["app"]

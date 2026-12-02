@@ -1,5 +1,8 @@
 """Tìm kiếm staging bằng E5 + BM25; giải thích mỗi điểm và hạng dùng trong RRF."""
 
+from __future__ import annotations
+
+import gzip
 import hashlib
 import json
 import os
@@ -7,14 +10,22 @@ import unicodedata
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
-from langchain_core.documents import Document
-from langchain_core.embeddings import Embeddings
-from langchain_qdrant import QdrantVectorStore
-from langchain_qdrant.qdrant import QdrantVectorStoreError
-from qdrant_client import QdrantClient, models
 from rank_bm25 import BM25Okapi
+
+if TYPE_CHECKING:
+    from langchain_core.embeddings import Embeddings
+    from langchain_qdrant import QdrantVectorStore
+    from qdrant_client import QdrantClient
+
+try:
+    from langchain_core.embeddings import Embeddings as _EncoderBase
+except ModuleNotFoundError as exc:
+    if exc.name != 'langchain_core':
+        raise
+    _EncoderBase = object  # Cloud không cần adapter giao diện của LangChain.
 
 from .retrieval_types import Chunk, DenseStore, Hit, Mode, tokens
 from .temporal import mode_for, temporal_hit
@@ -27,35 +38,42 @@ MANIFEST_NAME = "INDEX_MANIFEST.json"
 BATCH_SIZE = 32
 
 
-class LocalE5(Embeddings):
+class LocalE5(_EncoderBase):
     """Dùng đúng artifact ONNX nội bộ, không tự tải model hoặc gọi API."""
 
     size = 384
 
-    def __init__(self) -> None:
-        self.artifact_hashes = self._artifact_hashes()
+    def __init__(self, model_dir: Path | None = None) -> None:
+        model_dir = MODEL_DIR if model_dir is None else model_dir
+        self.artifact_hashes = self._artifact_hashes(model_dir)
         try:
             import onnxruntime as ort
         except ModuleNotFoundError as exc:
             raise RuntimeError("Model E5 ONNX cần onnxruntime trong .venv; không tự cài runtime.") from exc
         from tokenizers import Tokenizer
 
-        self.tokenizer = Tokenizer.from_file(str(MODEL_DIR / "tokenizer.json"))
+        tokenizer_path = model_dir / 'tokenizer.json'
+        self.tokenizer = (Tokenizer.from_file(str(tokenizer_path)) if tokenizer_path.is_file()
+                          else Tokenizer.from_buffer(gzip.decompress(tokenizer_path.with_suffix('.json.gz').read_bytes())))
         self.tokenizer.enable_truncation(max_length=512)
         self.tokenizer.enable_padding(pad_id=self.tokenizer.token_to_id("<pad>"), pad_token="<pad>")
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
         options.inter_op_num_threads = 1
-        self.session = ort.InferenceSession(str(MODEL_DIR / "model.onnx"), sess_options=options,
-                                            providers=["CPUExecutionProvider"])
+        model_path = model_dir / 'model.onnx'
+        model = (str(model_path) if model_path.is_file()
+                 else gzip.decompress(model_path.with_suffix('.onnx.gz').read_bytes()))
+        self.session = ort.InferenceSession(model, sess_options=options, providers=['CPUExecutionProvider'])
 
     @staticmethod
-    def _artifact_hashes() -> dict[str, str]:
+    def _artifact_hashes(model_dir: Path | None = None) -> dict[str, str]:
+        model_dir = MODEL_DIR if model_dir is None else model_dir
         hashes = {}
         for name in ("model.onnx", "tokenizer.json"):
             try:
-                with (MODEL_DIR / name).open("rb") as stream:
-                    hashes[name] = hashlib.file_digest(stream, "sha256").hexdigest()
+                path = model_dir / name
+                with (path.open('rb') if path.is_file() else gzip.open(path.with_name(name + '.gz'), 'rb')) as stream:
+                    hashes[name] = hashlib.file_digest(stream, 'sha256').hexdigest()
             except OSError as exc:
                 raise RuntimeError(f"Không đọc được artifact E5 {name}.") from exc
         return hashes
@@ -90,6 +108,8 @@ def connect_qdrant() -> QdrantClient:
 
     Production dùng Qdrant server qua QDRANT_URL. Manifest không xác thực index local.
     """
+    from qdrant_client import QdrantClient
+
     url = os.getenv("QDRANT_URL")
     if url:
         return QdrantClient(url=url)
@@ -97,6 +117,10 @@ def connect_qdrant() -> QdrantClient:
 
 
 def make_store(client: QdrantClient, embedder: Embeddings, collection: str = COLLECTION) -> QdrantVectorStore:
+    from langchain_qdrant import QdrantVectorStore
+    from langchain_qdrant.qdrant import QdrantVectorStoreError
+    from qdrant_client import models
+
     if isinstance(embedder, LocalE5) and not client.collection_exists(collection):
         raise RuntimeError("Chưa có collection Qdrant; chạy lại scripts/demo/index_qdrant.py.")
     try:
@@ -155,6 +179,8 @@ def _verify_index(store: QdrantVectorStore, encoder: LocalE5, expected_ids: set[
 
 def upsert_chunks(store: QdrantVectorStore, chunks: Sequence[Chunk]) -> None:
     """Dùng chunk_id trực tiếp làm point ID để lần chạy lại ghi đè cùng điểm."""
+    from langchain_core.documents import Document
+
     for start in range(0, len(chunks), BATCH_SIZE):
         batch = chunks[start:start + BATCH_SIZE]
         docs = [Document(page_content=row["text"], metadata={k: v for k, v in row.items() if k != "text"})
@@ -181,10 +207,10 @@ class HybridRetriever:
             raise ValueError("rrf_k phải > 0.")
         self.chunks = {r["chunk_id"]: r for r in chunks}
         if store is not None and isinstance(encoder := store.embeddings, LocalE5):
-            if isinstance(store, QdrantVectorStore):
-                _verify_index(store, encoder, set(self.chunks))
-            else:
+            if hasattr(store, 'verify_index'):
                 store.verify_index(encoder, set(self.chunks))
+            else:
+                _verify_index(store, encoder, set(self.chunks))
         self.ids = sorted(self.chunks)
         self.store = store
         self.candidate_k = candidate_k

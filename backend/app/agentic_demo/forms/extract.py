@@ -9,8 +9,6 @@ from unicodedata import normalize
 from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from langchain_core.messages import HumanMessage, SystemMessage
-from langsmith import tracing_context
 
 from .content import UploadError, read_upload
 from .schema import TemplateEdit
@@ -27,6 +25,9 @@ SCHEMA_PROMPT = (
 
 
 def model_json(model_factory, prompt, payload):
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from langsmith import tracing_context
+
     # Không cho cấu hình tracing toàn cục gửi nội dung sang LangSmith.
     with tracing_context(enabled=False):
         reply = model_factory().invoke([SystemMessage(content=prompt),
@@ -168,6 +169,8 @@ def scan_upload(raw, filename, model_factory):
         raise UploadError('Không tìm thấy chỗ trống có thể điền như ……, ___ hoặc [ ].', 422)
     title = Path(filename).stem.strip()[:160] or 'Mẫu văn bản'
     try:
+        if model_factory is None:
+            raise ValueError('Dùng tên trường suy ra từ mẫu, không gọi LLM.')
         fields = model_json(model_factory, SCHEMA_PROMPT, candidates)
         proposed = TemplateEdit(title=title, fields=fields, approved=False)
         if [field.id for field in proposed.fields] != [candidate['id'] for candidate in candidates]:

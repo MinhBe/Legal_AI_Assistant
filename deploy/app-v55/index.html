@@ -391,6 +391,8 @@ window.addEventListener('resize',()=>{if(window.innerWidth>840)setDrawer(false)}
 setTheme(prefs.theme);
 try{const saved=JSON.parse(storage.getItem('lawvn-preferences')||'null');if(saved){const legacy=['anonymous','guest','guest_vip','user'].includes(saved.role)?'customer':saved.role;if(!roles.some(r=>r.id===legacy))throw Error('Invalid role');prefs.role=legacy;prefs.locale=['vi','en','zh'].includes(saved.locale)?saved.locale:'vi';prefs.features=Array.isArray(saved.features)?saved.features:[]}}catch(e){}
 if(storage.getItem('lawvn-onboarded')==='1')openApp();else setStep('welcome');
+// Local V5.5 inserts demoFetch; the static Vercel project uses signed sessions instead.
+if(typeof demoFetch==='undefined')import('/cloud-v55.js').catch(()=>{});
 </script>
 </body>
 </html>

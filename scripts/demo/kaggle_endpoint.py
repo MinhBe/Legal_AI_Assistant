@@ -29,7 +29,16 @@ def parse_endpoint(log: str, key: str) -> str:
     return url
 
 
-def main(log: Path, output: Path) -> int:
+def publish_neon(url: str) -> None:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'backend'))
+    from app.v55_cloud_rag import connect
+
+    with connect() as db:
+        db.execute('''INSERT INTO agentic_demo.runtime_config (key, value) VALUES ('unicorn_endpoint', %s)
+                      ON CONFLICT (key) DO UPDATE SET value=excluded.value''', (url,))
+
+
+def main(log: Path, output: Path, *, sync_neon: bool = False) -> int:
     key_env = os.getenv('DEMO_PRIMARY_LLM_KEY_ENV') or 'LAWVN_UNICORN_KEY'
     try:
         raw = log.read_bytes()
@@ -50,6 +59,14 @@ def main(log: Path, output: Path) -> int:
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 1
+    if sync_neon and os.getenv('NEON_DATABASE_URL'):
+        try:
+            publish_neon(url)
+        except Exception:  # noqa: BLE001 - không ghi thông tin kết nối DB.
+            print('Đã ghi cấu hình local, nhưng chưa đồng bộ runtime_config; kiểm tra kết nối/quyền Neon.',
+                  file=sys.stderr)
+            return 1
+        print('Đã đồng bộ endpoint Kaggle lên runtime_config.')
     print('Đã cập nhật cấu hình Kaggle (không chứa khóa).')
     return 0
 
@@ -58,5 +75,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', nargs='?', type=Path, default=DIRECTORY / 'serve.log')
     parser.add_argument('--output', type=Path, default=DIRECTORY / 'endpoint.env')
+    parser.add_argument('--sync-neon', action='store_true', help='Đồng bộ nếu có NEON_DATABASE_URL.')
     args = parser.parse_args()
-    raise SystemExit(main(args.log, args.output))
+    raise SystemExit(main(args.log, args.output, sync_neon=args.sync_neon))
