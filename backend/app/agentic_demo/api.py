@@ -6,7 +6,8 @@ import os
 from functools import cache
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, StringConstraints
 
 from app.auth.deps import current_user
@@ -16,6 +17,7 @@ from .diagnostics import Label, diagnose
 from .feedback import FeedbackStore, dataset_links, ensure_dataset, sync_event
 from .llm import ModelChoice
 from .obs import demo_client, trace_link
+from .upload_request import MULTIPART_SCHEMA
 
 router = APIRouter(prefix="/api/demo", tags=["agentic-demo"])
 
@@ -98,6 +100,68 @@ def chat(body: ChatBody, model: ModelChoice | None = None, user=Depends(chat_use
     choice = model or body.model
     args = (body.question, scope, body.thread_id, role)
     return _run(demo.chat, *args, choice) if choice else _run(demo.chat, *args)
+
+
+async def _media_chat(request, user, demo, kind):
+    from app.upload.extract import TooLarge, UnsupportedFile
+
+    from .ingest import EmptyInputError, Incoming
+    from .media import AUDIO_LIMIT, FILE_LIMIT, AudioInputError, MediaTypeError, audio_type, document_type
+    from .speech import AsrBusy
+    from .upload_request import read_upload
+
+    data, claimed, thread = await read_upload(request, AUDIO_LIMIT if kind == "audio" else FILE_LIMIT)
+    try:
+        check = audio_type if kind == "audio" else document_type
+        _, mime = await run_in_threadpool(check, data, claimed)
+        scope, role = _principal(user)
+        return await run_in_threadpool(demo.chat, Incoming(kind, data, mime), scope, thread, role)
+    except AsrBusy:
+        raise HTTPException(409, "ASR đang bận.") from None
+    except TooLarge:
+        raise HTTPException(413, "Tệp vượt giới hạn xử lý.") from None
+    except (MediaTypeError, UnsupportedFile):
+        raise HTTPException(415, "Định dạng hoặc MIME tệp không hợp lệ.") from None
+    except (AudioInputError, EmptyInputError) as exc:
+        raise HTTPException(422, str(exc)) from None
+    except Exception:  # noqa: BLE001 - không gửi chi tiết engine hay nội dung lên client.
+        raise HTTPException(503, "Chưa thể xử lý yêu cầu demo.") from None
+
+
+@router.post("/chat/audio", openapi_extra=MULTIPART_SCHEMA)
+async def chat_audio(request: Request, user=Depends(chat_user), demo=Depends(get_graphs)):
+    return await _media_chat(request, user, demo, "audio")
+
+
+@router.post("/chat/file", openapi_extra=MULTIPART_SCHEMA)
+async def chat_file(request: Request, user=Depends(chat_user), demo=Depends(get_graphs)):
+    return await _media_chat(request, user, demo, "file")
+
+
+async def _trace_role(user=Depends(chat_user)):
+    from .asr_trace import role_for_trace
+
+    token = role_for_trace.set(_principal(user)[1])
+    try:
+        yield
+    finally:
+        role_for_trace.reset(token)
+
+
+def _record_transcript(kind, text, info):
+    from .asr_trace import record_transcript
+
+    record_transcript(kind, text, info)
+
+
+# Bản serverless không mang package ASR cục bộ; không chặn khởi động app chính.
+try:
+    from lawvn_voice import create_router
+except ModuleNotFoundError as exc:
+    if exc.name != 'lawvn_voice':
+        raise
+else:
+    router.include_router(create_router(dependencies=[Depends(_trace_role)], on_transcript=_record_transcript))
 
 
 @router.post("/draft")

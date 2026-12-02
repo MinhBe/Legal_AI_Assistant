@@ -5,7 +5,9 @@ ffmpeg/ffprobe chạy bằng subprocess (không qua shell) để không có ch�
 
 from __future__ import annotations
 
+import io
 import subprocess
+import wave
 from pathlib import Path
 
 #: ffmpeg giải mã nhanh hơn thời lượng thật nhiều lần; 2x + 60 s là rộng rãi
@@ -51,3 +53,36 @@ def to_wav(src: Path) -> Path:
     if proc.returncode != 0 or not out.exists():
         raise ConversionError(f"ffmpeg lỗi: {proc.stderr.strip()[-300:]}")
     return out
+
+
+def bounded_wav(data: bytes, out: Path, *, container: str, max_seconds: int) -> float:
+    """Dùng PyAV khi không có ffmpeg CLI; chặn theo mẫu PCM thực, kể cả WebM không có duration."""
+    import av
+
+    limit = max_seconds * 16000
+    count = 0
+    try:
+        with av.open(io.BytesIO(data), format=container) as source, wave.open(str(out), "wb") as target:
+            if not source.streams.audio or source.streams.video:
+                raise ConversionError("Tệp phải chứa âm thanh, không kèm video.")
+            stream = source.streams.audio[0]
+            stream.codec_context.thread_count = 2
+            resample = av.AudioResampler(format="s16", layout="mono", rate=16000)
+            target.setparams((1, 2, 16000, 0, "NONE", ""))
+
+            def write(frames):
+                nonlocal count
+                for frame in frames:
+                    count += frame.samples
+                    if count > limit:
+                        raise ConversionError(f"Âm thanh vượt {max_seconds} giây.")
+                    target.writeframesraw(bytes(frame.planes[0])[:frame.samples * 2])
+
+            for frame in source.decode(stream):
+                write(resample.resample(frame))
+            write(resample.resample(None))
+    except (av.FFmpegError, ValueError, EOFError) as exc:
+        raise ConversionError("Không giải mã được âm thanh.") from exc
+    if not count:
+        raise ConversionError("Không có mẫu âm thanh.")
+    return count / 16000

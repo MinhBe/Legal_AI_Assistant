@@ -28,9 +28,9 @@ def token_usage():
     return dict.fromkeys(USAGE_KEYS)
 
 
-def graph_stream(graph, data, config, trace, live):
+def graph_stream(graph, data, config, trace, live, *, incoming=None):
     modes = ["values", "updates", "custom", "messages"] if live else ["values", "updates"]
-    for mode, update in graph.stream(data, config, context={"trace": trace}, stream_mode=modes):
+    for mode, update in graph.stream(data, config, context={"trace": trace, "incoming": incoming}, stream_mode=modes):
         if mode in {"values", "custom"}:
             yield mode, update
         elif mode == "messages":
@@ -75,6 +75,7 @@ class Trace:
     def __init__(self, store, kind):
         self.store = store
         self.id = uuid4().hex
+        self.remote = None
         self.started = datetime.now(UTC)
         self.row = {"trace_id": self.id, "kind": kind, "started_at": self.started.isoformat(), "spans": []}
 
@@ -108,6 +109,12 @@ class Trace:
                 elapsed = round((perf_counter() - tic) * 1000, 3)
                 self.row["spans"].append({"node": name, "input": request, "output": summary,
                                          "started_at": start.isoformat(), "ended_at": end, "elapsed_ms": elapsed})
+                if name in {"asr", "ocr"} and self.remote is not None:
+                    try:
+                        self.remote.span(name=name, start_time=start, end_time=datetime.fromisoformat(end),
+                                         metadata=summary)
+                    except Exception:  # noqa: BLE001 - JSON local vẫn là nguồn dự phòng.
+                        pass
                 if emit:
                     if name == "guard" and "action" in summary:
                         emit({"type": "guard", "node": name, **summary})
@@ -125,6 +132,8 @@ class Trace:
         if remote is not None:
             try:
                 remote.update(metadata={"status": status, "nodes": [
-                    {"node": s["node"], "elapsed_ms": s["elapsed_ms"], **s["output"]} for s in self.row["spans"]]})
+                    {"node": s["node"], "elapsed_ms": s["elapsed_ms"],
+                     **{k: v for k, v in s["output"].items() if k != "transcript_masked"}}
+                    for s in self.row["spans"]]})
             except Exception:  # noqa: BLE001 - JSON local đã lưu, Langfuse là best effort.
                 return

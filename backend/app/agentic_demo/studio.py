@@ -85,6 +85,10 @@ def _graph(kind, config):
                     scope = state.get("runner_scope", "")
                     scope = scope if re.fullmatch(r"[0-9a-f]{64}", scope) else "studio"
                     prepared = demo._input(question[:6000], scope)
+                    if kind == 'chat':
+                        from .lang import detect_language
+
+                        prepared['language'] = detect_language(prepared['masked'])
                     prepared["trace_id"] = trace.id if trace else uuid4().hex
                     if not question.strip() or len(question) > 6000:
                         prepared["guard_data"].update(action="block", reasons=["invalid_input"])

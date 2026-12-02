@@ -16,15 +16,16 @@ from langsmith import tracing_context
 
 from . import generation
 from .cache import DemoCache
-from .debug_data import question_key, rag_debug
+from .chat_nodes import ChatNodes
+from .debug_data import rag_debug
 from .draft_agent import DraftAgent
-from .generation import INSUFFICIENT, NOTICE, safe_markdown, verify
-from .guard import guard
-from .lc import LawRetriever, answer_chain, hit_from_doc, law_tools
-from .llm import ModelChoice, local_chat_model
+from .generation import safe_markdown
+from .ingest import Incoming, detect_node, guarded, ingest_input
+from .lc import LawRetriever, law_tools
+from .llm import ModelChoice
 from .obs import remote_run
-from .temporal import mode_for
-from .tracing import Trace, TraceStore, graph_stream, token_usage
+from .tracing import Trace, TraceStore, graph_stream
+from .translation import Translator
 
 BLOCKED = "Xin lỗi, mình không thể xử lý yêu cầu này. Bạn có thể hỏi lại về pháp luật lao động."
 MIN_RRF = 0.022  # Ngưỡng RRF, không phải xác suất đúng.
@@ -48,17 +49,22 @@ class State(TypedDict, total=False):
     candidate: dict
     trace_id: str
     question_key: str
+    source: dict
+    language: str
+    translated_query: str
 
 
 class RunContext(TypedDict):
     trace: Trace
+    incoming: Incoming | None
 
 
-class DemoGraphs:
+class DemoGraphs(ChatNodes):
     def __init__(self, retriever, llm, trace_dir: Path, *, cache=None, min_rrf=MIN_RRF, neighbors=None,
                  chat_checkpointer=None, draft_checkpointer=None, draft_llm=None):
         self.retriever, self.llm, self.min_rrf = retriever, llm, min_rrf
         self.law = LawRetriever(hybrid=retriever)
+        self.translator = Translator(llm)
         self.cache = cache if cache is not None else DemoCache()
         self.traces = TraceStore(trace_dir)
         self._locks = [Lock() for _ in range(32)]
@@ -85,37 +91,52 @@ class DemoGraphs:
         return graph
 
     def _chat_graph(self, checkpointer, *, builder=None):
-        graph = (builder or self._builder)({"guard": self._guard, "cache_lookup": self._lookup,
-                               "retrieve": self._retrieve, "answer": self._answer, "cache_write": self._write})
-        graph.add_edge(START, "guard")
-        def should_continue(state):
-            return not state.get("result")
-        graph.add_conditional_edges("guard", should_continue, {True: "cache_lookup", False: END})
-        graph.add_conditional_edges("cache_lookup", should_continue, {True: "retrieve", False: END})
+        nodes = {"guard": self._guard, "cache_lookup": self._lookup, "translate": self._translate,
+                 "retrieve": self._retrieve, "answer": self._answer, "cache_write": self._write}
+        if builder is None:
+            nodes["detect_lang"] = detect_node
+        graph = (builder or self._builder)(nodes)
+        if builder is None:
+            def ingest(state, runtime: Runtime[RunContext]):
+                trace = runtime.context["trace"]
+                return trace.wrap("ingest", lambda _: ingest_input(runtime.context["incoming"], trace),
+                                  runtime.stream_writer)(state)
+
+            graph.add_node("ingest", ingest)
+            graph.add_edge(START, "ingest")
+            graph.add_edge("ingest", "detect_lang")
+            graph.add_edge("detect_lang", "guard")
+        else:
+            graph.add_edge(START, "guard")
+        graph.add_conditional_edges("guard", lambda state: not state.get("result"),
+                                    {True: "cache_lookup", False: END})
+        graph.add_conditional_edges("cache_lookup", self._after_lookup,
+                                    {"retrieve": "retrieve", "translate": "translate", "end": END})
+        graph.add_edge("translate", "retrieve")
         graph.add_edge("retrieve", "answer")
         graph.add_edge("answer", "cache_write")
         graph.add_edge("cache_write", END)
         return graph.compile(checkpointer=checkpointer)
 
     @staticmethod
+    def _after_lookup(state):
+        if state.get("result"):
+            return "end"
+        return "translate" if state.get("language", "vi") != "vi" and state["query"] else "retrieve"
+
+    @staticmethod
     def _input(question, scope):
-        # Guard chạy tại biên trước callback/checkpoint; node guard ghi quyết định và rẽ nhánh.
-        decision = guard(question)
-        summary = {"action": decision.action, "reasons": decision.reasons, "keyword_count": len(decision.keywords),
-                   "tokens_before": decision.tokens_before, "tokens_after": decision.tokens_after,
-                   "guard_terms_lost": decision.guard_terms_lost, "token_counts_estimated": True}
-        # Không checkpoint danh tính người dùng; chỉ giữ băm để phân vùng cache/checkpoint.
-        return {"masked": decision.masked_text, "compact": decision.compact_query, "guard_data": summary,
-                "scope": sha256(scope.encode()).hexdigest(), "query": "", "contextual": False, "result": {},
-                "prepared_cache": None, "hits": [], "messages": [], "steps": 0,
-                "question_key": question_key(generation.sanitize(question))}
+        clean = guarded(question) if question is not None else {"masked": "", "compact": "", "guard_data": {}}
+        return {**clean, "scope": sha256(scope.encode()).hexdigest(), "query": "", "translated_query": "",
+                "language": "vi", "contextual": False, "result": {}, "prepared_cache": None,
+                "hits": [], "messages": [], "steps": 0}
 
     @staticmethod
     def thread_config(scope, thread_id):
         key = sha256(f"{scope}\0{thread_id}".encode()).hexdigest()
         return {"configurable": {"thread_id": key}}
 
-    def _events(self, graph, kind, data, scope, thread_id, role, live=False):
+    def _events(self, graph, kind, data, scope, thread_id, role, live=False, incoming=None):
         # Thread nội bộ phân vùng bằng principal, không dùng tên tài khoản trong telemetry.
         config = {**self.thread_config(scope, thread_id), "run_name": f"lawvn_{kind}"}
         key = config["configurable"]["thread_id"]
@@ -136,10 +157,11 @@ class DemoGraphs:
                 data = Command(resume={"approved": approved, "markdown": safe, "invalid_citations": invalid})
             remote, callbacks = remote_run(trace.id, kind, thread_id, role)
             config["callbacks"] = callbacks
+            trace.remote = remote
             status = "error"
             try:
                 state, pending = {}, None
-                for mode, update in graph_stream(graph, data, config, trace, live):
+                for mode, update in graph_stream(graph, data, config, trace, live, incoming=incoming):
                     if mode == "values":
                         state = update
                     elif mode == "interrupt":
@@ -149,6 +171,11 @@ class DemoGraphs:
                         yield update
                 result = pending or state["result"]
                 status = result["status"]
+                if kind == "chat":
+                    result = {**result, "source": state["source"], "guard": state["guard_data"],
+                              "language": state["language"]}
+                    if state["source"]["type"] == "audio":
+                        result["transcript"] = state["masked"]
                 if kind == "draft" and status == "blocked":
                     result = {"status": status, "markdown": result["answer"], "basis": []}
             finally:
@@ -159,8 +186,9 @@ class DemoGraphs:
         graph, kind = (self.draft_graph, "draft") if draft else (self.chat_graph, "chat")
         # Bản nháp mới luôn có thread riêng; tránh ghi đè một interrupt đang chờ.
         thread_id = uuid4().hex if draft else thread_id or uuid4().hex
-        data = {**self._input(question, scope), "model": model}
-        return self._events(graph, kind, data, scope, thread_id, role, live=live)
+        incoming = None if draft else question if isinstance(question, Incoming) else Incoming("text", question)
+        data = {**self._input(question if draft else None, scope), "model": model}
+        return self._events(graph, kind, data, scope, thread_id, role, live=live, incoming=incoming)
 
     @staticmethod
     def _result(events):
@@ -183,57 +211,13 @@ class DemoGraphs:
     def _guard(state):
         summary = state["guard_data"]
         if summary["action"] == "block":
-            return {"result": {"status": "blocked", "answer": BLOCKED, "citations": []}}, summary
+            answer = ('I cannot process this request. You can ask me about Vietnamese labour law.'
+                      if state.get('language') == 'en' else BLOCKED)
+            return {"result": {"status": "blocked", "answer": answer, "citations": []}}, summary
         compact, previous = state["compact"], state.get("previous_query", "")
         contextual = bool(previous and 0 < len(compact.split()) <= 20 and _FOLLOW_UP.search(state["masked"]))
         query = f"{previous} {compact}" if contextual else compact
         return {"query": query, "contextual": contextual}, {**summary, "used_history": contextual}
-
-    def _lookup(self, state):
-        if state.get("model"):
-            return {}, {"cache": "miss", "bypass": "model_override"}
-        if state["guard_data"]["action"] != "allow" or not state["query"] or state["contextual"]:
-            return {}, {"cache": "miss", "bypass": "masked_contextual_or_empty"}
-        policy, point = mode_for(state['query'])
-        prepared = self.cache.prepare(state['masked'], f'{state["scope"]}:{policy}:{point}')
-        found, candidate = self.cache.lookup(prepared)
-        if found:
-            source = found.pop('_basis_trace_id', None)
-            return {'result': found, 'previous_query': state['compact']}, {
-                'cache': 'hit', 'usage': token_usage(), 'basis_trace_id': source}
-        return {"prepared_cache": prepared}, {"cache": "miss", "semantic_candidate": candidate}
-
-    def _retrieve(self, state):
-        ranked = self.law.model_copy(update={'k': 50}).invoke(state['query'])
-        raw = [hit_from_doc(doc) for doc in ranked[:self.law.k]]
-        hits = generation.select_hits(raw, self.min_rrf)
-        return {'hits': hits}, {'min_rrf_score': self.min_rrf, 'hits': [
-            {key: h[key] for key in ('chunk_id', 'provision_ref', 'explain')} for h in raw],
-            'accepted': len(hits), 'top_k': self.law.k,
-            'ranked_chunk_ids': [doc.metadata['chunk_id'] for doc in ranked]}
-
-    def _answer(self, state):
-        verified, usage, reply = None, token_usage(), {}
-        if state["hits"]:
-            question = state["compact"]
-            if state["contextual"]:
-                question = f"{question}\nNgữ cảnh lượt trước: {state['previous_query']}"
-            model = local_chat_model(choice) if (choice := state.get("model")) else self.llm
-            reply, usage = answer_chain(model).invoke(generation.rag_input(question, state["hits"]))
-            verified = verify(reply, state["hits"], self.retriever.chunks)
-        result = ({"status": "ok", "answer": verified[0], "citations": verified[1], "notice": NOTICE}
-                  if verified else {"status": "insufficient_basis", "answer": INSUFFICIENT, "citations": []})
-        updates = {"result": result}
-        if verified and not state["contextual"]:
-            updates["previous_query"] = state["compact"]
-        return updates, {'status': result['status'], 'citations': result['citations'], 'usage': usage,
-                         'citations_outside_basis': generation.citations_outside_basis(reply, state['hits'])}
-
-    def _write(self, state):
-        if state.get("prepared_cache") and state["result"]["status"] == "ok":
-            self.cache.write(state['prepared_cache'], {**state['result'], '_basis_trace_id': state.get('trace_id')})
-            return {}, {"cache": "write"}
-        return {}, {"cache": "miss", "write_skipped": True}
 
     def rag_debug(self, question):
         return rag_debug(self, question)

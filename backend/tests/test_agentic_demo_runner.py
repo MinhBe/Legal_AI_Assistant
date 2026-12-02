@@ -22,7 +22,7 @@ def client(demo, monkeypatch):  # noqa: F811
 
     with monkeypatch.context() as patch:
         patch.setitem(app.dependency_overrides, get_graphs, lambda: demo[0])
-        with TestClient(app, client=("127.0.0.1", 50000)) as test_client:
+        with TestClient(app, base_url="http://localhost", client=("127.0.0.1", 50000)) as test_client:
             yield test_client
 
 
@@ -35,7 +35,7 @@ def events(client, q, mode="chat", **params):
 def test_chat_events_and_history(client):
     private = "demo@example.com"
     rows = events(client, f"{QUESTION} {private}")
-    nodes = ["guard", "cache_lookup", "retrieve", "answer", "cache_write"]
+    nodes = ["ingest", "detect_lang", "guard", "cache_lookup", "retrieve", "answer", "cache_write"]
     assert [(e["type"], e["node"]) for e in rows if e["type"] in {"node_start", "node_end"}] == [
         (phase, node) for node in nodes for phase in ("node_start", "node_end")]
     assert all(e["elapsed_ms"] >= 0 for e in rows if e["type"] == "node_end")

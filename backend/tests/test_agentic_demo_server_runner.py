@@ -65,7 +65,7 @@ def proxy(monkeypatch):
             yield c
 
     monkeypatch.setitem(app.dependency_overrides, server_runner.sdk, sdk)
-    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+    with TestClient(app, base_url="http://localhost", client=("127.0.0.1", 50000)) as client:
         yield client, threads, requests
 
 
