@@ -44,8 +44,9 @@ def _asr_engine():
         raise RuntimeError('Thiếu ASR_MODEL_REPO.')
     if os.getenv('ASR_MODEL_DIR') and not Path(model).is_dir():
         raise RuntimeError('Không tìm thấy thư mục model ASR.')
-    return WhisperModel(model, device='cpu', compute_type='int8', cpu_threads=2,
-                        num_workers=1, use_auth_token=os.getenv('HF_TOKEN') or False)
+    device = os.getenv('ASR_DEVICE', 'cpu')
+    return WhisperModel(model, device=device, compute_type='int8_float16' if device == 'cuda' else 'int8',
+                        cpu_threads=2, num_workers=1, use_auth_token=os.getenv('HF_TOKEN') or False)
 
 
 def transcribe(data, suffix):
@@ -71,7 +72,7 @@ def transcribe(data, suffix):
     return ' '.join(part.text.strip() for part in segments).strip(), duration
 
 
-def _authorize(request):
+def authorize(request):
     key = os.getenv('MEDIA_API_KEY')
     if not key:
         raise HTTPException(503, 'Dịch vụ media chưa cấu hình.')
@@ -122,7 +123,7 @@ def _busy():
 
 
 async def _process(request, limit, formats, work):
-    _authorize(request)
+    authorize(request)
     admitted, worker = request.app.state.admitted, request.app.state.worker
     if admitted.locked():
         raise _busy()

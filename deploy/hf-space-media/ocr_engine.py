@@ -1,6 +1,8 @@
-"""PP-OCRv5 + VietOCR ONNX CPU, trích từ backend/app/agentic_demo/ocr.py."""
+"""PP-OCRv5 + VietOCR ONNX, trích từ backend/app/agentic_demo/ocr.py."""
 import io
 import json
+import logging
+import os
 from functools import cache
 from math import ceil
 from pathlib import Path
@@ -105,11 +107,28 @@ def _engine():
     options.inter_op_num_threads = 1
     artifact(REC, 'vgg_encoder.onnx.data')
 
-    def session(name):
-        return ort.InferenceSession(artifact(REC, name), options, providers=['CPUExecutionProvider'])
+    cpu, cuda = 'CPUExecutionProvider', 'CUDAExecutionProvider'
+    use_cuda = os.getenv('OCR_DEVICE') == 'cuda'
+    models = [artifact(REC, name) for name in ('vgg_encoder.onnx', 'vgg_decoder.onnx')]
 
+    def sessions(providers):
+        return [ort.InferenceSession(path, options, providers=providers) for path in models]
+
+    pair = None
+    if use_cuda and cuda in ort.get_available_providers():
+        try:
+            ort.preload_dlls(directory='')  # use the CUDA 12/cuDNN 9 wheels, not Kaggle's torch ABI
+            candidate = sessions([cuda, cpu])
+            if all(cuda in session.get_providers() for session in candidate):
+                pair = candidate
+        except Exception as exc:  # noqa: BLE001 — fall back without leaking SDK diagnostics
+            logging.getLogger('uvicorn.error').warning('LAWVN_OCR_CUDA_UNAVAILABLE %s', type(exc).__name__)
+    if pair is None:
+        pair = sessions([cpu])
+    if use_cuda:
+        logging.getLogger('uvicorn.error').info('LAWVN_OCR_PROVIDER %s', pair[0].get_providers()[0])
     vocab = json.loads(Path(artifact(REC, 'vocab.json')).read_text(encoding='utf-8'))
-    return _VietOCR(detector, session('vgg_encoder.onnx'), session('vgg_decoder.onnx'), vocab)
+    return _VietOCR(detector, *pair, vocab)
 
 
 def _read_pdf(data):

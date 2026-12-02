@@ -31,7 +31,8 @@ agent soạn thảo có thể có nhiều lượt gọi công cụ và vẫn yê
 | `DEMO_FALLBACK_ONLY` | `true` để bỏ qua cả Kaggle và DAHL khi đo Space; tắt hoặc bỏ biến để dùng thứ tự mặc định |
 
 Khởi động lại backend khi đổi biến môi trường. Riêng file URL tunnel được đọc lại ở mỗi lần gọi LLM;
-`GET /health` nhớ cả thành công và thất bại 60 giây theo URL (timeout dò 3 giây). Nếu không cấu hình Space thì bỏ nấc đó;
+`GET /health` gửi khoá Unicorn, nhớ kết quả 30 giây theo URL và khoá (timeout 3 giây); gateway K2 báo riêng
+`llm`, `asr`, `ocr`, nên media chưa sẵn sàng không chặn tuyến LLM. Nếu không cấu hình Space thì bỏ nấc đó;
 cấu hình Space dở dang vẫn bị báo lỗi. Muốn Ollama, dùng `DEMO_LLM_LOCAL_ONLY=true` hoặc override developer;
 Ollama không nằm trong chuỗi cloud.
 
@@ -39,7 +40,8 @@ Trace JSON và Langfuse ghi route cuối của node `answer`/`agent` bằng `llm
 và `llm_route_reason` (ví dụ `primary_healthy`, `kaggle_unicorn:unhealthy`, `kaggle_unicorn:timeout;dahl:503`).
 Các span provider vẫn có `llm_fallback_reason` của H1 khi chuyển từ DAHL sang Space.
 Không thêm các trường vào kết quả pháp lý. Unicorn/Space dùng request LLM không stream; Cloudflare Quick Tunnel không hỗ trợ SSE.
-Demo vẫn stream sự kiện node. Server Unicorn tắt thinking và tách reasoning; backend dùng thêm `strip_think` trên nội dung trả về.
+Gateway K2 chuyển tiếp từng chunk SSE trên loopback, nhưng không dùng SSE qua Quick Tunnel. Demo vẫn stream sự kiện node.
+Server Unicorn tắt thinking và tách reasoning; backend dùng thêm `strip_think` trên nội dung trả về.
 
 ## Bật lại Kaggle trước buổi phỏng vấn (3 lệnh)
 
@@ -56,10 +58,24 @@ kaggle kernels logs minhart/lawvn-unicorn-serve --follow | Tee-Object -FilePath 
 .venv/Scripts/python.exe scripts/demo/kaggle_endpoint.py
 ```
 
-Dừng **chỉ lệnh đọc log** bằng Ctrl+C sau khi `LAWVN_ENDPOINT` xuất hiện. Notebook in fingerprint 8 ký tự, **không** in khóa.
-Lệnh 3 xác thực fingerprint bằng biến môi trường rồi ghi URL/model vào `data/demo/kaggle/endpoint.env` (không chứa khóa).
+Dừng **chỉ lệnh đọc log** bằng Ctrl+C sau khi `LAWVN_ENDPOINT ... features=llm,asr,ocr` xuất hiện.
+Notebook in fingerprint 8 ký tự, **không** in khóa. Lệnh 3 xác thực fingerprint bằng biến môi trường rồi ghi URL/model
+vào `data/demo/kaggle/endpoint.env` (không chứa khóa). Với Vercel/P1 dùng thêm `--sync-neon` khi đã cấu hình Neon
+để cập nhật cùng URL cho LLM và ASR/OCR trong `agentic_demo.runtime_config`.
 Không đặt override URL cũ khi dùng cơ chế này. Bỏ `DEMO_FALLBACK_ONLY`, `DEMO_LLM_LOCAL_ONLY` và override model khi thử Kaggle.
-Kiểm `LAWVN_BENCH` và một trace `llm_route=kaggle_unicorn` trước khi bắt đầu; nếu không lên, kiểm trace lý do rồi dùng DAHL/Space.
+Gateway `127.0.0.1:8080` là đích duy nhất của tunnel; llama-server nghe riêng ở `127.0.0.1:8001`.
+Gateway dùng cùng một Bearer cho `/v1/*`, `/asr`, `/ocr` và `/health`. Trước khi mở tunnel, notebook đo lần gọi đầu
+cho từng tính năng (`LAWVN_BENCH feature=...`, latency và VRAM GPU 0 lấy mẫu mỗi 0,2 giây): một câu LLM,
+WAV tone 440 Hz dài 1 giây (chỉ smoke ASR, không đo độ chính xác), và ảnh PIL có dòng chữ tiếng Việt (chỉ smoke OCR).
+Media có thể tính cả thời gian tải/nạp model. Kiểm ba dòng benchmark và một trace `llm_route=kaggle_unicorn`
+trước khi bắt đầu; nếu không lên, kiểm trace lý do rồi dùng DAHL/Space.
+
+Notebook tự đóng gói `llama-server`, các `.so` của lần build và manifest tại `/kaggle/working/llama-bin/`.
+K2 không thêm self-mount vào `kernel_sources` vì chưa xác minh Kaggle hỗ trợ; mặc định vẫn build.
+Nếu gắn output trước bằng nguồn input riêng đã được duyệt (ví dụ dataset private giữ nguyên thư mục `llama-bin/`),
+notebook chỉ tái dùng khi revision, cờ build, `nvcc --version`, SHA-256 từng file và kết quả `llama-server --version` khớp.
+Xem `LAWVN_LLAMA_BUILD built|reused`; CUDA hệ thống vẫn do image cung cấp. Chỉ mount artifact tin cậy: manifest không phải chữ ký.
+Sau khi sửa module nguồn, chạy `python deploy/kaggle-unicorn/sync_notebook.py` để nhúng lại trước khi upload notebook.
 
 [Kaggle Notebooks](https://www.kaggle.com/docs/notebooks) không phải hosting: phiên GPU khoảng **≤12 giờ**,
 GPU quota thường khoảng **30 giờ/tuần** (ước tính; xem quota thực tế của `minhart`). Notebook tự dừng sau khoảng 11,5 giờ

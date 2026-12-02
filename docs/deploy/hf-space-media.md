@@ -1,9 +1,26 @@
-# Bàn giao HF Space Media cho Claude và P1
+# Triển khai media: Kaggle Unicorn hoặc HF Space
+
+Docker Space trên tài khoản HF cá nhân cần gói PRO. Nếu không có PRO, dùng [gateway Kaggle
+Unicorn (K2)](../interview-demo/llm-routing.md#bật-lại-kaggle-trước-buổi-phỏng-vấn-3-lệnh).
+Gateway phục vụ cả LLM, ASR và OCR qua cùng tunnel và `LAWVN_UNICORN_KEY` (chỉ phía server).
+PhoWhisper dùng CTranslate2 CUDA `int8_float16` với model public `minhbe/phowhisper-small-ct2`;
+VietOCR dùng ONNX Runtime CUDA cho nhận dạng, fallback CPU nếu provider không khởi tạo được.
+Detector PP-OCRv5 vẫn chạy CPU. Kiểm `LAWVN_OCR_PROVIDER` để biết provider thực tế.
+
+**Chọn Kaggle ở backend:** bỏ `MEDIA_SPACE_URL` (và không cần `MEDIA_API_KEY` riêng). Client
+đọc cùng toạ độ với Unicorn: override `DEMO_PRIMARY_LLM_URL` hoặc file `endpoint.env` ở local;
+Vercel/P1 dùng `runtime_config.unicorn_endpoint` nếu không có override/file. Cấp
+`LAWVN_UNICORN_KEY` và cấu hình Neon tại Vercel/P1; chạy lệnh nhập log với `--sync-neon`
+sau mỗi lần tunnel đổi. Client bỏ `/v1` để gọi `/asr` và `/ocr`. Nếu đặt `MEDIA_SPACE_URL`,
+client chọn Space và chỉ dùng `MEDIA_API_KEY`, không gửi lại tệp sang Kaggle khi có lỗi.
+Không gửi hồ sơ thật tới tunnel demo.
+
+## Phương án HF Space (S1)
 
 S1 chỉ chuẩn bị mã và đo local. **Chỉ Claude chạy các bước tạo repo/đặt secret/upload sau khi
 được duyệt**. Xác nhận quyền phân phối model PhoWhisper đã chuyển đổi trước khi upload.
 
-## 1. Chuẩn bị model và quyền
+### 1. Chuẩn bị model và quyền
 
 - Dùng `E:\LawVN-Lab\models\phowhisper-small-ct2` đã có. Nếu chưa có, chạy PowerShell từ thư
   mục gốc monorepo: `./scripts/demo/convert_phowhisper.ps1 -Size small`. Đầu ra là CTranslate2
@@ -13,7 +30,7 @@ S1 chỉ chuẩn bị mã và đo local. **Chỉ Claude chạy các bước tạ
   nhiên đủ mạnh (ít nhất 32 byte ngẫu nhiên, biểu diễn ASCII không có khoảng trắng), lưu trong
   kho secret; dùng cùng giá trị cho `MEDIA_API_KEY` trên Space và Vercel.
 
-## 2. Claude: tạo repo và upload bằng Hugging Face Hub SDK
+### 2. Claude: tạo repo và upload bằng Hugging Face Hub SDK
 
 Từ thư mục gốc monorepo, cài SDK (`python -m pip install huggingface-hub==2.5.0`). Chạy
 `python` trong terminal tương tác rồi nhập đoạn sau (hoặc lưu đoạn này thành script cục bộ để
@@ -54,7 +71,7 @@ Sau khi build: lấy URL ứng dụng `https://<space-subdomain>.hf.space` (khô
 với khoá trả `200` cho cả WAV mẫu lẫn ảnh mẫu; đo lần đầu và lần đã nạp model. Không gửi hồ sơ
 thật trong smoke test. Đọc log build/runtime nếu lỗi, không in headers hay giá trị secret.
 
-## 3. P1 / Vercel
+### 3. P1 / Vercel
 
 - Đặt biến **chỉ phía server**, đúng môi trường Preview/Production: `MEDIA_SPACE_URL` là URL
   `https://…hf.space` ở trên, `MEDIA_API_KEY` là khoá dùng chung; redeploy. Không đặt tiền tố

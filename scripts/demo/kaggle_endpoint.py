@@ -11,7 +11,7 @@ from pathlib import Path
 DIRECTORY = Path(__file__).resolve().parents[2] / 'data/demo/kaggle'
 ANNOUNCEMENT = re.compile(
     r'\bLAWVN_ENDPOINT url=(https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com) '
-    r'key_sha256=([0-9a-f]{8})[ \t]*$', re.MULTILINE,
+    r'key_sha256=([0-9a-f]{8})(?: features=llm,asr,ocr)?[ \t]*$', re.MULTILINE,
 )
 
 

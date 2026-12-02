@@ -1,12 +1,19 @@
+import sys
+from types import ModuleType
+
 import httpx
 import pytest
-from app.agentic_demo import media_remote
+from app.agentic_demo import llm_routing, media_remote
 
 
 @pytest.fixture(autouse=True)
-def configure(monkeypatch):
+def configure(monkeypatch, tmp_path):
     monkeypatch.setenv('MEDIA_SPACE_URL', 'https://stub.hf.space/')
     monkeypatch.setenv('MEDIA_API_KEY', 'stub-key')
+    for name in ('DEMO_PRIMARY_LLM_URL', 'DEMO_PRIMARY_LLM_KEY_ENV', 'NEON_DATABASE_URL'):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(llm_routing, 'ENDPOINT_FILE', tmp_path / 'endpoint.conf')
+    return llm_routing.ENDPOINT_FILE
 
 
 def stub(monkeypatch, handler):
@@ -32,6 +39,40 @@ def test_success(monkeypatch, method, route, filename, metadata):
 
     stub(monkeypatch, handle)
     assert getattr(media_remote, method)(b'sample', filename) == ('tiếng Việt', metadata)
+
+
+@pytest.mark.parametrize('source', ['local', 'runtime'])
+def test_kaggle_uses_shared_endpoint_and_key(monkeypatch, configure, source):
+    monkeypatch.delenv('MEDIA_SPACE_URL')
+    monkeypatch.setenv('LAWVN_UNICORN_KEY', 'stub-unicorn')
+    if source == 'local':
+        configure.write_text('DEMO_PRIMARY_LLM_URL=https://first.trycloudflare.com/v1\n', encoding='ascii')
+
+        def rotate():
+            configure.write_text('DEMO_PRIMARY_LLM_URL=https://next.trycloudflare.com/v1\n', encoding='ascii')
+    else:
+        monkeypatch.setenv('NEON_DATABASE_URL', 'stub-no-db-access')
+        cloud = ModuleType('app.v55_cloud_llm')
+        cloud.unicorn_endpoint = lambda: 'https://first.trycloudflare.com/v1'
+        monkeypatch.setitem(sys.modules, cloud.__name__, cloud)
+
+        def rotate():
+            cloud.unicorn_endpoint = lambda: 'https://next.trycloudflare.com/v1'
+
+    seen = []
+
+    def handle(request):
+        assert request.headers['Authorization'] == 'Bearer stub-unicorn'
+        seen.append(str(request.url))
+        if request.url.path == '/asr':
+            return httpx.Response(200, json={'text': 'tiếng Việt', 'duration_seconds': 1.25})
+        return httpx.Response(200, json={'text': 'hợp đồng', 'pages': 1})
+
+    stub(monkeypatch, handle)
+    assert media_remote.transcribe(b'sample', 'mau.wav') == ('tiếng Việt', {'duration_seconds': 1.25})
+    rotate()
+    assert media_remote.read_document(b'sample', 'scan.pdf') == ('hợp đồng', {'pages': 1})
+    assert seen == ['https://first.trycloudflare.com/asr', 'https://next.trycloudflare.com/ocr']
 
 
 @pytest.mark.parametrize(('upstream', 'expected', 'message'), [

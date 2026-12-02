@@ -28,12 +28,14 @@ def clean(monkeypatch, tmp_path):
     monkeypatch.setattr(routing, '_health_entry', None)
 
 
-def test_parse_and_load_endpoint(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize('features', ['', ' features=llm,asr,ocr'])
+def test_parse_and_load_endpoint(monkeypatch, tmp_path, capsys, features):
     key = 'a1' * 32  # synthetic fixture
     monkeypatch.setenv('LAWVN_UNICORN_KEY', key)
     fingerprint = hashlib.sha256(key.encode()).hexdigest()[:8]
     log = tmp_path / 'serve.log'
     line = f'312.6s 42 LAWVN_ENDPOINT url=https://demo.trycloudflare.com key_sha256={fingerprint}'
+    line += features
     log.write_text('startup\n' + line + '\n', encoding='utf-16')
     assert cli.main(log, routing.ENDPOINT_FILE) == 0
     assert key not in capsys.readouterr().out
@@ -51,11 +53,13 @@ def test_health_cache_includes_failure(monkeypatch):
     now = [0]
     calls = []
     monkeypatch.setattr(routing, 'monotonic', lambda: now[0])
+    monkeypatch.setenv('LAWVN_UNICORN_KEY', 'stub')
 
     def get(url, **kwargs):
         calls.append(url)
-        assert kwargs == {'timeout': 3, 'follow_redirects': False}
-        return httpx.Response(503 if len(calls) == 1 else 200, json={'status': 'ok'})
+        assert kwargs == {'timeout': 3, 'follow_redirects': False, 'trust_env': False,
+                          'headers': {'Authorization': 'Bearer stub'}}
+        return httpx.Response(503 if len(calls) == 1 else 200, json={'status': 'degraded', 'llm': 'ok'})
 
     monkeypatch.setattr(routing.httpx, 'get', get)
     url = 'https://demo.trycloudflare.com/v1'

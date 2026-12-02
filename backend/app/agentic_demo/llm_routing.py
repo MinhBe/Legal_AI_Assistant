@@ -1,5 +1,6 @@
 """Kaggle endpoint selection: read generated coordinates, never read a key file."""
 import asyncio
+import hashlib
 import os
 import re
 from pathlib import Path
@@ -70,18 +71,22 @@ def primary_endpoint():
 
 
 def primary_healthy(base_url):
-    # Cache cả thất bại, theo URL; phiên tunnel mới không dùng health cache cũ.
+    key = os.getenv(os.getenv('DEMO_PRIMARY_LLM_KEY_ENV') or 'LAWVN_UNICORN_KEY', '').strip()
+    identity = (base_url, hashlib.sha256(key.encode()).digest())
+    headers = {'Authorization': f'Bearer {key}'} if key else {}
     global _health_entry
     with _health_lock:
-        if _health_entry and _health_entry[0] == base_url and monotonic() < _health_entry[1]:
+        if _health_entry and _health_entry[0] == identity and monotonic() < _health_entry[1]:
             return _health_entry[2]
         try:
-            response = httpx.get(base_url.removesuffix('/v1') + '/health', timeout=3, follow_redirects=False)
+            response = httpx.get(base_url.removesuffix('/v1') + '/health', headers=headers,
+                                 timeout=3, follow_redirects=False, trust_env=False)
             data = response.json() if response.status_code == 200 else None
-            ok = isinstance(data, dict) and data.get('status') == 'ok'
-        except (httpx.HTTPError, ValueError):
+            # New gateway may be degraded for media while LLM is ready; retain legacy health support.
+            ok = isinstance(data, dict) and data.get('llm', data.get('status')) == 'ok'
+        except (httpx.HTTPError, ValueError, UnicodeError):
             ok = False
-        _health_entry = (base_url, monotonic() + 30, ok)
+        _health_entry = (identity, monotonic() + 30, ok)
         return ok
 
 
