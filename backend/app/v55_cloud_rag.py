@@ -22,8 +22,9 @@ def connect():
         return psycopg.connect(url, autocommit=True, connect_timeout=4,
                                options='-c search_path=pg_catalog,public -c hnsw.ef_search=100 '
                                        '-c statement_timeout=6000')
-    except (psycopg.Error, ValueError):
-        raise RuntimeError('Không kết nối được cơ sở dữ liệu cloud.') from None
+    except (psycopg.Error, ValueError) as exc:
+        # Preserve the exception type for sanitized logging (never log exception text or traceback).
+        raise RuntimeError('Không kết nối được cơ sở dữ liệu cloud.') from exc
 
 
 @lru_cache(maxsize=1)

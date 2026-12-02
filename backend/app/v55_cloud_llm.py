@@ -1,6 +1,7 @@
 """Unicorn (tunnel đã kiểm) → GLM → MiniMax; DeepSeek chỉ qua DAHL."""
 import asyncio
 import os
+import secrets
 import re
 from functools import lru_cache
 from time import monotonic
@@ -52,27 +53,33 @@ class ProviderUnavailable(RuntimeError):
 async def complete(messages, requested, endpoint):
     candidates = []
     if requested == ModelId.UNICORN and endpoint and (key := os.getenv('LAWVN_UNICORN_KEY')):
-        candidates.append((ModelId.UNICORN, endpoint, UNICORN_WIRE, key, 10))
-    chain = {ModelId.UNICORN: (ModelId.GLM, ModelId.MINIMAX),
-             ModelId.GLM: (ModelId.GLM, ModelId.MINIMAX),
+        candidates.append((ModelId.UNICORN, endpoint, UNICORN_WIRE, key, 25))
+    # GLM free hay 429 (hết suất) nên rơi tiếp DeepSeek/MiniMax qua DAHL; MiniMax suy luận chậm (~30 s).
+    chain = {ModelId.UNICORN: (ModelId.GLM, ModelId.DEEPSEEK, ModelId.MINIMAX),
+             ModelId.GLM: (ModelId.GLM, ModelId.DEEPSEEK, ModelId.MINIMAX),
              ModelId.DEEPSEEK: (ModelId.DEEPSEEK, ModelId.GLM, ModelId.MINIMAX),
-             ModelId.MINIMAX: (ModelId.MINIMAX,)}[requested]
+             ModelId.MINIMAX: (ModelId.MINIMAX, ModelId.DEEPSEEK)}[requested]
     keys = dahl_keys()
     if keys:
-        candidates.extend((m, DAHL_BASE, DAHL_MODELS[m], keys[i % len(keys)], 11)
+        start = secrets.randbelow(len(keys))
+        candidates.extend((m, DAHL_BASE, DAHL_MODELS[m], keys[(start + i) % len(keys)], 40)
                           for i, m in enumerate(chain))
-    async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
+    # httpx mặc định timeout 5 s: quá ngắn cho câu trả lời RAG, để asyncio.timeout(deadline) quyết định.
+    async with httpx.AsyncClient(trust_env=False, follow_redirects=False,
+                                 timeout=httpx.Timeout(60.0, connect=8.0)) as client:
         for model, base, wire, key, deadline in candidates:
             try:
                 async with asyncio.timeout(deadline):
                     response = await client.post(base + '/chat/completions',
                         headers={'Authorization': f'Bearer {key}'},
                         json={'model': wire, 'messages': messages, 'stream': False,
-                              'max_tokens': 2048, 'temperature': 0.1})
+                              'max_tokens': 4096, 'temperature': 0.1, 'reasoning_effort': 'low'})
                     response.raise_for_status()
                     reply = response.json()['choices'][0]['message']['content']
                     if isinstance(reply, str) and reply.strip():
                         return reply, model
-            except (TimeoutError, httpx.HTTPError, KeyError, TypeError, ValueError, IndexError):
+            except (TimeoutError, httpx.HTTPError, KeyError, TypeError, ValueError, IndexError) as exc:
+                status = getattr(getattr(exc, 'response', None), 'status_code', None)
+                print(f'llm_fallback model={model.value} error={type(exc).__name__} status={status}', flush=True)
                 continue
     raise ProviderUnavailable('Tuyến trả lời đang bận hoặc chưa cấu hình.')

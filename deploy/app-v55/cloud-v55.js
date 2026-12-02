@@ -8,6 +8,8 @@ Object.assign(rolePages, {customer: [chatPage, graphPage], lawyer: [chatPage, fo
   admin: [chatPage, formsPage, graphPage], dev: [chatPage, graphPage]});
 for (const role of Object.keys(roleDefault)) roleDefault[role] = 'chat';
 let session = null;
+let publicDemo = false;
+const demoNotice = 'Bản demo công khai — dữ liệu tự xoá sau 24 giờ, không nhập thông tin thật';
 let modelPicker;
 let sending = false;
 
@@ -19,7 +21,7 @@ const button = (text, handler) => {
 async function call(path, options) {
   const res = await fetch(path, {cache: 'no-store', ...options});
   if (!res.ok) {
-    if (res.status === 401 && session) loginScreen('Phiên đã hết hạn; vui lòng đăng nhập lại.');
+    if (res.status === 401 && session) (session.public_demo ? enterDemo(session.role) : loginScreen('Phiên đã hết hạn; vui lòng đăng nhập lại.'));
     const payload = await res.json().catch(() => null);
     throw new Error(typeof payload?.detail === 'string' ? payload.detail : 'Dịch vụ tạm thời không khả dụng.');
   }
@@ -27,10 +29,33 @@ async function call(path, options) {
 }
 const post = (path, data) => call(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
 
+const banner = el('p', demoNotice);
+banner.className = 'cloud-demo-notice hide';
+document.querySelector('#app .topbar').after(banner);
+function showPublicDemo() {
+  banner.classList.toggle('hide', !publicDemo);
+  const area = $('cloudDemoEntry');
+  if (!area || !publicDemo || area.hasChildNodes()) return;
+  const status = el('p'); status.setAttribute('role', 'status');
+  const roles = [['Người dùng', 'customer'], ['Luật sư', 'lawyer'], ['Admin', 'admin'], ['Developer', 'dev']];
+  const buttons = roles.map(([label, role]) => button(label, async () => {
+    const submit = area.parentElement.querySelector('[type=submit]');
+    if (submit.disabled) return;
+    for (const control of [...buttons, submit]) control.disabled = true;
+    status.textContent = 'Đang vào demo…';
+    try { launch(await (await post('/api/auth/demo', {role})).json()); }
+    catch (error) { status.textContent = error.message; }
+    finally { for (const control of [...buttons, submit]) control.disabled = false; }
+  }));
+  const notice = el('p', demoNotice); notice.className = 'cloud-demo-notice';
+  area.append(notice, ...buttons, status);
+}
+
 function loginScreen(message = '') {
   session = null; sessionMessages = []; recentChats = []; attachments = []; chatThreadId = null;
   if (recording) recording.stop();
   $('messageInput').value = '';
+  $('workspacePage').replaceChildren();
   $('app').classList.add('hide'); $('onboarding').classList.remove('hide');
   $('onboardFooter').replaceChildren();
   const form = el('form');
@@ -51,13 +76,20 @@ function loginScreen(message = '') {
     } catch (error) { status.textContent = error.message; }
     finally { password.value = ''; submit.disabled = false; }
   };
-  $('onboardBody').replaceChildren(el('h1', 'Đăng nhập LawVN V5.5'), el('p', cloudNotice), form);
+  const entry = el('section'); entry.id = 'cloudDemoEntry'; entry.setAttribute('aria-label', 'Chọn vai demo công khai');
+  $('onboardBody').replaceChildren(el('h1', 'Đăng nhập LawVN V5.5'), el('p', cloudNotice), entry, form);
+  showPublicDemo();
 }
 
 renderAccount = function () {
   $('accountToggle').textContent = `${session.username} · ${session.role}`;
-  $('accountMenu').replaceChildren(button('Đăng xuất', async () => {
+  const menu = $('accountMenu');
+  menu.replaceChildren(button('Đăng xuất', async () => {
     try { await post('/api/auth/logout', {}); closeMenus(); loginScreen(); }
+    catch (error) { showToast(error.message); }
+  }));
+  if (session.public_demo) menu.append(button('Xoá dữ liệu phiên và thoát', async () => {
+    try { await call('/api/auth/demo', {method: 'DELETE'}); closeMenus(); loginScreen(); }
     catch (error) { showToast(error.message); }
   }));
 };
@@ -66,6 +98,8 @@ renderRecents = function () {
 };
 const launch = (account) => {
   session = account;
+  if (account.public_demo) publicDemo = true;
+  showPublicDemo();
   prefs.role = session.role; prefs.locale = 'vi'; prefs.features = []; currentPage = 'chat';
   openApp();
   $('attachBtn').classList.add('hide'); $('fileInput').disabled = true; $('toolBtn').classList.add('hide');
@@ -131,12 +165,14 @@ async function loadForms(host) {
   const status = el('p'); status.setAttribute('role', 'status');
   host.append(el('h2', 'Biểu mẫu Word'), el('p', 'Chỉ dùng mẫu demo. PDF cần lớp chữ; không OCR ảnh/scan.'), status);
   const isAdmin = session.role === 'admin';
-  if (isAdmin) {
+  const isPublicSession = Boolean(session.public_demo);
+  if (isAdmin && (!publicDemo || isPublicSession)) {
+    const limit = isPublicSession ? 10 : 2;
     const picker = el('input'); picker.type = 'file'; picker.accept = '.docx,.pdf';
     picker.setAttribute('aria-label', 'Tệp mẫu DOCX hoặc PDF');
     const upload = button('Tải lên để duyệt', async () => {
       const file = picker.files[0];
-      if (!file || file.size > 2 * 1024 ** 2) { status.textContent = 'Chọn tệp không quá 2 MiB.'; return; }
+      if (!file || file.size > limit * 1024 ** 2) { status.textContent = `Chọn tệp không quá ${limit} MiB.`; return; }
       upload.disabled = true;
       try {
         await call('/api/forms?filename=' + encodeURIComponent(file.name), {method: 'POST', body: file});
@@ -158,11 +194,15 @@ async function loadForms(host) {
         const frame = el('iframe'); frame.title = 'Nội dung mẫu'; frame.setAttribute('sandbox', '');
         frame.srcdoc = data.preview;
         detail.replaceChildren(el('h3', data.title), ...data.warnings.map(w => el('p', w)), frame);
-        if (isAdmin && !data.approved) detail.append(button('Duyệt và công bố mẫu', async () => {
+        if (data.can_hide) detail.append(button('Ẩn mẫu của phiên', async () => {
+          try { await call(`/api/forms/${item.id}`, {method: 'DELETE'}); await refresh(); }
+          catch (error) { status.textContent = error.message; }
+        }));
+        if (isAdmin && !data.approved) detail.append(button(isPublicSession ? 'Duyệt trong phiên này' : 'Duyệt và công bố mẫu', async () => {
           try { await post(`/api/forms/${item.id}/approve`, {}); await refresh(); }
           catch (error) { status.textContent = error.message; }
         }));
-        if (!isAdmin) {
+        if (!isAdmin || (data.can_hide && data.approved)) {
           const fields = el('form'); fields.className = 'cloud-login';
           const controls = data.fields.map(f => {
             const label = el('label', f.label), input = el('input');
@@ -203,7 +243,31 @@ renderWorkspace = function () {
 
 const style = el('style', '.cloud-login{display:grid;gap:.8rem;max-width:28rem;margin:auto;text-align:left}' +
   '.cloud-login input:not([type=checkbox]){display:block;width:100%;padding:.5rem}' +
+  '.cloud-demo-notice{padding:.5rem 1rem;background:var(--soft2);color:var(--text);font-weight:600}' +
+  '#cloudDemoEntry button{margin:.25rem}' +
   '.cloud-workspace{padding:1rem}.cloud-workspace button{margin:.3rem}.cloud-workspace iframe{width:100%;min-height:16rem}');
 document.head.append(style);
-loginScreen();
+// Minh: demo công khai không có màn đăng nhập. Có phiên thì dùng; chưa có thì vào thẳng vai đã chọn
+// (mặc định Người dùng). Chỉ hiện form mật khẩu khi máy chủ tắt LAWVN_PUBLIC_DEMO.
+const DEMO_ROLES = [['customer', 'Người dùng'], ['lawyer', 'Luật sư'], ['admin', 'Admin'], ['dev', 'Developer']];
+async function enterDemo(role) {
+  try { localStorage.setItem('lawvnDemoRole', role); } catch (e) { /* trình duyệt chặn lưu cục bộ */ }
+  const res = await fetch('/api/auth/demo', {method: 'POST', cache: 'no-store',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({role})});
+  if (!res.ok) { loginScreen(); return; }
+  publicDemo = true; banner.classList.remove('hide');
+  launch(await res.json());
+}
+const savedRole = () => { try { return localStorage.getItem('lawvnDemoRole') || 'customer'; } catch (e) { return 'customer'; } };
+const baseRenderAccount = renderAccount;
+renderAccount = function () {
+  baseRenderAccount();
+  if (!session.public_demo) return;
+  const label = (DEMO_ROLES.find(r => r[0] === session.role) || [0, session.role])[1];
+  $('accountToggle').textContent = `Vai: ${label}`;
+  $('accountMenu').replaceChildren(...DEMO_ROLES.map(([role, name]) =>
+    button(name, () => { closeMenus(); enterDemo(role); })));
+};
+fetch('/api/auth/me', {cache: 'no-store'}).then(r => r.ok ? r.json() : Promise.reject())
+  .then(launch).catch(() => enterDemo(savedRole()));
 call('/api/auth/me').then(r => r.json()).then(launch).catch(() => {});

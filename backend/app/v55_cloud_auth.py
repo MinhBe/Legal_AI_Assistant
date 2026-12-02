@@ -1,11 +1,14 @@
 """Tài khoản demo, cookie ký, kiểm Origin và quota dùng chung giữa các Function."""
 import hashlib
 import hmac
+import logging
 import os
 import re
 import secrets
 import time
 from ipaddress import ip_address
+from threading import Lock
+from uuid import UUID
 
 from fastapi import HTTPException, Request
 
@@ -15,6 +18,29 @@ COOKIE = 'lawvn_v55_session'
 TTL = 4 * 3600
 USERNAME = r'[a-z0-9][a-z0-9_-]{0,39}'
 ROLES = ('admin', 'lawyer', 'customer', 'dev')
+LOG = logging.getLogger(__name__)
+MAIN_ORIGIN = 'https://tuvanluat.vercel.app'
+HTTPS_ORIGIN = re.compile(r'https://[a-z0-9.-]+(?::[0-9]{1,5})?', re.IGNORECASE)
+DEMO_DATA = ('demo_templates', 'demo_feedback', 'demo_fills')
+_CLEANUP_LOCK = Lock()
+_cleanup_after = 0.0
+DEMO_DDL = (
+    '''CREATE TABLE IF NOT EXISTS agentic_demo.demo_templates (
+       id uuid PRIMARY KEY, metadata jsonb NOT NULL, word bytea NOT NULL,
+       demo_session uuid NOT NULL, approved boolean NOT NULL DEFAULT false,
+       hidden boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now())''',
+    '''CREATE TABLE IF NOT EXISTS agentic_demo.demo_feedback (
+       demo_session uuid NOT NULL, answer_id uuid NOT NULL, rating text NOT NULL,
+       created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (demo_session, answer_id))''',
+    '''CREATE TABLE IF NOT EXISTS agentic_demo.demo_fills (
+       id uuid PRIMARY KEY, demo_session uuid NOT NULL, template_id uuid NOT NULL,
+       created_at timestamptz NOT NULL DEFAULT now())''',
+    '''CREATE TABLE IF NOT EXISTS agentic_demo.demo_uploads (
+       day date PRIMARY KEY, hits integer NOT NULL)''',
+    *(f'CREATE INDEX IF NOT EXISTS {table}_expiry ON agentic_demo.{table} (created_at)' for table in DEMO_DATA),
+    *(f'CREATE INDEX IF NOT EXISTS {table}_session ON agentic_demo.{table} (demo_session)'
+      for table in ('demo_templates', 'demo_fills')),
+)
 # Hostname Vercel có 1 nhãn tối đa 63 ký tự trước `.vercel.app`.
 ENG17_PREVIEW_ORIGIN = re.compile(r'https://lawvn-[a-z0-9](?:[a-z0-9-]{0,49}[a-z0-9])?-eng17\.vercel\.app')
 DDL = (
@@ -55,25 +81,43 @@ def _sign(raw):
     return hmac.digest(secret, raw.encode(), 'sha256').hex()
 
 
-def issue(username):
-    raw = f'{username}.{int(time.time()) + TTL}.{secrets.token_hex(16)}'
+def public_demo():
+    return os.getenv('LAWVN_PUBLIC_DEMO', '').strip().lower() == 'true'
+
+
+def issue(username, *, demo=False):
+    # The reserved prefix is outside USERNAME, so password login can't mint demo identities.
+    identity = f'~{username}' if demo else username
+    raw = f'{identity}.{int(time.time()) + TTL}.{secrets.token_hex(16)}'
     return f'{raw}.{_sign(raw)}'
 
 
-def decode(value):
+def _claims(value):
     parts = value.split('.')
-    if (len(parts) != 4 or not re.fullmatch(USERNAME, parts[0]) or not re.fullmatch(r'[0-9]{1,12}', parts[1])
+    if (len(parts) != 4 or not (re.fullmatch(USERNAME, parts[0]) or parts[0] in {f'~{r}' for r in ROLES})
+            or not re.fullmatch(r'[0-9]{1,12}', parts[1])
             or not re.fullmatch(r'[0-9a-f]{32}', parts[2]) or not re.fullmatch(r'[0-9a-f]{64}', parts[3])):
         return None
     if not time.time() < int(parts[1]) <= time.time() + TTL:
         return None
-    return parts[0] if hmac.compare_digest(parts[3], _sign('.'.join(parts[:3]))) else None
+    return (parts[0], UUID(hex=parts[2])) if hmac.compare_digest(parts[3], _sign('.'.join(parts[:3]))) else None
+
+
+def decode(value):
+    claims = _claims(value)
+    return claims[0] if claims else None
 
 
 def actor(request: Request, *roles):
-    username = decode(request.cookies.get(COOKIE, ''))
-    if not username:
+    claims = _claims(request.cookies.get(COOKIE, ''))
+    if not claims or (claims[0].startswith('~') and not public_demo()):
         raise HTTPException(401, 'Vui lòng đăng nhập.')
+    username, session_id = claims
+    if username.startswith('~'):
+        role = username[1:]
+        if roles and role not in roles:
+            raise HTTPException(403, 'Tài khoản không có quyền thao tác.')
+        return {'username': role, 'role': role, 'demo_session': session_id}
     with connect() as db:
         row = db.execute('SELECT role FROM agentic_demo.cloud_accounts WHERE username=%s', (username,)).fetchone()
     if not row:
@@ -87,11 +131,36 @@ def require_origin(request):
     # Rewrite đổi Host sang API; Origin vẫn là trang web gửi yêu cầu.
     origin = request.headers.get('origin')
     allowed = {s.strip() for s in os.getenv('LAWVN_ALLOWED_ORIGINS', '').split(',') if s.strip()}
+    if origin == MAIN_ORIGIN and os.getenv('VERCEL') == '1':
+        # Exact alias owned by the existing LawVN production site; never trust Host/forwarded Host.
+        LOG.warning('lawvn_origin configured=%s', sorted(s for s in allowed if HTTPS_ORIGIN.fullmatch(s)))
+        return
     if origin in allowed:
         return
     if origin and os.getenv('VERCEL') == '1' and ENG17_PREVIEW_ORIGIN.fullmatch(origin):
         return
     raise HTTPException(403, 'Origin không được phép.')
+
+
+def cleanup_expired():
+    with connect() as db, db.transaction():
+        for table in DEMO_DATA:
+            db.execute(f"DELETE FROM agentic_demo.{table} WHERE created_at < now() - interval '24 hours'")
+        db.execute("DELETE FROM agentic_demo.demo_uploads WHERE day < (now() AT TIME ZONE 'UTC') - interval '24 hours'")
+
+
+def cleanup_lazily():
+    global _cleanup_after
+    with _CLEANUP_LOCK:
+        if time.monotonic() >= _cleanup_after:
+            cleanup_expired()
+            _cleanup_after = time.monotonic() + 3600
+
+
+def clear_demo_session(session_id):
+    with connect() as db, db.transaction():
+        for table in DEMO_DATA:
+            db.execute(f'DELETE FROM agentic_demo.{table} WHERE demo_session=%s', (session_id,))
 
 
 def client_ip(request):

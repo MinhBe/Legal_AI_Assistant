@@ -1,6 +1,9 @@
 """V5.5 cloud ASGI: API demo công khai; không khởi tạo dịch vụ/DB lúc import."""
+import hmac
 import json
+import logging
 import os
+from typing import Literal
 from uuid import UUID, uuid4
 
 import psycopg
@@ -17,8 +20,12 @@ from app.v55_cloud_auth import (
     TTL,
     USERNAME,
     actor,
+    cleanup_expired,
+    cleanup_lazily,
+    clear_demo_session,
     client_ip,
     issue,
+    public_demo,
     rate_limit,
     require_origin,
     valid_password,
@@ -35,6 +42,7 @@ from app.v55_cloud_rag import connect, retrieve
 
 app = FastAPI(title='LawVN V5.5 Cloud', docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(forms)
+LOG = logging.getLogger(__name__)
 
 
 @app.middleware('http')
@@ -52,14 +60,21 @@ async def bad_input(_request, _error):
 
 @app.exception_handler(psycopg.Error)
 @app.exception_handler(RuntimeError)
-async def unavailable(_request, _error):
+async def unavailable(request, error):
+    cause = error.__cause__ or error
+    LOG.error('lawvn_unavailable route=%s exception=%s sqlstate=%s',
+              getattr(request.scope.get('route'), 'path', '?'), type(cause).__name__,
+              getattr(cause, 'sqlstate', None))
     return JSONResponse({'detail': 'Dịch vụ demo tạm thời không khả dụng.'}, status_code=503)
 
 
 @app.get('/health')
 @app.get('/api/cloud/status')
 def health():
-    return {'runtime': 'cloud', 'chat': 'json', 'voice': 'browser', 'ocr': False}
+    from app.v55_cloud_llm import dahl_keys
+    # Chỉ trả số lượng/cờ để chẩn đoán cấu hình, không bao giờ trả giá trị khoá.
+    return {'runtime': 'cloud', 'chat': 'json', 'voice': 'browser', 'ocr': False, 'public_demo': public_demo(),
+            'dahl_key_count': len(dahl_keys()), 'unicorn_key': bool(os.getenv('LAWVN_UNICORN_KEY'))}
 
 
 class Login(BaseModel):
@@ -87,9 +102,47 @@ def login(body: Login, request: Request):
     return response
 
 
+class DemoLogin(BaseModel):
+    role: Literal['customer', 'lawyer', 'admin', 'dev']
+
+
+@app.post('/api/auth/demo')
+def demo_login(body: DemoLogin, request: Request):
+    if not public_demo():
+        raise HTTPException(404, 'Không tìm thấy.')
+    require_origin(request)
+    token = issue(body.role, demo=True)
+    cleanup_lazily()
+    response = JSONResponse({'username': body.role, 'role': body.role, 'public_demo': True})
+    response.set_cookie(COOKIE, token, max_age=TTL, httponly=True, samesite='lax', secure=True)
+    return response
+
+
+@app.delete('/api/auth/demo')
+def discard_demo(request: Request):
+    require_origin(request)
+    user = actor(request)
+    if 'demo_session' not in user:
+        raise HTTPException(403, 'Không phải phiên demo công khai.')
+    clear_demo_session(user['demo_session'])
+    return logout(request)
+
+
+@app.get('/api/cron/cleanup')
+def cron_cleanup(request: Request):
+    secret = os.getenv('CRON_SECRET')
+    authorization = request.headers.get('authorization', '')
+    if not secret or not hmac.compare_digest(authorization.encode(), f'Bearer {secret}'.encode()):
+        raise HTTPException(401, 'Không được phép.')
+    cleanup_expired()
+    return {'ok': True}
+
+
 @app.get('/api/auth/me')
 def me(request: Request):
-    return actor(request)
+    user = actor(request)
+    demo = user.pop('demo_session', None)
+    return {**user, 'public_demo': True} if demo else user
 
 
 @app.post('/api/auth/logout')
@@ -113,7 +166,8 @@ class Chat(BaseModel):
 
 def authorize_chat(request):
     user = actor(request)
-    rate_limit((f"chat:account:{user['username']}", 8), (f'chat:ip:{client_ip(request)}', 20), seconds=60)
+    if not public_demo():
+        rate_limit((f"chat:account:{user['username']}", 8), (f'chat:ip:{client_ip(request)}', 20), seconds=60)
 
 
 @app.post('/api/chat')
@@ -166,6 +220,14 @@ class Feedback(BaseModel):
 def feedback(body: Feedback, request: Request):
     require_origin(request)
     user = actor(request)
+    sid = user.get('demo_session')
+    if sid:
+        rate_limit((f'feedback:ip:{client_ip(request)}', 30), seconds=60)
+        with connect() as db:
+            db.execute('''INSERT INTO agentic_demo.demo_feedback (demo_session,answer_id,rating) VALUES (%s,%s,%s)
+                          ON CONFLICT (demo_session,answer_id) DO UPDATE SET rating=excluded.rating''',
+                       (sid, body.answer_id, body.rating))
+        return {'ok': True}
     rate_limit((f"feedback:account:{user['username']}", 12), seconds=60)
     with connect() as db:
         db.execute('''INSERT INTO agentic_demo.cloud_feedback (id,username,answer_id,rating) VALUES (%s,%s,%s,%s)
