@@ -4,8 +4,8 @@ const page = (id, vi, i) => ({id, vi, en: vi, zh: vi, i});
 const chatPage = page('chat', 'Trợ lý pháp luật', 'chat');
 const formsPage = page('cloud_forms', 'Biểu mẫu', 'file');
 const graphPage = page('cloud_graph', 'Đồ thị tri thức', 'globe');
-Object.assign(rolePages, {customer: [chatPage, graphPage], lawyer: [chatPage, formsPage, graphPage],
-  admin: [chatPage, formsPage, graphPage], dev: [chatPage, graphPage]});
+Object.assign(rolePages, {customer: [chatPage], lawyer: [chatPage, formsPage],
+  admin: [chatPage, formsPage], dev: [chatPage]});
 for (const role of Object.keys(roleDefault)) roleDefault[role] = 'chat';
 let session = null;
 let publicDemo = false;
