@@ -96,7 +96,7 @@ def test_private_chat_isolated_and_idempotent():
         a=mg.private.enqueue("lawyer-a",d)
         b=mg.private.enqueue("lawyer-a",d)
         assert a["id"]==b["id"]
-        with pytest.raises(HTTPException):mg.private.enqueue("admin",d)
+        with pytest.raises(HTTPException):mg.private.enqueue("customer-x",d)
         with patch.object(dahl,"call_dahl",return_value=receipt("Trả lời riêng")) as call:
             assert mg.private.tick()
         assert call.call_count==1
@@ -148,3 +148,9 @@ def test_obvious_internal_reply_fails_closed():
     assert r["status"]=="FAILED"
     assert r["diagnostic"]["code"]=="CUSTOMER_DRAFT_REJECTED"
     assert not r.get("artifact") and lab.desk.public(lab.desk.cases[cid])["reply"] is None
+
+@pytest.fixture(autouse=True)
+def _mock_native_protocol():
+    # These existing test providers return a normal final text response.
+    with patch("app.legal_b.local_tools.mode_for",return_value="native"):
+        yield

@@ -83,3 +83,4 @@ frontend/.next/
 
 # LangGraph dev server (langgraph dev) lưu state local
 .langgraph_api/
+backend/data/

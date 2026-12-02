@@ -243,7 +243,7 @@ def grouped(rows,key,inventory=()):
 
 def permitted(req):
     if req.headers.get("x-lawvn-demo-account") not in {"admin","dev"}:
-        raise HTTPException(403,"Chỉ Admin và Coder xem thống kê tài nguyên")
+        raise HTTPException(403,"Chỉ Quản lý và Coder xem thống kê tài nguyên")
     return req.headers.get("x-lawvn-demo-account")
 
 def register_usage(app,connect):
@@ -255,8 +255,12 @@ def register_usage(app,connect):
             allrows=read_rows(db,days)
             meta=db.execute("SELECT payload FROM local_lab_snapshots WHERE partition='local_preview_meta'").fetchone()
             meta=meta[0] if meta else {}
+            cases=meta.get("b02_cases",{})
+            pending={cid for cid,c in cases.items() if c.get("lawyer")=="POOL"}
+            if who=="dev":allrows=[r for r in allrows if r.get("case_id") not in pending]
             names={a["id"]:a["name"] for k in ("agents","lawyer_assistants") for a in meta.get(k,{}).values()}
-            names.update({"learning-agent":"Learning Agent","assistant-a":"Trợ lý A","assistant-b":"Trợ lý B","assistant-c":"Trợ lý C"})
+            names.setdefault("learning-agent","Learning Agent")
+            names.setdefault("assistant-admin","Trợ lý Quản lý")
             rows=[r for r in allrows if (not agent or r["actor"]==agent) and (not model or r["model"]==model)
                   and (not owner or r["owner"]==owner) and (not case_id or r["case_id"]==case_id)]
             # No prompts/replies are returned by this API, even to admin.
@@ -274,7 +278,7 @@ def register_usage(app,connect):
                 "by_customer":grouped(rows,"customer"),"by_case":grouped(rows,"case_id"),"by_request":grouped(rows,"request_id"),
                 "daily":[{"date":k,**aggregate(v)} for k,v in sorted(series.items())],
                 "calls":safe_rows,"next_offset":offset+limit if offset+limit<len(rows) else None,
-                "filters":{"agents":names,"cases":{c["id"]:c["case_code"] for c in meta.get("b02_cases",{}).values()},"models":sorted({r["model"] for r in allrows if r["model"]}),"owners":["A","B","C"]},
+                "filters":{"agents":names,"cases":{c["id"]:c["case_code"] for c in cases.values() if who=="admin" or c["id"] not in pending},"models":sorted({r["model"] for r in allrows if r["model"]}),"owners":["A","B","C","ADMIN"]},
                 "pricing":[PRICE],"semantic":cache,"benchmark":benchmark,"identity_mode":"local_demo_not_sso",
                 "history_basis":"retained_receipts_and_audit","cache_mode":"provider_observation_only"}
     @app.get("/api/usage/calls/{cid:path}")
@@ -282,5 +286,8 @@ def register_usage(app,connect):
         if permitted(req)!="dev":raise HTTPException(403,"Chỉ Coder xem chi tiết kỹ thuật")
         with connect() as db:
             item=next((r for r in read_rows(db) if r["id"]==cid),None)
+            if item and item.get("case_id"):
+                row=db.execute("SELECT payload->'b02_cases'->(%s::text)->>'lawyer' FROM local_lab_snapshots WHERE partition='local_preview_meta'",(item["case_id"],)).fetchone()
+                if row and row[0]=="POOL":item=None
         if not item:raise HTTPException(404,"Usage call not found")
         return item

@@ -71,7 +71,7 @@ def propose(lab, mg, cid, target="worker-1"):
 def test_assistant_fixed_and_idempotent(lab):
     mg = lab.management
     ids = list(mg.assistants)
-    assert len(ids) == 3
+    assert len(ids) == 4
     Management(lab)
     assert list(mg.assistants) == ids
     with pytest.raises(HTTPException) as e:

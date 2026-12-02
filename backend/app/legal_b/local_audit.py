@@ -55,6 +55,7 @@ SUBJECTS = {
     "master_proposals": "proposal", "b02_suggestions": "suggestion",
     "management_audit": "management_history", "workforce_events": "workforce_history",
     "model_runs": "model_run", "feedback": "feedback", "b03_learning": "learning_job",
+    "team_jobs":"team_job","assistant_mail":"assistant_message","assistant_actions":"admin_action",
 }
 
 
@@ -335,7 +336,7 @@ async def audit_http(request,call_next,connect,source):
         return await call_next(request)
     # Skip polling/health. Explicit mutations, searches, audit queries and
     # non-polling reads still get request/outcome records.
-    if request.method=="GET" and (path in {"/api/health","/api/state","/api/manage/state","/api/workforce/state","/api/desk/cases"} or path.startswith("/api/desk-stream/") or re.fullmatch(r"/api/desk/cases/[a-f0-9]{32}(?:/events)?",path)):
+    if request.method=="GET" and (path in {"/api/health","/api/state","/api/manage/state","/api/manage/notifications","/api/manage/workspaces","/api/workforce/state","/api/desk/cases"} or path.startswith("/api/desk-stream/") or re.fullmatch(r"/api/desk/cases/[a-f0-9]{32}(?:/events)?",path) or re.fullmatch(r"/api/manage/cases/[a-f0-9]{32}/workspace",path)):
         return await call_next(request)
     who=request.headers.get("x-lawvn-demo-account","")
     actor=who if who in ACTORS else "unknown-local"
@@ -344,7 +345,11 @@ async def audit_http(request,call_next,connect,source):
     base={"method":request.method,"path":path,"query":dict(request.query_params)}
     if request.method not in {"GET","HEAD","OPTIONS"}:
         raw=await request.body()
-        if re.fullmatch(r"/api/b03/skills/(?:preview|import|[A-Za-z0-9_-]+/import)",path):
+        if path.startswith("/api/manage/assistant/") or path.startswith("/api/manage/notifications/") or path=="/api/feedback":
+            # Keep technical request receipts without copying private message bodies
+            # into the Coder's request-level read view.
+            base["body"]={"format":"private-command","bytes":len(raw),"sha256":sha256(raw).hexdigest()}
+        elif re.fullmatch(r"/api/b03/skills/(?:preview|import|[A-Za-z0-9_-]+/import)",path):
             base["body"]={"format":"markdown","bytes":len(raw),"sha256":sha256(raw).hexdigest()}
         elif len(raw)<=131072:
             try:
@@ -406,8 +411,11 @@ def observe_dahl(func):
         from app.legal_b.local_usage import context
         usage_context=context()
         with scope(source="dahl"):
+            private_route=bool(kw.get("tool_routing"))
+            message_view=({"count":len(messages),"sha256":sha256(canonical(messages).encode()).hexdigest()} if private_route else messages)
+            option_view=({k:v for k,v in kw.items() if k!="tools"} | {"tool_count":len(kw.get("tools") or [])} if private_route else kw)
             write("model","MODEL_CALL_STARTED",
-                  {"call_id":call_id,"model":model,"messages":messages,"options":kw,"input_view":"sanitized_pre_adapter","context":usage_context},
+                  {"call_id":call_id,"model":model,"messages":message_view,"options":option_view,"input_view":"hash_only" if private_route else "sanitized_pre_adapter","context":usage_context},
                   subject_type="model_call",subject_id=call_id)
             t=time.perf_counter()
             try:
@@ -423,7 +431,8 @@ def observe_dahl(func):
                     LOG.error("Model failure receipt unavailable")
                 raise
             try:
-                write("model","MODEL_CALL_RETURNED",{"call_id":call_id,"receipt":result,"context":usage_context},
+                receipt=({k:v for k,v in result.items() if k not in {"output","tool_calls"}} if private_route else result)
+                write("model","MODEL_CALL_RETURNED",{"call_id":call_id,"receipt":receipt,"context":usage_context},
                       subject_type="model_call",subject_id=call_id)
             except Exception:
                 LOG.error("Provider outcome could not be persisted; do not retry automatically")
@@ -445,33 +454,69 @@ def row_dict(cur,row):
     return dict(zip([x.name for x in cur.description],row))
 
 
+def coder_visible_sql():
+    # The append-only store retains the full history. Coder sees technical
+    # events after assignment, never the pending queue or intake request bodies.
+    # Exclude linked request siblings as well as rows bearing a case ID.
+    return f"""COALESCE({TABLE}.subject_type,\'\') NOT IN (\'team_job\',\'assistant_message\',\'admin_action\',\'conversation\') AND NOT EXISTS (
+        SELECT 1 FROM local_lab_snapshots s
+        CROSS JOIN LATERAL jsonb_each(COALESCE(s.payload->'b02_cases','{{}}'::jsonb)) c
+        WHERE s.partition='local_preview_meta' AND c.value->>'lawyer'='POOL'
+        AND (c.key={TABLE}.case_id
+             OR ({TABLE}.subject_type='case' AND c.key={TABLE}.subject_id)
+             OR EXISTS (SELECT 1 FROM {TABLE} linked
+                        WHERE linked.request_id={TABLE}.request_id AND linked.case_id=c.key))
+    ) AND NOT (
+        COALESCE({TABLE}.payload->>'path','') IN ('/api/desk/submit','/api/desk/intake')
+        OR (COALESCE({TABLE}.payload->>'path','')='/api/chat'
+            AND COALESCE({TABLE}.payload->'body'->>'message','') ~* '(^|[[:space:]])/luatsu([[:space:]]|$)')
+    ) AND NOT EXISTS (
+        SELECT 1 FROM {TABLE} intake_request
+        WHERE intake_request.request_id={TABLE}.request_id
+        AND (COALESCE(intake_request.payload->>'path','') IN ('/api/desk/submit','/api/desk/intake')
+             OR (COALESCE(intake_request.payload->>'path','')='/api/chat'
+                 AND COALESCE(intake_request.payload->'body'->>'message','') ~* '(^|[[:space:]])/luatsu([[:space:]]|$)'))
+    )"""
+
+
 def register_routes(app,connect):
     @app.get("/api/audit/events")
     def events(req:Request, category:str="", actor:str="", case_id:str="", run_id:str="",
-               subject_id:str="", request_id:str="", q:str="", before:int=0, limit:int=40):
+               subject_id:str="", request_id:str="", q:str="", before:int=0, limit:int=40,
+               lawyer:str="", customer:str=""):
         coder(req)
-        if not 1<=limit<=100 or before<0 or len(q)>300:
+        if not 1<=limit<=100 or before<0 or len(q)>300 or lawyer not in {"","A","B","C"} or customer not in {"","customer-x","customer-y","customer-z"}:
             raise HTTPException(422,"Bộ lọc không hợp lệ")
-        where=[];params=[]
+        visibility=coder_visible_sql()
+        where=[visibility];params=[]
         for name,value in [("category",category),("actor",actor),("case_id",case_id),
                            ("run_id",run_id),("subject_id",subject_id),("request_id",request_id)]:
             if value:
                 where.append(name+"=%s");params.append(value)
+        if lawyer or customer:
+            # Scope tags identify the case's owner/customer, not event actor.
+            # No unlinked events are guessed to belong to a customer.
+            conditions=[f"c.key={TABLE}.case_id"]
+            if lawyer:conditions.append("c.value->>'lawyer'=%s");params.append(lawyer)
+            if customer:conditions.append("c.value->>'customer'=%s");params.append(customer)
+            where.append("EXISTS (SELECT 1 FROM local_lab_snapshots s CROSS JOIN LATERAL jsonb_each(COALESCE(s.payload->'b02_cases','{}'::jsonb)) c WHERE s.partition='local_preview_meta' AND "+" AND ".join(conditions)+")")
         if before:
             where.append("seq<%s");params.append(before)
         if q:
+            # Literal keyword, not a user-controlled SQL wildcard.
+            pattern="%"+q.replace(chr(92),chr(92)*2).replace("%",chr(92)+"%").replace("_",chr(92)+"_")+"%"
             where.append("(payload::text ILIKE %s OR action ILIKE %s OR subject_id ILIKE %s)")
-            params.extend(["%"+q+"%"]*3)
+            params.extend([pattern]*3)
         predicate=" WHERE "+" AND ".join(where) if where else ""
         with connect() as db:
-            total=db.execute(f"SELECT count(*) FROM {TABLE}").fetchone()[0]
+            total=db.execute(f"SELECT count(*) FROM {TABLE} WHERE "+visibility).fetchone()[0]
             cur=db.execute(f"SELECT {COLUMNS} FROM {TABLE}"+predicate+" ORDER BY seq DESC LIMIT %s",(*params,limit+1))
             rows=[row_dict(cur,r) for r in cur.fetchall()]
             more=len(rows)>limit
             rows=rows[:limit]
             record(db,"access","AUDIT_SEARCHED",{"filters":{"category":category,"actor":actor,
                    "case_id":case_id,"run_id":run_id,"subject_id":subject_id,"request_id":request_id,
-                   "q":q,"before":before},"returned":len(rows)},actor="dev")
+                   "q":q,"before":before,"lawyer":lawyer,"customer":customer},"returned":len(rows)},actor="dev")
         return {"events":rows,"total":total,"next_before":rows[-1]["seq"] if more and rows else None,
                 "identity_mode":"local_demo_not_sso","append_only":True}
 
@@ -479,7 +524,7 @@ def register_routes(app,connect):
     def detail(seq:int,req:Request):
         coder(req)
         with connect() as db:
-            cur=db.execute(f"SELECT {COLUMNS},payload FROM {TABLE} WHERE seq=%s",(seq,))
+            cur=db.execute(f"SELECT {COLUMNS},payload FROM {TABLE} WHERE seq=%s AND "+coder_visible_sql(),(seq,))
             row=cur.fetchone()
             if not row:
                 raise HTTPException(404,"Không tìm thấy sự kiện")

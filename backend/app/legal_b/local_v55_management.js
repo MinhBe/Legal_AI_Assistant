@@ -1,13 +1,14 @@
 /* LawVN V5.5 management views. DOM text nodes for all dynamic data. */
-const mgPageIds=['admin_workforce','admin_lawyers','admin_desk','lawyer_assistant','lawyer_bots','lawyer_queue','lawyer_case','lawyer_plan'];
-const mgLabels={RUNNING:'Đang thực thi',IDLE:'Sẵn sàng',POOL:'Chưa phân công',OFF:'Đang tắt',QUEUED:'Chờ thực thi',WAITING_PLAN:'Chờ xác nhận kế hoạch',WAITING_APPROVAL:'Chờ luật sư duyệt',RECEIVED:'Mới tiếp nhận',RELEASED:'Đã trả khách',FAILED:'Lỗi',UNKNOWN:'Chưa rõ kết quả',CANCELLED:'Đã hủy',REJECTED:'Yêu cầu làm lại',COMPLETED:'Hoàn thành',SKIPPED:'Chưa chạy'};
+const mgPageIds=['admin_assistant','admin_workforce','admin_lawyers','admin_desk','lawyer_assistant','lawyer_bots','lawyer_queue','lawyer_case','lawyer_plan','lawyer_workspace'];
+const mgLabels={WAITING_CONFIRMATION:'Chờ xác nhận',UNASSIGNED:'Chờ Quản lý phân công',RUNNING:'Đang thực thi',IDLE:'Sẵn sàng',POOL:'Chưa phân công',OFF:'Đang tắt',QUEUED:'Chờ thực thi',WAITING_PLAN:'Chờ xác nhận kế hoạch',WAITING_APPROVAL:'Chờ luật sư duyệt',RECEIVED:'Mới tiếp nhận',RELEASED:'Đã trả khách',FAILED:'Lỗi',UNKNOWN:'Chưa rõ kết quả',CANCELLED:'Đã hủy',REJECTED:'Yêu cầu làm lại',COMPLETED:'Hoàn thành',SKIPPED:'Chưa chạy'};
 const mgIcons={general:'bot',research:'search',writing:'file',analysis:'bars',review:'shield',assistant:'headset'};
 let mgGeneration=0,mgTimer=null,mgLoading=false,mgSnapshot=null,mgSignature='',mgAction=0;
-let mgSelected={},mgFilters={},mgAgentTab='info',mgCaseTab='tasks',mgChatCase=null;
+let mgSelected={},mgFilters={},mgAgentTab='info',mgCaseTab='tasks';
 let mgStreamAbort=null,mgStreamKey=null;
-mgChatCase=demoParams.has('case')?(demoParams.get('case')==='none'?'':demoParams.get('case')):null;
+if(demoAccount.role==='lawyer'&&/^[a-f0-9]{32}$/.test(demoParams.get('case')||''))mgSelected.lawyer_workspace=demoParams.get('case');
 storage.removeItem('mg-assistant-mode');
-const mgOwner=a=>a==='POOL'?'Chưa phân công':'Luật sư '+a;
+const mgOwner=a=>a==='POOL'?'Chưa phân công':lawyerLabel(a);
+const mgAssistantName=a=>a==='ADMIN'?'Trợ lý Quản lý':'Trợ lý '+lawyerName(a);
 const mgCustomer=a=>a?'Khách '+a.slice(-1).toUpperCase():'';
 const mgTime=t=>t?new Date(t*1000).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit'}):'';
 function mgEl(t,text,cl){return wfEl(t,text,cl)}
@@ -47,13 +48,16 @@ function mgSyncUrl(){
  const u=new URL(location.href);
  u.searchParams.set('demo',demoId);u.searchParams.set('open','1');u.searchParams.set('page',currentPage);
  for(const k of ['finish','choose','features','utm_source'])u.searchParams.delete(k);
- if(currentPage==='lawyer_assistant'&&mgChatCase!==null)u.searchParams.set('case',mgChatCase||'none');
+ if(currentPage==='lawyer_workspace'&&mgSelected.lawyer_workspace)u.searchParams.set('case',mgSelected.lawyer_workspace);
  else u.searchParams.delete('case');
- if(mgSelected[currentPage])u.searchParams.set('entity',mgSelected[currentPage]);else u.searchParams.delete('entity');
+ if(currentPage!=='lawyer_workspace'&&mgSelected[currentPage])u.searchParams.set('entity',mgSelected[currentPage]);else u.searchParams.delete('entity');
  history.replaceState(null,'',u);
 }
 if(demoParams.get('entity')&&mgPageIds.includes(demoParams.get('page')))mgSelected[demoParams.get('page')]=demoParams.get('entity');
-function mgGo(page,id=null){if(page==='lawyer_assistant'&&id)mgChatCase=id;mgSelected[page]=page==='lawyer_assistant'?null:id;mgAgentTab='info';mgCaseTab='tasks';switchPage(page)}
+function mgGo(page,id=null){
+ if(page==='lawyer_assistant'&&id)page='lawyer_workspace';
+ mgSelected[page]=id;mgAgentTab='info';mgCaseTab='tasks';switchPage(page)
+}
 function mgFilterState(page){return mgFilters[page]||=( {query:'',status:'all',owner:'all',category:'all',layout:'grid',page:1} )}
 function mgTabs(items,active,change){
  return mgGroup('mg-detail-tabs',...items.map(([id,name])=>{const b=mgEl('button',name,active===id?'on':'');b.setAttribute('aria-pressed',String(active===id));b.onclick=()=>change(id);return b}))
@@ -72,7 +76,7 @@ function mgStop(){
 function mgMobileNav(){
  let nav=document.getElementById('mgMobileNav');
  if(!nav){nav=mgEl('nav',undefined,'mg-mobile-nav');nav.id='mgMobileNav';nav.setAttribute('aria-label','Điều hướng nhanh');document.body.append(nav)}
- const items=prefs.role==='admin'?[['admin_workforce','bot','Agent'],['admin_lawyers','users','Luật sư'],['admin_desk','folder','Hồ sơ'],['admin_skills','layers','Skill'],['admin_usage','bars','Usage']]:prefs.role==='lawyer'?[['lawyer_assistant','headset','Trợ lý'],['lawyer_bots','bot','Nhân sự'],['lawyer_queue','folder','Hồ sơ']]:[];
+ const items=prefs.role==='admin'?[['admin_assistant','headset','Trợ lý'],['admin_workforce','bot','Agent'],['admin_lawyers','users','Luật sư'],['admin_desk','folder','Hồ sơ'],['admin_skills','layers','Skill'],['admin_usage','bars','Usage']]:prefs.role==='lawyer'?[['lawyer_assistant','headset','Trợ lý'],['lawyer_bots','bot','Nhân sự'],['lawyer_queue','folder','Hồ sơ']]:[];
  nav.hidden=!items.length;nav.replaceChildren(...items.map(([id,i,t])=>{const b=mgEl('button',undefined,currentPage===id?'on':'');b.append(mgIcon(i),mgEl('span',t));b.onclick=()=>mgGo(id);return b}))
 }
 async function mgRefresh(){await mgLoad($('workspacePage'),mgGeneration,true)}
@@ -112,7 +116,7 @@ function mgGrantSkill(a,data){
 function mgCreateCase(){
  mgDialog('Tạo hồ sơ',body=>{
   const customer=mgSelect([['customer-x','Khách X'],['customer-y','Khách Y'],['customer-z','Khách Z']],'customer-x','Khách hàng');
-  const lawyer=mgSelect([['A','Luật sư A'],['B','Luật sư B'],['C','Luật sư C']],'A','Luật sư');
+  const lawyer=mgSelect(['A','B','C'].map(o=>[o,lawyerLabel(o)]),'A','Luật sư');
   const question=wfText('',true),request=crypto.randomUUID();
   body.append(wfField('Khách hàng',customer),wfField('Luật sư phụ trách',lawyer),wfField('Nội dung',question));
   return async()=>{const x=await mgApi('cases',{customer:customer.value,lawyer:lawyer.value,question:question.value,request_id:request});mgSelected.admin_desk=x.id;showToast('Đã tiếp nhận hồ sơ')}
@@ -131,6 +135,7 @@ function mgOverview(wrap,data,kind){
  const ico=kind==='agents'?'bot':kind==='lawyers'?'users':'folder';
  const action=admin&&kind==='agents'?mgButton('Tạo Agent',()=>mgCreateAgent(data),true,'plus'):admin&&kind==='cases'?mgButton('Tạo hồ sơ',mgCreateCase,true,'plus'):null;
  wrap.append(mgHead(title,desc,ico,action));
+ if(admin&&kind==='cases')wrap.append(mgButton('Kanban tiếp nhận',()=>{f.layout='grid';mgRefresh()}));
  const count=s=>items.filter(x=>x.status===s).length;
  const stats=kind==='agents'?[['Tổng nhân sự',items.length,'bot'],['Đang thực thi',count('RUNNING'),'audio'],['Sẵn sàng',count('IDLE'),'check'],['Chưa phân công',count('POOL'),'users'],['Đang tắt',count('OFF'),'stop']]:
  kind==='lawyers'?[['Luật sư',items.length,'scale'],['Đang thực thi',count('RUNNING'),'audio'],['Chờ duyệt',count('WAITING_APPROVAL'),'file'],['Sẵn sàng',count('IDLE'),'check']]:
@@ -157,20 +162,24 @@ function mgOverview(wrap,data,kind){
    return b
   }))
  }
- const q=mgSearch(f.query,kind==='agents'?'Tìm Agent...':kind==='lawyers'?'Tìm luật sư...':'Tìm hồ sơ...');
+ const opts=[...tagLawyers(data.lawyers.map(x=>x.id)),
+   ...(kind==='cases'?[...tagCustomers([...new Set(items.map(x=>x.customer))]),...tagAgents(data.agents),...tagCases(items)]:kind==='agents'?tagAgents(items):[])];
+ const q=tagSearch(f,opts,kind==='agents'?'Tìm Agent, luật sư…':kind==='lawyers'?'Tìm luật sư…':'Tìm luật sư, khách hàng, từ khóa…',()=>{f.page=1;paint()});
  const options=[['all','Mọi trạng thái'],...Object.entries(mgLabels).filter(([id])=>items.some(x=>x.status===id)||id===f.status)];
  const status=mgSelect(options,f.status,'Trạng thái');
- const owner=kind!=='lawyers'&&admin?mgSelect([['all','Mọi luật sư'],...Object.entries(wfOwners)],f.owner,'Luật sư'):null;
+ const owner=null; // Owner selection now uses stable entity tags.
  const toggles=['grid','list'].map(layout=>{const b=mgEl('button',undefined,'mg-toggle'+(f.layout===layout?' on':''));b.type='button';b.setAttribute('aria-label',layout==='grid'?'Dạng lưới':'Dạng danh sách');b.append(mgIcon(layout));b.onclick=()=>{f.layout=layout;toggles.forEach((x,i)=>{x.classList.toggle('on',['grid','list'][i]===layout);x.setAttribute('aria-pressed',String(['grid','list'][i]===layout))});paint()};return b});
- q.oninput=()=>{f.query=q.value;f.page=1;paint()};
  status.onchange=()=>{f.status=status.value;f.page=1;paintChips();paint()};
  if(owner)owner.onchange=()=>{f.owner=owner.value;f.page=1;paint()};
  function paint(){
   grid.classList.toggle('mg-list',f.layout==='list');grid.replaceChildren();
-  const needle=f.query.trim().toLocaleLowerCase('vi');
-  let rows=items.filter(x=>matchesStatus(x)&&(!owner||f.owner==='all'||(x.owner||x.lawyer)===f.owner)
+  const needle=tagFold(f.query);
+  let rows=items.filter(x=>matchesStatus(x)
    &&(kind!=='agents'||f.category==='all'||x.category===f.category)
-   &&([x.name,x.case_code,x.question,x.customer, x.owner, x.lawyer].filter(Boolean).join(' ').toLocaleLowerCase('vi').includes(needle)));
+   &&tagFilter(f,kind==='cases'?{lawyer:x.lawyer,customer:x.customer,case:x.id,agent:[...(x.agents||[]),x.assistant_id]}:
+      kind==='agents'?{lawyer:x.owner,agent:x.id}:{lawyer:x.id})
+   &&tagFold([x.name,x.case_code,x.question,x.customer,mgCustomer(x.customer),x.owner,x.lawyer,
+      kind==='lawyers'?lawyerLabel(x.id):lawyerLabel(x.lawyer||x.owner||'')].filter(Boolean).join(' ')).includes(needle));
   const size=9,max=Math.max(1,Math.ceil(rows.length/size));f.page=Math.min(max,f.page);
   const start=(f.page-1)*size,shown=rows.slice(start,start+size);
   for(const x of shown){
@@ -180,9 +189,9 @@ function mgOverview(wrap,data,kind){
     if(x.current)extra.push(mgSub(x.current.title+' · '+x.current.case_code));
     tile=mgTile(x.name,data.categories[x.category],x.fixed?'headset':'bot',x.status,()=>mgGo(page,x.id),extra,x.fixed);
    }else if(kind==='lawyers'){
-    tile=mgTile(x.name,'Trợ lý '+x.id+' · cố định','user',x.status,()=>mgGo(page,x.id),[mgBetween(mgSub(x.cases+' hồ sơ'),mgSub(x.agents+' Agent được cấp'))]);
+    tile=mgTile(x.name,mgAssistantName(x.id)+' · cố định','user',x.status,()=>mgGo(page,x.id),[mgBetween(mgSub(x.cases+' hồ sơ'),mgSub(x.agents+' Agent được cấp'))]);
    }else{
-    tile=mgTile(x.case_code,mgCustomer(x.customer)+' · Luật sư '+x.lawyer,'folder',x.status,()=>mgGo(page,x.id),[mgSub(x.question.slice(0,95)+(x.question.length>95?'…':'')),mgProgress(x.done,x.total),mgBetween(mgSub(x.agents.length+' Agent'),mgSub(mgTime(x.updated)))]);
+    tile=mgTile(x.case_code,mgCustomer(x.customer)+' · '+lawyerLabel(x.lawyer),'folder',x.status,()=>mgGo(admin?page:'lawyer_workspace',x.id),[mgSub(x.question.slice(0,95)+(x.question.length>95?'…':'')),mgProgress(x.done,x.total),mgBetween(mgSub(x.agents.length+' Agent'),mgSub(mgTime(x.updated)))]);
    }
    tile.dataset.entityId=x.id;grid.append(tile)
   }
@@ -221,7 +230,7 @@ function mgAgentDetail(wrap,data,a){
    area.append(mgLine('Chuyên môn',data.categories[a.category],null,'layers'),mgLine('Hiện tại',a.current?a.current.title:'Không có bước đang thực thi',null,'audio'),mgLine('Hồ sơ',String(a.case_count),null,'folder'),mgLine('Nhiệm vụ',a.done+'/'+a.task_count+' đã hoàn thành',null,'check'));
   }else if(mgAgentTab==='skills'){
    if(admin&&!a.fixed)area.append(mgButton('Cấp Skill',()=>mgGrantSkill(a,data),true,'plus'),mgButton('Mở thư viện Skill',()=>mgGo('admin_skills')));
-   if(!admin)area.append(mgSub('Skill do Admin cấp. Luật sư chỉ sử dụng, không chỉnh sửa hoặc tự cấp quyền.'));
+   if(!admin)area.append(mgSub('Skill do Quản lý cấp. Luật sư chỉ sử dụng, không chỉnh sửa hoặc tự cấp quyền.'));
    if(!a.skills.length)area.append(mgEmpty('Chưa có kỹ năng được cấp.'));
    for(const s of a.skills){
     const d=mgCard(s.name,mgSub('Phiên bản '+s.revision+' · Chỉ dẫn đã duyệt'),admin?mgEl('div',s.content,'mg-result'):null);
@@ -229,7 +238,7 @@ function mgAgentDetail(wrap,data,a){
     area.append(d)
    }
   }else if(mgAgentTab==='permissions'){
-   area.append(mgLine('Phạm vi hồ sơ',a.owner==='POOL'?'Không có quyền sử dụng':'Hồ sơ của '+mgOwner(a.owner),null,'lock'),mgLine('Kho pháp luật','Chưa được cấp quyền truy xuất',null,'folder'),mgLine('Công cụ bên ngoài','Chưa cấp',null,'shield'),mgEl('p','Quyền được kiểm tra ở backend; skill dạng prompt không tự cấp quyền dữ liệu.','mg-notice'))
+   area.append(mgLine('Phạm vi hồ sơ',a.owner==='POOL'?'Không có quyền sử dụng':'Hồ sơ của '+mgOwner(a.owner),null,'lock'),mgLine('Kho pháp luật','Chưa được cấp quyền truy xuất',null,'folder'),mgLine('Công cụ bên ngoài','Chưa cấp',null,'shield'))
   }else{
    area.append(mgTaskList(mgAgentTab==='activity'?[...a.tasks].reverse():a.tasks.filter(t=>!t.historical)));
   }
@@ -350,11 +359,51 @@ function mgRunOutput(c,includeFinal=true){
  if(r.status==='RELEASED'&&c.delivery){host.append(mgCard('Đã trả khách',mgEl('div',c.delivery.reply,'mg-result')));if(c.learning)host.append(skillCaseCard(c.learning))}
  return host
 }
+function mgIntakeAssign(c,data){
+ if(prefs.role!=='admin')return null;
+ const select=mgSelect([['','Chọn luật sư'],...data.lawyers.map(x=>[x.id,x.name])],'','Luật sư phụ trách');
+ return mgGroup('mg-stack',select,mgButton('Phân công',async()=>{if(!select.value)throw Error('Chọn luật sư');await deskApi('cases/'+c.id+'/assign',{lawyer:select.value});showToast('Đã phân công');await mgRefresh()},true));
+}
+function mgIntakeBoard(wrap,data){
+ if(prefs.role!=='admin'){wrap.append(mgEmpty('Không có quyền tiếp nhận hồ sơ'));return}
+ wrap.append(mgHead('Tiếp nhận & phân công hồ sơ','Quản lý tiếp nhận yêu cầu và chỉ định luật sư phụ trách','folder'));
+ wrap.append(mgRow(mgButton('Tạo hồ sơ',mgCreateCase,true,'plus'),mgButton('Danh sách / tìm kiếm',()=>{mgFilterState('admin_desk').layout='list';mgRefresh()}),mgButton('Làm mới',mgRefresh,false,'refresh')));
+ const pending=data.cases.filter(c=>c.lawyer==='POOL');
+ const assigned=data.cases.filter(c=>c.lawyer!=='POOL');
+ const lanes=[['Chờ Quản lý phân công',pending],['Đã phân công',assigned.filter(c=>c.status==='RECEIVED')],
+ ['Đang xử lý',assigned.filter(c=>['QUEUED','RUNNING','WAITING_PLAN'].includes(c.status))],
+ ['Chờ duyệt',assigned.filter(c=>c.status==='WAITING_APPROVAL')],
+ ['Hoàn thành',assigned.filter(c=>c.status==='RELEASED')],
+ ['Cần xử lý lại',assigned.filter(c=>!['RECEIVED','QUEUED','RUNNING','WAITING_PLAN','WAITING_APPROVAL','RELEASED'].includes(c.status))]];
+ const board=mgGroup('intake-board');
+ for(const [title,cases] of lanes){
+  const lane=mgGroup('intake-lane',mgBetween(mgEl('strong',title),mgSub(String(cases.length))));
+  for(const c of cases){
+   const waiting=c.status==='UNASSIGNED'||c.lawyer==='POOL';
+   const item=mgGroup('intake-ticket',mgEl('strong',c.case_code||c.topic),mgSub(mgTime(c.created)));
+   if(c.case_code)item.append(mgSub(mgCustomer(c.customer)),mgEl('div',c.question,'intake-question'));
+   if(waiting){
+    item.append(mgButton('Mở hồ sơ',()=>mgGo('admin_desk',c.id)),mgIntakeAssign(c,data));
+   }else{
+    item.append(mgSub(lawyerLabel(c.lawyer)));
+    item.append(mgButton('Mở hồ sơ',()=>mgGo('admin_desk',c.id)))
+   }
+   lane.append(item)
+  }
+  if(!cases.length)lane.append(mgEmpty('Không có hồ sơ'));
+  board.append(lane)
+ }
+ wrap.append(board)
+}
 function mgCaseDetail(wrap,data,c,full){
  const lawyer=prefs.role==='lawyer';
- wrap.append(mgBack(c.case_code,mgCustomer(c.customer)+' · Luật sư '+c.lawyer,'folder',()=>mgGo(currentPage)));
- const overview=mgCard(null,mgRow(mgStatus(c.status),mgSub('Lần xử lý '+c.attempt_no)),mgEl('div',c.question,'mg-result'),mgProgress(c.done,c.total),mgLine('Trợ lý phụ trách','Trợ lý '+c.lawyer,null,'headset'),mgLine('Quy trình',c.orchestrator?'Trợ lý điều phối':'Quy trình cũ / chưa có lượt xử lý mới',null,'audio'),mgLine('Tạo lúc',mgTime(c.created),null,'file'));
- if(lawyer)overview.append(mgButton('Trao đổi với trợ lý',()=>{mgGo('lawyer_assistant',c.id)},true,'chat'));
+ if(c.lawyer==='POOL'){
+  if(prefs.role!=='admin'){wrap.append(mgEmpty('Không tìm thấy hồ sơ trong không gian này'));return}
+  wrap.append(mgBack(c.case_code,'Chờ Quản lý phân công','folder',()=>mgGo(currentPage)),mgCard('Yêu cầu mới',mgEl('div',c.question,'mg-result'),mgSub(mgCustomer(c.customer)),mgIntakeAssign(c,data)));return
+ }
+ wrap.append(mgBack(c.case_code,mgCustomer(c.customer)+' · '+lawyerLabel(c.lawyer),'folder',()=>mgGo(currentPage)));
+ const overview=mgCard(null,mgRow(mgStatus(c.status),mgSub('Lần xử lý '+c.attempt_no)),mgEl('div',c.question,'mg-result'),mgProgress(c.done,c.total),mgLine('Trợ lý phụ trách',mgAssistantName(c.lawyer),null,'headset'),mgLine('Quy trình',c.orchestrator?'Trợ lý điều phối':'Quy trình cũ / chưa có lượt xử lý mới',null,'audio'),mgLine('Tạo lúc',mgTime(c.created),null,'file'));
+ if(lawyer)overview.append(mgButton('Mở workspace',()=>{mgGo('lawyer_workspace',c.id)},true,'chat'));
  const content=mgCard('Nhiệm vụ',mgWaveGraph(c.steps));
  if(lawyer&&full?.run){
   if(full.run.plan&&full.run.status==='WAITING_PLAN')content.append(mgPlanCard(full,mgRefresh));
@@ -362,17 +411,18 @@ function mgCaseDetail(wrap,data,c,full){
  }
  wrap.append(mgGroup('mg-split',overview,content))
 }
-function mgAssistant(wrap,data,full){
- const assistant=data.agents.find(a=>a.fixed);
+function mgAssistant(wrap,data,full,workspace=null){
+ const admin=prefs.role==='admin';
+ const assistant=data.agents.find(a=>a.fixed&&a.owner===(admin?'ADMIN':demoId.slice(-1).toUpperCase()));
  if(!assistant){wrap.append(mgEmpty('Chưa có trợ lý.'));return}
- const current=data.cases.find(c=>c.id===mgChatCase);
- wrap.append(mgHead(assistant.name,'Trợ lý cá nhân · '+demoAccount.name,'headset',mgButton('Làm mới',mgRefresh,false,'refresh')));
- const chat=mgCard(),info=mgCard('Nhân sự được cấp');
+ const current=workspace?data.cases.find(c=>c.id===workspace.workspace_id):null;
+ if(workspace&&!current){wrap.append(mgEmpty('Không tìm thấy hồ sơ trong không gian này'));return}
+ if(current){
+  $('headerTitle').textContent=current.case_code;
+  wrap.append(mgBack(current.case_code,mgCustomer(current.customer)+' · Workspace hồ sơ','folder',()=>mgGo('lawyer_queue')));
+ }else wrap.append(mgHead(assistant.name,'Trợ lý cá nhân · '+demoAccount.name,'headset',mgButton('Làm mới',mgRefresh,false,'refresh')));
+ const chat=mgCard(),info=mgCard(admin?'Công cụ quản trị':'Nhân sự được cấp');
  chat.append(mgBetween(mgRow(mgAvatar('headset',true),mgGroup('mg-info',mgEl('strong',assistant.name),mgSub('Orchestrator · Dahl')),mgIcon('lock')),mgStatus(assistant.status)));
- const cases=[...data.cases].sort((a,b)=>b.created-a.created);
- const sel=mgSelect([['','Không gắn hồ sơ'],...cases.map(c=>[c.id,c.case_code+(c.status==='RELEASED'?' · Đã trả khách':'')])],current?.id||'','Ngữ cảnh hồ sơ');
- sel.className='mg-input';sel.onchange=()=>{mgChatCase=sel.value;mgSyncUrl();mgRefresh()};
- chat.append(wfField('Ngữ cảnh đang làm việc',sel));
  const transcript=mgGroup('mg-chat');transcript.setAttribute('aria-label','Hội thoại với trợ lý');
  const entries=[];
  if(current){
@@ -389,42 +439,107 @@ function mgAssistant(wrap,data,full){
   }else caseBlock.append(mgSub('Bạn có thể giao nhiệm vụ cho trợ lý ngay tại đây.'));
   entries.push({at:r?.created||current.created,node:caseBlock});
  }
- for(const t of data.private_chat||[]){
+ const turns=workspace?workspace.turns:(data.private_chat||[]);
+ for(const t of turns){
   const reply=mgGroup('mg-reply',mgRow(mgIcon('headset'),mgEl('strong',assistant.name)));
-  if(t.status==='COMPLETED')reply.append(mgEl('p',t.answer));
+  if(t.status==='COMPLETED'){reply.append(mgEl('p',t.answer));if(t.source==='LOCAL_REGISTRY')reply.append(mgSub('Dữ liệu hệ thống'));if(t.source==='TOOL_CALLING'&&t.tool_trace?.length)reply.append(mgGroup('mg-stack',...t.tool_trace.map(x=>mgRow(mgIcon('code'),mgSub(x.name),mgSub(({COMPLETED:'Đã truy xuất',PROPOSED:'Chờ xác nhận',DENIED:'Không có quyền',FAILED:'Lỗi'})[x.status]||x.status)))));for(const link of t.links||[])if(data.cases.some(c=>c.id===link.id))reply.append(mgButton('Mở '+link.label,()=>mgGo(admin?'admin_desk':'lawyer_workspace',link.id),false,'folder'))}
   else reply.append(mgStatus(t.status),mgSub(t.error||'Đang chờ kết quả từ Dahl…'));
   entries.push({at:t.created,node:mgGroup('mg-stack',mgEl('div',t.question,'mg-bubble'),reply)})
+ }
+ const collab=workspace?{}:(data.collaboration||{});
+ for(const j of collab.teams||[]){
+  const detail=mgGroup('mg-stack',mgRow(mgIcon('bot'),mgEl('strong','Trao đổi Agent'),mgStatus(j.status)));
+  if(j.seed)detail.append(mgSub('Bắt đầu: '+j.seed));
+  for(const s of j.steps){const line=mgGroup('mg-reply',mgRow(mgIcon('bot'),mgEl('strong',s.agent_name),mgStatus(s.status)));if(s.output)line.append(mgEl('p',s.output));detail.append(line)}
+  if(j.error)detail.append(mgSub(j.error));
+  entries.push({at:j.created,node:mgGroup('mg-stack',mgEl('div',j.instruction,'mg-bubble'),detail)})
+ }
+ for(const m of collab.sent||[]){
+  const detail=mgGroup('mg-reply',mgRow(mgIcon('bell'),mgEl('strong',assistant.name)),mgSub('Đã gửi đến '+mgAssistantName(m.recipient)+' · '+(m.read_at?'Đã đọc':'Chưa đọc')),mgEl('p',m.message));
+  entries.push({at:m.created,node:detail})
+ }
+ for(const a of (workspace?workspace.actions:collab.actions)||[]){
+  const detail=mgGroup('mg-reply',mgRow(mgIcon('headset'),mgEl('strong',assistant.name),mgStatus(a.status)),mgEl('p',a.title));
+  if(a.status==='WAITING_CONFIRMATION')detail.append(mgRow(mgButton('Xác nhận thực hiện',async()=>{await mgApi('assistant/actions/'+a.id+'/confirm',{sha256:a.sha256});await mgRefresh()},true),mgButton('Từ chối',async()=>{await mgApi('assistant/actions/'+a.id+'/confirm',{sha256:a.sha256,decision:'reject'});await mgRefresh()})));
+  if(a.origin==='MODEL_TOOL'&&a.result&&a.status==='COMPLETED')detail.append(mgSub(a.result.status==='QUEUED'?'Đã xếp hàng, chưa thực thi':'Thao tác đã hoàn thành'));
+  if(a.origin==='MODEL_TOOL'&&a.status==='REJECTED')detail.append(mgSub('Đã từ chối; chưa thực hiện thay đổi'));
+  if(a.error)detail.append(mgSub(a.error));
+  entries.push({at:a.created,node:a.origin==='MODEL_TOOL'?detail:mgGroup('mg-stack',mgEl('div',a.instruction,'mg-bubble'),detail)})
  }
  if(!entries.length)transcript.append(mgGroup('mg-reply',mgEl('strong','Bạn muốn tôi làm gì?'),mgSub('Hỏi trực tiếp hoặc giao nhiệm vụ cho các Agent được cấp.')));
  for(const e of entries.sort((a,b)=>a.at-b.at))transcript.append(e.node);
  chat.append(transcript);
+ if(workspace?.legacy_turns?.length){
+  const archive=mgEl('details',undefined,'mg-legacy-chat');archive.append(mgEl('summary','Lịch sử cũ (chưa tách ngữ cảnh)'));
+  archive.append(mgSub('Chỉ để đối chiếu, không đưa vào context mới.'));
+  for(const t of workspace.legacy_turns)archive.append(mgGroup('mg-stack',mgEl('div',t.question,'mg-bubble'),mgEl('p',t.answer||t.error||mgLabels[t.status]||t.status)));
+  chat.append(archive)
+ }
+
  requestAnimationFrame(()=>{if(transcript.isConnected)transcript.scrollTop=transcript.scrollHeight});
- const busy=(data.private_chat||[]).some(t=>['QUEUED','RUNNING'].includes(t.status));
+ const busy=turns.some(t=>['QUEUED','RUNNING'].includes(t.status))||(collab.teams||[]).some(t=>['QUEUED','RUNNING'].includes(t.status));
  const input=mgEl('textarea');input.placeholder='Hỏi hoặc giao việc cho '+assistant.name+'…';input.maxLength=2000;input.setAttribute('aria-label','Yêu cầu cho trợ lý');input.disabled=busy;
- const draftKey='mg-unified-draft';input.value=storage.getItem(draftKey)||'';input.oninput=()=>storage.setItem(draftKey,input.value);
+ const ownAgents=admin?[]:data.agents.filter(x=>!x.fixed&&x.active);
+ const target=mgSelect([['',assistant.name],...ownAgents.map(a=>[a.id,a.name])],workspace?'':storage.getItem('mg-direct-target')||'','Người nhận');target.onchange=()=>storage.setItem('mg-direct-target',target.value);
+ if(!admin&&!workspace)chat.append(wfField('Trao đổi với',target));
+ const draftKey=workspace?'mg-workspace-draft:'+workspace.workspace_id:'mg-unified-draft';input.value=storage.getItem(draftKey)||'';input.oninput=()=>storage.setItem(draftKey,input.value);
  let rid=crypto.randomUUID();
  const send=mgButton('Gửi',async()=>{
   if(!input.value.trim())throw Error('Nhập yêu cầu');
-  await mgApi('assistant/message',{instruction:input.value,request_id:rid,case_id:current?.id||null,
-   replace_plan_hash:full?.status==='WAITING_PLAN'?full.run.plan_hash:null});
+  const result=await mgApi('assistant/message',{instruction:input.value,request_id:rid,agent_id:workspace?null:target.value||null,case_id:workspace?.workspace_id||null,
+   replace_plan_hash:workspace&&full?.status==='WAITING_PLAN'?full.run.plan_hash:null});
+  if(result.kind==='inbox')mgOpenNotifications();
+  if(result.kind==='notification')showToast('Đã gửi thông báo đến '+result.message.recipient_name);
+  if(result.kind==='admin_action')showToast('Đã chuẩn bị thao tác quản trị');
+  if(result.kind==='team')showToast('Đã giao '+result.job.steps.length+' lượt cho Agent');
   storage.removeItem(draftKey);input.value='';await mgRefresh()
  },true,'arrowup');send.disabled=busy;
  input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!send.disabled){e.preventDefault();send.click()}});
- chat.append(mgGroup('mg-compose',input,mgBetween(mgSub('Dahl · Duyệt trước khi gửi khách'),send)));
- chat.append(mgSub('Nguồn ngoài chưa kết nối. Không tự mở rộng quyền Agent.'));
- for(const a of data.agents.filter(x=>!x.fixed)){
-  const line=mgLine(a.name,data.categories[a.category],mgStatus(a.status),'bot');line.onclick=()=>mgGo('lawyer_bots',a.id);line.style.cursor='pointer';info.append(line)
+ chat.append(mgGroup('mg-compose',input,mgBetween(admin?mgSub('Thao tác quản trị cần xác nhận'):workspace?mgEl('span'):mgSub('Hội thoại cá nhân'),send)));
+
+ if(admin){
+  info.append(mgSub('Ví dụ: Tạo 3 Agent tra cứu cho '+lawyerLabel('A')),mgSub('Cấp skill <tên Skill> cho <tên Agent>'),mgSub('Phân công <tên Agent> cho '+lawyerLabel('B')),mgButton('Quản lý Agent',()=>mgGo('admin_workforce')),mgButton('Quản lý Skill',()=>switchPage('admin_skills')))
+ }else{
+  for(const a of ownAgents){
+   const tail=workspace?mgStatus(a.status):mgButton('Nhắn',()=>{target.value=a.id;target.onchange();input.focus()});const line=mgLine(a.name,data.categories[a.category],tail,'bot');info.append(line)
+  }
+  if(!ownAgents.length)info.append(mgEmpty('Chưa được cấp Agent chuyên môn.'));
+  info.append(mgSub(workspace?'Giao nhiệm vụ Agent qua kế hoạch của hồ sơ.':'Trao đổi theo nhóm: /nhom 1,2,3 | yêu cầu'));
  }
- if(data.agents.length===1)info.append(mgEmpty('Chưa được cấp Agent chuyên môn.'));
+ if(!workspace)info.append(mgCard('Liên hệ trợ lý khác',mgButton('Gửi thông báo',()=>mgOpenNotifications(true)),mgSub('Chỉ gửi lời nhắn, không giao việc thay chủ sở hữu.')));
  if(current)info.append(mgCard('Tiến độ hồ sơ',mgProgress(current.done,current.total),mgTaskList(current.steps,false)));
  wrap.append(mgGroup('mg-chat-layout',chat,info))
 }
 function mgRecents(data){
+ if(prefs.role==='lawyer'){mgPaintWorkspaces(data.cases);return}
  const r=$('recents');if(!r)return;r.replaceChildren();
  for(const c of [...data.cases].sort((a,b)=>b.created-a.created).slice(0,5)){
   const b=mgEl('button',c.case_code,'recent-link');
   b.title=c.case_code;b.onclick=()=>mgGo(prefs.role==='admin'?'admin_desk':'lawyer_assistant',c.id);r.append(b)
  }
+}
+let mgWorkspacePoll=null,mgWorkspaceSignature='';
+function mgPaintWorkspaces(rows){
+ if(prefs.role!=='lawyer')return;
+ const r=$('recents');if(!r)return;
+ $('recentsLabel').textContent='Workspace hồ sơ';
+ const ordered=[...rows].sort((a,b)=>(b.assigned_at||b.created)-(a.assigned_at||a.created));
+ const signature=JSON.stringify([ordered.map(c=>[c.id,c.case_code,c.status]),currentPage,mgSelected.lawyer_workspace]);
+ if(signature===mgWorkspaceSignature&&r.childNodes.length)return;
+ mgWorkspaceSignature=signature;r.replaceChildren();
+ for(const c of ordered){
+  const active=currentPage==='lawyer_workspace'&&mgSelected.lawyer_workspace===c.id;
+  const b=mgEl('button',undefined,'recent-link mg-workspace-link'+(active?' active':''));
+  b.title=c.case_code;b.dataset.workspaceId=c.id;b.setAttribute('aria-current',active?'page':'false');
+  b.append(mgIcon('folder'),mgEl('span',c.case_code),mgEl('span',mgLabels[c.status]||c.status,'mg-workspace-status'));
+  b.onclick=()=>mgGo('lawyer_workspace',c.id);r.append(b)
+ }
+ if(!ordered.length)r.append(mgSub('Chưa có hồ sơ được giao'))
+}
+function mgWorkspaceInit(){
+ if(demoAccount.role!=='lawyer'||mgWorkspacePoll)return;
+ const refresh=async()=>{try{const rows=await mgApi('workspaces');if(!Array.isArray(rows))return;mgPaintWorkspaces(rows)}catch(e){}};
+ refresh();mgWorkspacePoll=setInterval(refresh,4000)
 }
 async function mgLoad(host,generation,force=false){
  if(!mgPageIds.includes(currentPage)||generation!==mgGeneration)return;
@@ -435,23 +550,24 @@ async function mgLoad(host,generation,force=false){
  try{
   const data=await mgApi('state');
   if(generation!==mgGeneration||page!==currentPage)return;
-  let full=null;
-  if(page==='lawyer_assistant'){
-   if(mgChatCase!==''&&!data.cases.some(c=>c.id===mgChatCase)){
-    mgChatCase=[...data.cases].filter(c=>c.status!=='RELEASED').sort((a,b)=>b.created-a.created)[0]?.id||'';
-   }
-   if(mgChatCase)full=await deskApi('cases/'+mgChatCase);
+  let full=null,workspace=null;
+  if(page==='lawyer_workspace'){
+   const cid=mgSelected.lawyer_workspace;
+   if(!cid||!data.cases.some(c=>c.id===cid))throw Error('Không tìm thấy hồ sơ trong không gian này');
+   workspace=await mgApi('cases/'+cid+'/workspace');full=workspace.case;
+   if(workspace.workspace_id!==cid)throw Error('Sai định danh workspace');
    mgSyncUrl()
   }else if(['lawyer_queue','lawyer_case','lawyer_plan'].includes(page)&&mgSelected[page]){
    full=await deskApi('cases/'+mgSelected[page])
   }
   if(generation!==mgGeneration||page!==currentPage)return;
   mgEnsureStream(host,generation,full);
-  const signature=JSON.stringify([data.agents,data.lawyers,data.cases,full,page,mgSelected[page],mgChatCase,data.private_chat]);
+  const signature=JSON.stringify([data.agents,data.lawyers,data.cases,data.intake,full,page,mgSelected[page],workspace,data.private_chat,data.collaboration]);
   if(!force&&signature===mgSignature)return;
   mgSignature=signature;mgSnapshot=data;mgRecents(data);
   const wrap=mgGroup('mg-shell');wrap.dataset.mgPage=page;host.replaceChildren(wrap);
-  if(page==='lawyer_assistant'){mgAssistant(wrap,data,full);return}
+  if(['lawyer_assistant','admin_assistant','lawyer_workspace'].includes(page)){mgAssistant(wrap,data,full,workspace);return}
+  if(page==='admin_desk'&&!mgSelected[page]&&mgFilterState(page).layout!=='list'){mgIntakeBoard(wrap,data);return}
   const kind=['admin_workforce','lawyer_bots'].includes(page)?'agents':page==='admin_lawyers'?'lawyers':'cases';
   const list=kind==='agents'?data.agents:kind==='lawyers'?data.lawyers:data.cases;
   const chosen=list.find(x=>x.id===mgSelected[page]);
@@ -501,4 +617,47 @@ function mgEnsureStream(host,generation,full){
   if(mgStreamAbort===abort){mgStreamAbort=null;mgStreamKey=null}
  };
  watch().catch(()=>{if(mgStreamAbort===abort){mgStreamAbort=null;mgStreamKey=null}})
+}
+
+let mgBell=null,mgBellCount=null,mgNotificationTimer=null;
+async function mgBellRefresh(){
+ if(!mgBell)return;
+ try{const x=await mgApi('notifications');mgBellCount.textContent=x.unread?String(x.unread):'';mgBellCount.hidden=!x.unread;mgBell.setAttribute('aria-label','Thông báo'+(x.unread?' ('+x.unread+' chưa đọc)':''))}catch(e){mgBellCount.hidden=true}
+}
+function mgNotificationInit(){
+ if(!['admin','lawyer'].includes(demoAccount.role)||mgBell)return;
+ const actions=document.querySelector('.top-actions');if(!actions)return;
+ mgBell=mgEl('button',undefined,'round-btn mg-notification-bell');mgBell.type='button';mgBell.title='Thông báo';mgBell.setAttribute('aria-label','Thông báo');
+ mgBellCount=mgEl('span','','mg-notification-count');mgBellCount.hidden=true;mgBell.append(mgIcon('bell'),mgBellCount);
+ mgBell.onclick=()=>mgOpenNotifications();actions.prepend(mgBell);
+ mgBellRefresh();mgNotificationTimer=setInterval(mgBellRefresh,4000)
+}
+async function mgOpenNotifications(compose=false){
+ if(!['admin','lawyer'].includes(demoAccount.role))return;
+ if(document.querySelector('#mg-notification-dialog'))return;
+ const dialog=mgEl('dialog',undefined,'mg-dialog mg-notification-dialog');dialog.id='mg-notification-dialog';
+ dialog.append(mgBetween(mgEl('h2','Thông báo'),mgButton('Đóng',()=>dialog.close())));
+ const host=mgGroup('mg-stack',mgSub('Đang tải…'));dialog.append(host);
+ document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
+ async function render(){
+  try{
+   const box=await mgApi('notifications');
+   const state=await mgApi('state');
+   const targets=state.collaboration.recipients;
+   host.replaceChildren();
+   const dest=mgSelect([['','Chọn người nhận'],...targets.map(r=>[r.id,r.name])],'','Người nhận thông báo');
+   const msg=mgEl('textarea');msg.placeholder='Nội dung lời nhắn hoặc lời mời họp';msg.maxLength=1200;
+   let rid=crypto.randomUUID();
+   const form=mgCard('Gửi thông báo',wfField('Người nhận',dest),msg,mgButton('Gửi',async()=>{if(!dest.value||!msg.value.trim())throw Error('Chọn người nhận và nhập nội dung');await mgApi('assistant/notify',{recipient:dest.value,message:msg.value,request_id:rid});showToast('Đã gửi thông báo');await render();mgBellRefresh()},true));
+   host.append(form);
+   if(!box.items.length)host.append(mgEmpty('Chưa có thông báo'));
+   for(const m of box.items){
+    const card=mgCard(null,mgBetween(mgEl('strong',mgAssistantName(m.sender)),mgSub(mgTime(m.created))),mgEl('p',m.message));
+    card.append(mgRow(m.read_at?mgSub('Đã đọc'):mgButton('Đánh dấu đã đọc',async()=>{await mgApi('notifications/'+m.id+'/read',{});await render();mgBellRefresh()}),mgButton('Trả lời',()=>{dest.value=m.sender==='ADMIN'?'admin':'lawyer-'+m.sender.toLowerCase();msg.focus()})));
+    host.append(card)
+   }
+   if(compose)msg.focus()
+  }catch(e){host.replaceChildren(mgEmpty(e.message),mgButton('Thử lại',render))}
+ }
+ await render()
 }

@@ -1,6 +1,6 @@
 /* B02 case desk mounted in original V5.5 navigation. All content is text nodes. */
 let deskSelected=null,deskGeneration=0,deskAbort=null,deskListTimer=null;
-const deskStates={RECEIVED:'Chờ luật sư',QUEUED:'Đang chờ worker',RUNNING:'Đang xử lý',WAITING_APPROVAL:'Chờ luật sư duyệt',IN_REVIEW:'Đang được xử lý',RELEASED:'Đã trả khách',FAILED:'Lỗi',UNKNOWN:'Chưa rõ kết quả',CANCELLED:'Đã thu hồi quyền',REJECTED:'Yêu cầu làm lại'};
+const deskStates={UNASSIGNED:'Chờ phân công',RECEIVED:'Đã tiếp nhận',QUEUED:'Đang chờ worker',RUNNING:'Đang xử lý',WAITING_APPROVAL:'Chờ luật sư duyệt',IN_REVIEW:'Đang được xử lý',RELEASED:'Đã trả khách',FAILED:'Lỗi',UNKNOWN:'Chưa rõ kết quả',CANCELLED:'Đã thu hồi quyền',REJECTED:'Yêu cầu làm lại'};
 const deskStages={PLAN:'Lập kế hoạch',EXECUTE:'Thực thi',REVIEW:'Kiểm tra chéo',SYNTHESIZE:'Tổng hợp & đề nghị duyệt'};
 const deskLabel=x=>deskStates[x]||x;
 const deskStepLabel=x=>({QUEUED:'Chờ chạy',RUNNING:'Đang chạy',COMPLETED:'Hoàn thành',FAILED:'Thất bại',SKIPPED:'Bỏ qua — chưa chạy',CANCELLED:'Đã hủy',UNKNOWN:'Chưa rõ kết quả'}[x]||x);
@@ -12,22 +12,29 @@ async function deskApi(path,body){
 }
 function deskOpen(id){deskSelected=id;renderDesk($('workspacePage'))}
 function deskStatus(c){return wfTag(deskLabel(c.status))}
+let deskSearchState={query:'',tags:{}};
 function deskList(cases){
  const card=wfCard(prefs.role==='customer'?'Hồ sơ của tôi':prefs.role==='admin'?'Hồ sơ toàn hệ thống':'Hàng đợi của '+demoAccount.name);
- if(!cases.length)card.append(wfEl('p','Chưa có hồ sơ. Gửi câu hỏi từ tài khoản khách X, Y hoặc Z.','role-muted'));
- for(const c of cases){
-  const d=wfEl('div',undefined,'role-list-item');
-  d.append(wfFlex(deskStatus(c),wfEl('strong',c.case_code),wfEl('span','Luật sư '+c.lawyer,'role-muted')),wfEl('p',c.question),wfButton('Mở hồ sơ',()=>deskOpen(c.id),true));
-  card.append(d);
- }
- return card
+ const results=mgGroup('mg-stack');
+ const opts=[...(prefs.role==='customer'?[]:tagLawyers([...new Set(cases.map(c=>c.lawyer))])),...tagCases(cases)];
+ const paint=()=>{
+  results.replaceChildren();
+  const rows=cases.filter(c=>tagFilter(deskSearchState,{lawyer:c.lawyer,case:c.id})&&tagFold([c.case_code,c.question,c.reply,lawyerLabel(c.lawyer)].filter(Boolean).join(' ')).includes(tagFold(deskSearchState.query)));
+  for(const c of rows){
+   const d=wfEl('div',undefined,'role-list-item');
+   d.append(wfFlex(deskStatus(c),wfEl('strong',c.case_code),prefs.role==='customer'?wfEl('span','Bộ phận tư vấn','role-muted'):wfEl('span',lawyerLabel(c.lawyer),'role-muted')),wfEl('p',c.question),wfButton('Mở hồ sơ',()=>deskOpen(c.id),true));
+   results.append(d);
+  }
+  if(!rows.length)results.append(mgEmpty(cases.length?'Không có kết quả phù hợp.':'Chưa có hồ sơ. Gửi câu hỏi từ tài khoản khách hàng.'));
+ };
+ card.append(tagSearch(deskSearchState,opts,prefs.role==='customer'?'Tìm hồ sơ, từ khóa…':'Tìm luật sư, hồ sơ, từ khóa…',paint),results);paint();return card
 }
 function deskStart(c,bots){
  const card=wfCard('Giao việc dài hạn');
  card.append(wfEl('p','Chọn ba Agent khác nhau. Vai trò lập kế hoạch, thực thi, kiểm tra chỉ áp dụng cho hồ sơ này; không thay đổi personality của Agent.','role-muted'));
  const active=bots.filter(b=>b.active&&b.active_runs===0);
  if(active.length<3){
-  card.append(wfEl('p','Cần ít nhất 3 Agent được Admin cấp và đang rảnh. Chuyển sang Admin → Nhân sự AI để phân công.','notice'));
+  card.append(wfEl('p','Cần ít nhất 3 Agent được Quản lý cấp và đang rảnh. Chuyển sang Quản lý → Nhân sự AI để phân công.','notice'));
   return card;
  }
  const items=active.map(b=>[b.id,b.name]),plan=wfSelect(items,active[0].id),execute=wfSelect(items,active[1].id),review=wfSelect(items,active[2].id);
@@ -147,11 +154,11 @@ async function renderDesk(p){
     return
   }
   const q=wfCard(c.case_code);
-  q.append(wfFlex(deskStatus(c),wfTag('Luật sư '+c.lawyer),wfButton('Về hàng đợi',()=>{deskSelected=null;renderDesk(p)})),deskPre(c.question));
+  q.append(wfFlex(deskStatus(c),wfTag(prefs.role==='customer'?'Bộ phận tư vấn':lawyerLabel(c.lawyer)),wfButton('Về hàng đợi',()=>{deskSelected=null;renderDesk(p)})),deskPre(c.question));
   wrap.append(q);
   if(prefs.role==='customer'){
    const result=wfCard(c.reply?'Câu trả lời đã được luật sư duyệt':'Tiến độ hồ sơ');
-   result.append(deskPre(c.reply||'Hồ sơ đã được tiếp nhận. Nội dung nội bộ của các Agent sẽ không hiển thị ở đây.'));
+   result.append(deskPre(c.reply||(c.status==='UNASSIGNED'?'Yêu cầu đã được gửi, đang chờ phân công luật sư.':'Hồ sơ đã được tiếp nhận. Nội dung nội bộ của các Agent sẽ không hiển thị ở đây.')));
    if(c.delivery_id)result.append(wfEl('small','Đã tiếp nhận câu trả lời của luật sư.'));
    wrap.append(result);
    deskListTimer=setInterval(async()=>{if(token!==deskGeneration||currentPage!=='customer_cases'){clearInterval(deskListTimer);return}try{const latest=await deskApi('cases/'+c.id);if(latest.status!==c.status)renderDesk(p)}catch(e){}},3000);

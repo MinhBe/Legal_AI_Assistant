@@ -261,6 +261,7 @@ class Lab:
             try:
                 if self.desk.tick():continue
                 if self.management.private.tick():continue
+                if self.management.collaboration.tick():continue
                 if self.b03.tick():continue
                 if self.semantic.tick():continue
             except Exception as exc:

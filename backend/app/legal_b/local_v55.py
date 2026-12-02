@@ -14,6 +14,9 @@ from fastapi.responses import HTMLResponse, Response, JSONResponse, StreamingRes
 from pydantic import BaseModel, Field
 from typing import Literal
 from app.legal_b import local_audit
+from app.legal_b.local_identity import LAWYER_NAMES,LawyerCode,route_question
+from app.legal_b.local_research import research_events
+from app.legal_b import local_feedback
 
 REPO = Path(__file__).resolve().parents[3]
 ORIGINAL = REPO / "deploy/app-v55/index.html"
@@ -21,14 +24,14 @@ ACCOUNTS = {
     "customer-x": ("customer", "Khách X"),
     "customer-y": ("customer", "Khách Y"),
     "customer-z": ("customer", "Khách Z"),
-    "lawyer-a": ("lawyer", "Luật sư A"),
-    "lawyer-b": ("lawyer", "Luật sư B"),
-    "lawyer-c": ("lawyer", "Luật sư C"),
+    "lawyer-a": ("lawyer", LAWYER_NAMES["A"]),
+    "lawyer-b": ("lawyer", LAWYER_NAMES["B"]),
+    "lawyer-c": ("lawyer", LAWYER_NAMES["C"]),
     "admin": ("admin", "Quản lý"),
     "dev": ("dev", "Lập trình viên"),
 }
 
-def render_demo():
+def render_demo(reveal_names=True):
     src = ORIGINAL.read_text(encoding="utf-8")
     def one(old, new):
         nonlocal src
@@ -45,6 +48,7 @@ let demoId=demoParams.get('demo');
 if(!Object.hasOwn(demoAccounts,demoId)){try{demoId=sessionStorage.getItem('lawvn-demo-current')}catch(e){}}
 if(!Object.hasOwn(demoAccounts,demoId))demoId='customer-x';
 const demoAccount=demoAccounts[demoId];
+if(demoAccount.role==='lawyer')rolePages.lawyer.find(x=>x.id==='lawyer_assistant').vi='Trợ lý '+demoAccount.name;
 try{sessionStorage.setItem('lawvn-demo-current',demoId)}catch(e){}
 const demoDefault={customer:'customer-x',lawyer:'lawyer-a',admin:'admin',dev:'dev'};
 function demoKey(k){return k==='lawvn-theme'?k:'lawvn-demo:'+demoId+':'+k}
@@ -56,7 +60,7 @@ function demoChoose(id,mode){
 
 let demoPendingId=null;
 function demoFeatureOptions(){
- return prefs.role==='customer'?features:(rolePages[prefs.role]||[]).filter(x=>x.id!=='system_flow');
+ return prefs.role==='customer'?currentNav():(rolePages[prefs.role]||[]).filter(x=>x.id!=='system_flow');
 }
 function demoSelectRole(role){
  if(!roles.some(r=>r.id===role))return;
@@ -84,6 +88,10 @@ function demoFetch(url,options={}){
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-demo-id],[data-demo-switch],[data-demo-finish]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();if(b.dataset.demoId){if(demoAccounts[b.dataset.demoId]?.role===prefs.role){demoPendingId=b.dataset.demoId;setStep('identity')}}else if(b.dataset.demoFinish){demoFinish()}else demoChoose(b.dataset.demoSwitch,'open')},true);
 """
+    # One identity registry supplies both backend and browser labels.
+    start=inject.index("const demoAccounts=")
+    end=inject.index("const demoParams=",start)
+    inject=inject[:start]+"const demoAccounts="+json.dumps({k:{"role":v[0],"name":v[1] if reveal_names or v[0]!="lawyer" else "Tài khoản nội bộ "+str("abc".index(k[-1])+1)} for k,v in ACCOUNTS.items()},ensure_ascii=False)+";\n"+inject[end:]
     one("const storage=(()=>", inject+"\nconst storage=(()=>")
     one("return window.localStorage}catch", "return {getItem:k=>window.localStorage.getItem(demoKey(k)),setItem:(k,v)=>window.localStorage.setItem(demoKey(k),v),removeItem:k=>window.localStorage.removeItem(demoKey(k))}}catch")
     one("let prefs={role:'customer',", "let prefs={role:demoAccount.role,")
@@ -100,7 +108,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-demo-id],[
     one(old,new)
     one("if(target.dataset.role){prefs.role=target.dataset.role;setStep('role');return}", "if(target.dataset.role){demoSelectRole(target.dataset.role);return}")
     one("prefs.role=legacy;prefs.locale=", "prefs.role=demoAccount.role;prefs.locale=")
-    one("function newChat(){sessionMessages=[];", "function newChat(){chatThreadId=null;sessionMessages=[];")
+    one("function newChat(){sessionMessages=[];", "function newChat(){routeReset();chatThreadId=null;sessionMessages=[];")
     one("prefs.role='customer';prefs.locale='vi';prefs.features=[];currentPage='chat';", "storage.removeItem('lawvn-demo-session');chatThreadId=null;prefs.role=demoAccount.role;prefs.locale='vi';prefs.features=[];currentPage=roleDefault[prefs.role];")
     if src.count("fetch('/api/") != 4:
         raise RuntimeError("Unexpected original API seams")
@@ -116,11 +124,14 @@ try{
   recentChats=Array.isArray(saved.recents)?saved.recents:[];
   chatThreadId=typeof saved.thread==='string'?saved.thread:null;
   $('messageInput').value=typeof saved.draft==='string'?saved.draft:'';
+  if(demoAccount.role==='customer'){
+   for(const m of sessionMessages){if(m.routeLawyer&&m.routeLawyer!=='POOL'||m.routedLawyer){if(m.who==='system'&&m.caseId)m.text='Yêu cầu đã được tiếp nhận. Xem trạng thái trong Hồ sơ của tôi.';delete m.routeLawyer;delete m.routedLawyer}}
+  }
  }
 }catch(e){}
 window.addEventListener('pagehide',()=>{
  if($('app').classList.contains('hide'))return;
- try{storage.setItem('lawvn-demo-session',JSON.stringify({messages:sessionMessages.slice(-60),recents:recentChats.slice(0,40),thread:chatThreadId,draft:$('messageInput').value}))}catch(e){}
+ try{storage.setItem('lawvn-demo-session',JSON.stringify({messages:sessionMessages.slice(-60),recents:recentChats.slice(0,40),thread:chatThreadId,draft:$('messageInput').value,routeLawyer:routeSelected}))}catch(e){}
 });
 if(demoParams.get('finish')==='1'){
  prefs.role=demoAccount.role;
@@ -135,36 +146,73 @@ else setStep('welcome');
 """)
     one("const roleDefault={customer:'chat',lawyer:'lawyer_queue',admin:'admin_template',dev:'dev_trace'};",
         "Object.assign(paths,{bot:'<rect x=\"4\" y=\"7\" width=\"16\" height=\"13\" rx=\"4\"/><path d=\"M12 3v4M1 12v4M23 12v4M8 13h1M15 13h1M9 17h6\"/>',headset:'<path d=\"M3 13v-2a9 9 0 0 1 18 0v2M3 13h4v6H3zM17 13h4v6h-4zM17 19c0 2-3 3-5 3\"/>',bars:'<path d=\"M4 20V13h4v7M10 20V8h4v12M16 20V3h4v17\"/>',grid:'<rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/>',list:'<path d=\"M4 5h16M4 12h16M4 19h16\"/>',lock:'<rect x=\"5\" y=\"10\" width=\"14\" height=\"11\" rx=\"2\"/><path d=\"M8 10V6a4 4 0 0 1 8 0v4\"/>'});"
-        "rolePages.admin.unshift({id:'admin_workforce',i:'bot',vi:'Quản lý Agent',en:'Agents',zh:'Agents'},{id:'admin_lawyers',i:'users',vi:'Quản lý luật sư',en:'Lawyers',zh:'Lawyers'},{id:'admin_desk',i:'folder',vi:'Quản lý hồ sơ',en:'Cases',zh:'Cases'});"
+        "rolePages.admin.unshift({id:'admin_assistant',i:'headset',vi:'Trợ lý Quản lý',en:'Management assistant',zh:'Management assistant'},{id:'admin_workforce',i:'bot',vi:'Quản lý Agent',en:'Agents',zh:'Agents'},{id:'admin_lawyers',i:'users',vi:'Quản lý luật sư',en:'Lawyers',zh:'Lawyers'},{id:'admin_desk',i:'folder',vi:'Quản lý hồ sơ',en:'Cases',zh:'Cases'});"
         "rolePages.lawyer=[{id:'lawyer_assistant',i:'headset',vi:'Trợ lý của tôi',en:'Assistant',zh:'Assistant'},{id:'lawyer_bots',i:'bot',vi:'Nhân sự AI',en:'My agents',zh:'Agents'},{id:'lawyer_queue',i:'folder',vi:'Hồ sơ của tôi',en:'My cases',zh:'Cases'},...rolePages.lawyer.filter(x=>x.id==='system_flow')];"
-        "nav.splice(1,0,{id:'customer_cases',i:'folder',vi:'Hồ sơ của tôi',en:'My cases',zh:'My cases'});"
+        "nav.splice(0,1);nav.splice(1,0,{id:'customer_cases',i:'folder',vi:'Hồ sơ của tôi',en:'My cases',zh:'My cases'});"
         "rolePages.admin.splice(3,0,{id:'admin_skills',i:'layers',vi:'Quản lý Skill',en:'Skills',zh:'Skills'});"
         "rolePages.dev.unshift({id:'dev_audit',i:'list',vi:'Nhật ký hệ thống',en:'Audit history',zh:'Audit history'},{id:'dev_skills',i:'layers',vi:'Quản lý Skill',en:'Skills',zh:'Skills'});"
         "rolePages.admin.push({id:'admin_usage',i:'bars',vi:'Thống kê AI',en:'AI usage',zh:'AI usage'});"
+        "rolePages.admin=rolePages.admin.filter(x=>!['admin_graph','admin_knowledge','esc_queue'].includes(x.id));"
+        "rolePages.dev=rolePages.dev.filter(x=>!['dev_retrieval','dev_eval','dev_graph','dev_trace'].includes(x.id));"
+        "Object.assign(rolePages.dev.find(x=>x.id==='esc_queue'),{vi:'Vấn đề cần xử lý',en:'Reported issues',zh:'待处理问题',i:'feedback-report'});"
+        "Object.assign(paths,{'feedback-report':'<path d=\\\"M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l2-4a8.5 8.5 0 1 1 15-4.5Z\\\"/><path d=\\\"M12 7v5m0 4h.01\\\"/>'});"
         "rolePages.dev.push({id:'dev_usage',i:'bars',vi:'Thống kê AI',en:'AI usage',zh:'AI usage'});"
-        "const roleDefault={customer:'chat',lawyer:'lawyer_assistant',admin:'admin_workforce',dev:'dev_audit'};")
+        "const roleDefault={customer:'research',lawyer:'lawyer_assistant',admin:'admin_assistant',dev:'dev_audit'};")
+    one("const currentNav=()=>rolePages[prefs.role]||nav;", "const customerPageIds=new Set(['research','customer_cases']);const currentNav=()=>prefs.role==='customer'?nav.filter(x=>customerPageIds.has(x.id)):(rolePages[prefs.role]||[]);")
+    one(",rb('Mở Knowledge Graph','open-graph')","")
+    one(chr(36)+"{rb('Mở sơ đồ quan hệ','open-graph',true)}","")
+    old_suggest=next(l for l in src.splitlines() if l.startswith("const suggest="))
+    one(old_suggest,old_suggest+chr(10)+"suggest.splice(0,suggest.length,...suggest.filter(x=>!['file','pen','calc'].includes(x.i)));")
+    src=src.replace("Đặt câu hỏi, tra cứu quy định, kiểm tra hợp đồng<br>hoặc soạn thảo văn bản nhanh chóng, chính xác.", "Đặt câu hỏi và tra cứu quy định pháp luật.<br>Khi cần luật sư, sử dụng /luatsu.")
+    src=src.replace("Tôi hỗ trợ tra cứu, rà soát và soạn thảo pháp lý nhanh chóng.", "Tôi hỗ trợ tra cứu quy định pháp luật và chuyển yêu cầu cho luật sư.")
+    src=src.replace("Ask legal questions, research regulations, review contracts<br>or draft documents.", "Ask legal questions and research regulations.<br>Use /luatsu to request a lawyer.")
+    src=src.replace("I help you research, review, and draft legal documents.", "I help you research legal regulations and request a lawyer.")
+    src=src.replace("提问、检索法规、审查合同<br>或起草法律文件。", "提问和检索法规。<br>使用 /luatsu 联系律师。")
+    src=src.replace("我可以帮助您检索法规、审查合同及起草文件。", "我可以帮助您检索法规和提交律师咨询请求。")
+    one("let step='welcome',currentPage='chat'", "let step='welcome',currentPage='research'")
+    one("currentPage==='chat'&&sessionMessages.length===0", "currentPage==='research'&&sessionMessages.length===0")
+    one("localName(nav[4])", "localName(nav.find(x=>x.id==='calc'))")
+    one("localName(nav[5])", "localName(nav.find(x=>x.id==='watch'))")
     one("function renderWorkspace(){const p=$('workspacePage');",
-        (Path(__file__).with_name("local_v55_workforce.js")).read_text(encoding="utf-8")
+        (Path(__file__).with_name("local_v55_tags.js")).read_text(encoding="utf-8")
+        +"\n"+(Path(__file__).with_name("local_v55_workforce.js")).read_text(encoding="utf-8")
         +"\n"+(Path(__file__).with_name("local_v55_case_desk.js")).read_text(encoding="utf-8")
         +"\n"+(Path(__file__).with_name("local_v55_management.js")).read_text(encoding="utf-8")
         +"\n"+(Path(__file__).with_name("local_v55_audit.js")).read_text(encoding="utf-8")
         +"\n"+(Path(__file__).with_name("local_v55_b03.js")).read_text(encoding="utf-8")
         +"\n"+(Path(__file__).with_name("local_v55_usage.js")).read_text(encoding="utf-8")
+        +"\n"+(Path(__file__).with_name("local_v55_feedback.js")).read_text(encoding="utf-8")
         +"\nfunction renderWorkspace(){const p=$('workspacePage');"
         +"if(['admin_usage','dev_usage'].includes(currentPage)){p.classList.remove('workflow-host');usageRender(p);return;}"
         +"if(['admin_skills','dev_skills'].includes(currentPage)){p.classList.remove('workflow-host');skillRender(p);return;}"
         +"if(currentPage==='dev_audit'){p.classList.remove('workflow-host');auditRender(p);return;}"
-        +"if(['admin_workforce','admin_lawyers','admin_desk','lawyer_assistant','lawyer_bots','lawyer_queue','lawyer_case','lawyer_plan'].includes(currentPage)){p.classList.remove('workflow-host');mgRender(p);return;}if(currentPage==='customer_cases'){p.classList.remove('workflow-host');renderDesk(p);return;}")
+        +"if(currentPage==='esc_queue'&&prefs.role==='dev'){p.classList.remove('workflow-host');feedbackRender(p);return;}"
+        +"if(['admin_assistant','admin_workforce','admin_lawyers','admin_desk','lawyer_assistant','lawyer_bots','lawyer_queue','lawyer_case','lawyer_plan','lawyer_workspace'].includes(currentPage)){p.classList.remove('workflow-host');mgRender(p);return;}if(currentPage==='customer_cases'){p.classList.remove('workflow-host');renderDesk(p);return;}")
     one("</head>", "<style id=\"lawvn-management-css\">"+Path(__file__).with_name("local_v55_management.css").read_text(encoding="utf-8")+"</style></head>")
     old_recent = next(l for l in src.splitlines() if l.startswith("function renderRecents()"))
-    one(old_recent, old_recent.replace("const s=$('recents');", "const s=$('recents');if(['admin','lawyer'].includes(prefs.role)){s.replaceChildren();$('newChatBtn').classList.add('hide');return;}"))
-    one("function openApp(){clearInterval(warmTimer);", "function openApp(){clearInterval(warmTimer);const requested=demoParams.get('page');if(currentNav().some(x=>x.id===requested))currentPage=requested;")
-    one("function switchPage(id,clearMenus=true){currentPage=id;", "function switchPage(id,clearMenus=true){mgStop();auditStop();skillStop();usageStop();currentPage=id;mgMobileNav();mgSyncUrl();")
+    one(old_recent, old_recent.replace("const s=$('recents');", "const s=$('recents');if(prefs.role==='lawyer'){s.replaceChildren();$('recentsLabel').textContent='Workspace hồ sơ';$('newChatBtn').classList.add('hide');mgWorkspaceInit();return;}if(prefs.role==='admin'){s.replaceChildren();$('newChatBtn').classList.add('hide');return;}"))
+    one("function openApp(){clearInterval(warmTimer);", "function openApp(){clearInterval(warmTimer);let requested=demoParams.get('page');if(prefs.role==='lawyer'&&requested==='lawyer_assistant'&&mgSelected.lawyer_workspace)requested='lawyer_workspace';if(prefs.role==='lawyer'&&requested==='lawyer_intake')requested='lawyer_queue';if(prefs.role==='admin'&&['admin_graph','admin_knowledge','esc_queue'].includes(requested))requested='admin_assistant';if(prefs.role==='dev'&&['dev_retrieval','dev_eval','dev_graph','dev_trace'].includes(requested))requested='esc_queue';if(prefs.role==='customer'){prefs.features=prefs.features.filter(x=>customerPageIds.has(x));if(requested&&!customerPageIds.has(requested))requested='research';}if(currentNav().some(x=>x.id===requested)||(prefs.role==='lawyer'&&requested==='lawyer_workspace'&&mgSelected.lawyer_workspace))currentPage=requested;")
+    one("if(!currentNav().some(x=>x.id===currentPage))currentPage=roleDefault[prefs.role];","if(!currentNav().some(x=>x.id===currentPage)&&!(prefs.role==='lawyer'&&currentPage==='lawyer_workspace'&&mgSelected.lawyer_workspace))currentPage=roleDefault[prefs.role];")
+    one("function switchPage(id,clearMenus=true){currentPage=id;", "function switchPage(id,clearMenus=true){mgStop();auditStop();skillStop();usageStop();routeClose();if(prefs.role==='lawyer'&&id==='lawyer_intake')id='lawyer_queue';if(prefs.role==='admin'&&['admin_graph','admin_knowledge','esc_queue'].includes(id))id='admin_assistant';if(prefs.role==='dev'&&['dev_retrieval','dev_eval','dev_graph','dev_trace'].includes(id))id='esc_queue';if(prefs.role==='customer'&&!customerPageIds.has(id))id='research';currentPage=id;mgMobileNav();mgSyncUrl();")
     one("async function streamAnswer(question,ans){", "async function streamAnswer(question,ans){if(!chatThreadId)chatThreadId=demoId+'-'+crypto.randomUUID().replace(/-/g,'');ans.requestId=ans.requestId||crypto.randomUUID();")
-    one("message:question||'(tệp đính kèm)',thread_id:chatThreadId,history,demo:true", "message:question||'(tệp đính kèm)',thread_id:chatThreadId,request_id:ans.requestId,attachments:attachments.map(a=>({name:a.file.name,size:a.file.size,media_type:a.file.type||''})),demo:true")
+    one("message:question||'(tệp đính kèm)',thread_id:chatThreadId,history,demo:true", "message:(ans.routeLawyer==='POOL'?'/luatsu ':'')+(question||'(tệp đính kèm)'),thread_id:chatThreadId,request_id:ans.requestId,attachments:attachments.map(a=>({name:a.file.name,size:a.file.size,media_type:a.file.type||''})),demo:true")
     one("else if(ev==='error'){throw new Error(d.message||d.detail||'lỗi')}", "else if(ev==='case_received'){ans.caseId=d.case_id;ans.actions=[{label:'Xem hồ sơ và tiến độ',act:'case',primary:true}]}else if(ev==='error'){throw new Error(d.message||d.detail||'lỗi')}")
+    one("function sendMessage(){const input=$('messageInput');const text=input.value.trim();","function sendMessage(){const input=$('messageInput');if(!routeReady())return;const text=input.value.trim();")
+    one("sessionMessages.push({who:'user',text:msg});","sessionMessages.push({who:'user',text:msg,routeLawyer:routeSelected});")
+    one("const ans={who:'system',text:'Đang tra cứu văn bản…'};","const ans={who:'system',text:routeSelected==='POOL'?'Đang tiếp nhận yêu cầu…':'Đang tra cứu văn bản…',routeLawyer:routeSelected};")
+    one("streamAnswer(text,ans);input.value='';resizeInput();","streamAnswer(text,ans);input.value='';routeReset();resizeInput();")
+    one("else if(ev==='case_received'){ans.caseId=d.case_id;","else if(ev==='case_received'){ans.caseId=d.case_id;") if False else None
+    one("else if(ev==='case_received'){ans.caseId=d.case_id;","else if(ev==='case_received'){ans.caseId=d.case_id;")
+    one("const feed=$('chatFeed');feed.innerHTML=sessionMessages.map","const feed=$('chatFeed');feed.innerHTML=sessionMessages.map")
+    one(chr(36)+"{escapeHTML(m.text)}"+chr(36)+"{m.clarify",chr(36)+"{m.who==='user'&&m.routeLawyer?'<div class=\"message-route\">'+escapeHTML('Chuyển tư vấn pháp lý')+'</div>':''}"+chr(36)+"{escapeHTML(m.text)}"+chr(36)+"{m.clarify")
+    old_key=" $('messageInput').oninput=resizeInput;"
+    # Attach after the original handlers rather than replacing unrelated composer behavior.
+    old_line=next(l for l in src.splitlines() if l.startswith("$('messageInput').oninput=resizeInput;"))
+    one(old_line,old_line+"routeInit();mgNotificationInit();feedbackInit();")
+    one(chr(36)+"{rb('Tạo ca kiểm thử','make-eval',true)}","")
+    one("const weak=/Không đủ căn cứ|chưa trả lời chắc chắn|Chưa có câu trả lời/.test(ans.text);", "const weak=false;")
     one("if(a.act==='ask'){", "if(a.act==='case'){deskSelected=m.caseId||null;switchPage('customer_cases');return}if(a.act==='ask'){")
-    return src
+    return src.replace("Admin kiểm tra", "Quản lý kiểm tra").replace("Admin duyệt tài liệu", "Quản lý duyệt tài liệu")
 
 def conn():
     cfg=dict(line.split("=",1) for line in Path(os.environ["LAWVN_LAB_DB_ENV"]).read_text(encoding="utf-8-sig").splitlines() if "=" in line)
@@ -173,8 +221,10 @@ def conn():
 @asynccontextmanager
 async def lifespan(app):
     app.state.rendered=render_demo()
+    app.state.rendered_customer=render_demo(reveal_names=False)
     with conn() as db:
         local_audit.ensure_schema(db)
+        local_feedback.ensure_schema(db)
         db.execute("""CREATE TABLE IF NOT EXISTS local_v55_escalations (
             id text PRIMARY KEY, owner text NOT NULL, question text NOT NULL,
             thread_id text, status text NOT NULL DEFAULT 'pending', reply text,
@@ -211,8 +261,12 @@ def actor(req, roles=None, required=True):
         raise HTTPException(403,"Demo account outside this workspace")
     return a
 
+local_feedback.register_feedback(app,conn,actor,ACCOUNTS)
+
 @app.get("/",response_class=HTMLResponse)
-def index():return app.state.rendered
+def index(req:Request):
+    demo=req.query_params.get("demo","customer-x")
+    return req.app.state.rendered if demo in {"admin","dev","lawyer-a","lawyer-b","lawyer-c"} else req.app.state.rendered_customer
 @app.get("/original")
 def original():return Response(ORIGINAL.read_bytes(),media_type="text/html; charset=utf-8")
 @app.get("/api/health")
@@ -231,6 +285,7 @@ class AttachmentMeta(BaseModel):
     media_type:str=Field(default="",max_length=128)
 
 class ChatIn(BaseModel):
+    lawyer:LawyerCode|None=None
     message:str=Field(min_length=1,max_length=3000)
     thread_id:str|None=None
     request_id:str|None=None
@@ -245,12 +300,20 @@ class DecisionIn(BaseModel):
 @app.post("/api/chat")
 def chat(d:ChatIn,req:Request):
     a=actor(req,{"customer"})
+    try:question,lawyer=route_question(d.message,d.lawyer)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from None
     thread=d.thread_id if d.thread_id and re.fullmatch(re.escape(a)+r"-[0-9a-f]{32}",d.thread_id) else a+"-"+uuid4().hex
+    if lawyer is None:
+        def normal():
+            for event,payload in research_events(question,thread,has_attachments=bool(d.attachments)):
+                yield "event: "+event+"\ndata: "+json.dumps(payload,ensure_ascii=False)+"\n\n"
+        return StreamingResponse(normal(),media_type="text/event-stream",
+                                 headers={"Cache-Control":"no-store","X-Accel-Buffering":"no"})
     try:
         with httpx.Client(trust_env=False,timeout=8) as client:
             r=client.post("http://127.0.0.1:8765/api/desk/submit",
               headers={"X-LawVN-Lab":"1","X-LawVN-Demo-Account":a,**local_audit.forwarded()},
-              json={"question":d.message,"thread_id":thread,"request_id":d.request_id or uuid4().hex})
+              json={"question":question,"thread_id":thread,"request_id":d.request_id or uuid4().hex})
         if r.status_code>=400:return Response(r.content,status_code=r.status_code,media_type="application/json")
         ticket=r.json()
         if d.attachments:
@@ -263,12 +326,13 @@ def chat(d:ChatIn,req:Request):
     except (httpx.HTTPError,ValueError,KeyError):
         raise HTTPException(503,"Local desk unavailable") from None
     def sse():
+        waiting=ticket["status"]=="UNASSIGNED"
         for event,payload in [
             ("start",{"thread_id":thread}),
-            ("step",{"label":"Đã lưu hồ sơ vào hàng đợi luật sư A"}),
-            ("token",{"text":"Đã tiếp nhận câu hỏi của bạn. Hồ sơ "+ticket["case_code"]+" đang chờ Luật sư A xử lý. Bạn có thể xem tiến độ trong Hồ sơ của tôi. Câu trả lời sẽ chỉ xuất hiện sau khi luật sư duyệt."}),
+            ("step",{"label":"Đã lưu yêu cầu vào hàng đợi tư vấn pháp lý"}),
+            ("token",{"text":"Đã tiếp nhận câu hỏi của bạn. Hồ sơ "+ticket["case_code"]+(" đang chờ phân công luật sư." if waiting else " đã được tiếp nhận.")+" Bạn có thể xem tiến độ trong Hồ sơ của tôi. Câu trả lời chỉ xuất hiện sau khi được duyệt."}),
             ("case_received",{"case_id":ticket["id"],"case_code":ticket["case_code"]}),
-            ("done",{"status":"RECEIVED","local_demo":True})]:
+            ("done",{"status":ticket["status"],"local_demo":True})]:
             yield "event: "+event+"\ndata: "+json.dumps(payload,ensure_ascii=False)+"\n\n"
     return StreamingResponse(sse(),media_type="text/event-stream")
 
@@ -324,8 +388,10 @@ async def workforce_proxy(rest:str,req:Request):
 @app.api_route("/api/desk/{rest:path}",methods=["GET","POST"])
 async def desk_proxy(rest:str,req:Request):
     who=actor(req)
-    valid=(req.method=="GET" and (rest=="cases" or re.fullmatch(r"cases/[a-f0-9]{32}(?:/events)?",rest))) or (req.method=="POST" and re.fullmatch(r"cases/[a-f0-9]{32}/(?:decision|suggest)",rest))
+    valid=(req.method=="GET" and (rest in {"cases","intake"} or re.fullmatch(r"cases/[a-f0-9]{32}(?:/events)?",rest))) or (req.method=="POST" and re.fullmatch(r"cases/[a-f0-9]{32}/(?:decision|suggest|assign)",rest))
     if not valid:raise HTTPException(404,"Unknown desk route")
+    if who!="admin" and (rest=="intake" or (req.method=="POST" and rest.endswith("/assign"))):
+        raise HTTPException(403,"Chỉ Quản lý được tiếp nhận và phân công hồ sơ")
     body=await req.body()
     if len(body)>16384:raise HTTPException(413,"Request too large")
     try:
@@ -364,11 +430,11 @@ async def desk_stream(cid:str,req:Request,after:int=0):
 @app.api_route("/api/manage/{rest:path}",methods=["GET","POST"])
 async def management_proxy(rest:str,req:Request):
     who=actor(req,{"admin","lawyer"})
-    allowed=(req.method=="GET" and rest=="state") or (req.method=="POST" and (
-        rest in {"agents","cases","assistant/chat","assistant/message"} or re.fullmatch(r"agents/[A-Za-z0-9_-]+/(?:configure|skills|grants)|cases/[a-f0-9]{32}/(?:command|plan|reply|revise)",rest)))
+    allowed=(req.method=="GET" and (rest in {"state","notifications","workspaces"} or re.fullmatch(r"cases/[a-f0-9]{32}/workspace",rest))) or (req.method=="POST" and (
+        rest in {"agents","cases","assistant/chat","assistant/message","assistant/team","assistant/notify"} or re.fullmatch(r"agents/[A-Za-z0-9_-]+/(?:configure|skills|grants)|cases/[a-f0-9]{32}/(?:command|plan|reply|revise)|notifications/[a-f0-9]{32}/read|assistant/actions/[a-f0-9]{32}/confirm",rest)))
     if not allowed:raise HTTPException(404,"Không tìm thấy chức năng quản lý")
     if req.method=="POST" and (rest=="agents" or rest=="cases" or rest.startswith("agents/")) and who!="admin":
-        raise HTTPException(403,"Chỉ Admin quản trị và cấp quyền nhân sự")
+        raise HTTPException(403,"Chỉ Quản lý quản trị và cấp quyền nhân sự")
     body=await req.body()
     if len(body)>16384:raise HTTPException(413,"Yêu cầu quá dài")
     try:
@@ -392,7 +458,7 @@ async def b03_proxy(rest:str,req:Request):
     if post_ok and rest.endswith("/propose"):
         if who!="dev":raise HTTPException(403,"Chỉ Coder chuyển đề xuất AI đã rà soát")
     elif post_ok and who!="admin":
-        raise HTTPException(403,"Chỉ Admin được thay đổi Skill và Agent")
+        raise HTTPException(403,"Chỉ Quản lý được thay đổi Skill và Agent")
     if req.method=="GET" and rest.startswith("learning/") and who!="dev":
         raise HTTPException(403,"Chỉ Coder xem dữ liệu học chi tiết")
     body=await req.body()

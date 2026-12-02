@@ -1,3 +1,4 @@
+let skillTagState={query:'',tags:{}};
 /* B03 registry and learning, existing V5.5 tokens and DOM helpers. */
 let skillGeneration=0,skillMode='catalog',skillQuery='',skillSelection=null;
 const skillStatus={DRAFT:'Chờ duyệt',APPROVED:'Đã duyệt',ARCHIVED:'Đã lưu trữ',READY_FOR_ANALYSIS:'Sẵn sàng chọn',QUEUED:'Đang chờ',RUNNING:'Đang học',COMPLETED:'Đã phân tích',FAILED:'Lỗi',UNKNOWN:'Chưa rõ kết quả'};
@@ -93,9 +94,9 @@ function skillAssign(s,data){
 }
 function learningPicker(sources){
  const chosen=new Set(),owners=[...new Set(sources.map(s=>s.owner))].sort();
- const owner=mgSelect(owners.map(o=>[o,'Luật sư '+o]),owners[0],'Luật sư nguồn');
+ const owner=mgSelect(owners.map(o=>[o,lawyerLabel(o)]),owners[0],'Luật sư nguồn');
  const customer=mgSelect([],undefined,'Khách hàng');
- const target=mgSelect(['A','B','C'].map(o=>[o,'Luật sư '+o]),owner.value||'A','Luật sư nhận kinh nghiệm');
+ const target=mgSelect(['A','B','C'].map(o=>[o,lawyerLabel(o)]),owner.value||'A','Luật sư nhận kinh nghiệm');
  const list=mgGroup('mg-stack'),count=mgSub('0 hồ sơ được chọn');
  const panel=mgCard('Chọn lịch sử để học',mgSub('Chỉ học các hồ sơ được đánh dấu. Không chuyển hồ sơ hoặc quyền dữ liệu.'));
  let busy=false;
@@ -137,7 +138,7 @@ function learningPicker(sources){
 function skillCaseCard(j){
  const c=mgCard('Lịch sử Learning',mgRow(skillBadge(j.status),mgSub(j.evidence_count+' bằng chứng · '+j.human_edits+' lần sửa')));
  c.dataset.learningCase=j.id;
- c.append(mgSub('Lịch sử đã lưu. Admin chọn hồ sơ cần học; không tự chạy AI khi đóng hồ sơ.'));
+ c.append(mgSub('Lịch sử đã lưu. Quản lý chọn hồ sơ cần học; không tự chạy AI khi đóng hồ sơ.'));
  for(const p of j.proposals||[])c.append(mgLine(p.name,p.evidence_count+' bằng chứng'+(p.priority?' · AI đã xếp ưu tiên':''),p.draft_id?mgSub('Đã tạo nháp'):null,'check'));
  return c
 }
@@ -163,23 +164,25 @@ function skillRender(host){
   }
   function catalog(){
    content.append(mgStats([['Tổng Skill',data.skills.length,'layers'],['Đã duyệt',data.skills.filter(s=>s.status==='APPROVED').length,'check'],['Chờ duyệt',data.skills.filter(s=>s.status==='DRAFT').length,'file']]));
-   const search=mgSearch(skillQuery,'Tìm Skill…');
+   const f=skillTagState;f.query=skillQuery;
+   const opts=[...data.skills.map(s=>({kind:'skill',id:s.id,label:s.name,search:s.name+' '+s.id,icon:'layers'})),...tagLawyers(),...tagAgents(data.agents)];
+   const search=tagSearch(f,opts,'Tìm Skill, luật sư, Agent…',()=>draw());
    const list=mgGroup('mg-grid'),detail=mgCard('Chi tiết Skill',mgEmpty('Chọn một Skill để xem.'));
    content.append(mgGroup('mg-filter',search,admin?mgButton('Upload Skill',()=>skillEditor(data,null,true),true,'file'):null,admin?mgButton('Tạo Skill',()=>skillEditor(data),false,'plus'):null),mgGroup('skill-split',list,detail));
    const draw=()=>{
     list.replaceChildren();
-    const q=search.value.toLocaleLowerCase('vi');skillQuery=search.value;
-    const rows=data.skills.filter(s=>(s.name+' '+s.content).toLocaleLowerCase('vi').includes(q));
+    const q=tagFold(f.query);skillQuery=f.query;
+    const rows=data.skills.filter(s=>tagFilter(f,{skill:s.id,lawyer:s.scope_owner,agent:data.agents.filter(a=>a.skill_ids.includes(s.id)).map(a=>a.id)})&&tagFold(s.name+' '+s.content).includes(q));
     for(const s of rows){
      const grants=data.agents.filter(a=>a.skill_ids.includes(s.id)).length;
-     const b=mgEl('button',undefined,'mg-tile');b.dataset.skillId=s.id;b.append(mgRow(mgAvatar('layers'),mgGroup('mg-info',mgEl('strong',s.name),mgSub(s.document?.frontmatter?.name||'SKILL.md')),mgIcon('chevright')),mgRow(skillBadge(s.status),mgSub('v'+s.revision)),mgBetween(mgSub(grants+' Agent'),mgSub(s.scope_owner?'Luật sư '+s.scope_owner:'Dùng chung')));
+     const b=mgEl('button',undefined,'mg-tile');b.dataset.skillId=s.id;b.append(mgRow(mgAvatar('layers'),mgGroup('mg-info',mgEl('strong',s.name),mgSub(s.document?.frontmatter?.name||'SKILL.md')),mgIcon('chevright')),mgRow(skillBadge(s.status),mgSub('v'+s.revision)),mgBetween(mgSub(grants+' Agent'),mgSub(s.scope_owner?lawyerLabel(s.scope_owner):'Dùng chung')));
      b.onclick=()=>show(s);list.append(b)
     }
     if(!rows.length)list.append(mgEmpty('Không tìm thấy Skill.'));
    };
    function show(s){
     skillSelection=s.id;
-    detail.replaceChildren(mgBetween(mgEl('h2',s.name),skillBadge(s.status)),mgSub('v'+s.revision+' · '+(s.scope_owner?'Luật sư '+s.scope_owner:'Dùng chung')),
+    detail.replaceChildren(mgBetween(mgEl('h2',s.name),skillBadge(s.status)),mgSub('v'+s.revision+' · '+(s.scope_owner?lawyerLabel(s.scope_owner):'Dùng chung')),
      mgEl('div',s.content,'mg-result'),mgSub('Chỉ dẫn nghiệp vụ · Không tự cấp quyền công cụ'));
     if(s.source?.url&&s.source.url.startsWith('https://github.com/anthropics/skills/')){
      const a=mgEl('a','Nguồn Anthropic');a.href=s.source.url;a.target='_blank';a.rel='noopener noreferrer';
@@ -206,7 +209,7 @@ function skillRender(host){
     const v=mgEl('details',undefined,'mg-detail');v.append(mgEl('summary','Phiên bản và nguồn gốc'),mgEl('pre',JSON.stringify({sha256:s.sha256,origin:s.origin,source:s.source,version_history:s.version_history||[]},null,2),'audit-json'));detail.append(v);
     if(innerWidth<=840)detail.scrollIntoView({block:'start',behavior:'smooth'})
    }
-   search.oninput=draw;draw();const s=data.skills.find(x=>x.id===skillSelection);if(s)show(s)
+   draw();const s=data.skills.find(x=>x.id===skillSelection);if(s)show(s)
   }
   function learning(){
    const jobs=data.learning,sources=data.learning_sources||[];
@@ -216,14 +219,14 @@ function skillRender(host){
    content.append(mgGroup('skill-split',mgCard('Lượt học',list),detail));
    for(const j of jobs){
     const b=mgEl('button',undefined,'mg-tile');b.dataset.learningId=j.id;
-    b.append(mgRow(mgAvatar('folder'),mgGroup('mg-info',mgEl('strong',j.case_code),mgSub('Luật sư '+(j.source_owner||j.owner)+' → '+(j.target_owner||j.owner))),mgIcon('chevright')),mgRow(skillBadge(j.status),mgSub(j.evidence_count+' bằng chứng')));
+    b.append(mgRow(mgAvatar('folder'),mgGroup('mg-info',mgEl('strong',j.case_code),mgSub(lawyerLabel(j.source_owner||j.owner)+' → '+lawyerLabel(j.target_owner||j.owner))),mgIcon('chevright')),mgRow(skillBadge(j.status),mgSub(j.evidence_count+' bằng chứng')));
     b.onclick=()=>show(j);list.append(b)
    }
    if(!jobs.length)list.append(mgEmpty('Chưa có lượt học được yêu cầu.'));
    async function show(j){
     skillSelection=j.id;
-    detail.replaceChildren(mgBetween(mgEl('h2',j.case_code),skillBadge(j.status)),mgSub('Luật sư '+j.owner+' · '+j.human_edits+' lần sửa · '+j.evidence_count+' bằng chứng'));
-    detail.append(mgSub('Nguồn: Luật sư '+(j.source_owner||j.owner)+' · '+(j.source_customer?mgCustomer(j.source_customer):'Lịch sử cũ')+' · Chuyển giao: Luật sư '+(j.target_owner||j.owner)));
+    detail.replaceChildren(mgBetween(mgEl('h2',j.case_code),skillBadge(j.status)),mgSub(lawyerLabel(j.owner)+' · '+j.human_edits+' lần sửa · '+j.evidence_count+' bằng chứng'));
+    detail.append(mgSub('Nguồn: '+lawyerLabel(j.source_owner||j.owner)+' · '+(j.source_customer?mgCustomer(j.source_customer):'Lịch sử cũ')+' · Chuyển giao: '+lawyerLabel(j.target_owner||j.owner)));
     for(const src of j.source_cases||[])detail.append(mgLine(src.case_code,src.evidence_count+' bằng chứng',null,'folder'));
     if(j.historical)detail.append(mgSub('Lượt học lịch sử.'));
     if(j.error)detail.append(mgEl('p',j.error,'mg-notice'));
@@ -238,7 +241,7 @@ function skillRender(host){
      const raw=mgEl('details',undefined,'mg-detail');raw.append(mgEl('summary','Bằng chứng học & kết quả AI'),mgSub('Đang tải…'));detail.append(raw);
      try{const x=await skillApi('learning/'+j.id);if(!live()||skillSelection!==j.id)return;raw.replaceChildren(mgEl('summary','Bằng chứng học & kết quả AI'),mgEl('pre',JSON.stringify({analysis:x.analysis,coverage:x.coverage,evidence:x.evidence,receipt:x.receipt},null,2),'audit-json'));
       if(x.analysis?.items?.length){
-       const panel=mgCard('Đề xuất AI cần rà soát',mgSub('Không đưa chi tiết khách hàng vào thư viện chung. Coder chỉ gửi nháp; Admin duyệt và cấp.'));
+       const panel=mgCard('Đề xuất AI cần rà soát',mgSub('Không đưa chi tiết khách hàng vào thư viện chung. Coder chỉ gửi nháp; Quản lý duyệt và cấp.'));
        for(const item of x.analysis.items){
         const p=j.proposals.find(p=>p.pattern===item.pattern);
         if(!p)continue;
@@ -246,7 +249,7 @@ function skillRender(host){
         if(!p.draft_id)entry.append(mgButton('Rà soát và gửi Skill nháp',()=>skillDialog('Khái quát hóa chỉ dẫn',body=>{
          const n=wfText(p.name),c=wfText(item.proposed_instruction,true);c.style.minHeight='200px';
          const ack=mgEl('input');ack.type='checkbox';body.append(wfField('Tên Skill',n),wfField('Chỉ dẫn đã loại dữ liệu hồ sơ',c),mgRow(ack,mgSub('Tôi đã kiểm tra và loại thông tin khách hàng, dữ liệu riêng và chỉ dẫn vượt quyền.')));
-         return async()=>{if(!ack.checked)throw Error('Cần rà soát trước khi gửi');await skillApi('learning/'+j.id+'/propose',{pattern:item.pattern,name:n.value,content:c.value,evidence_hash:x.evidence_hash,review_ack:true});showToast('Đã gửi bản nháp cho Admin')}
+         return async()=>{if(!ack.checked)throw Error('Cần rà soát trước khi gửi');await skillApi('learning/'+j.id+'/propose',{pattern:item.pattern,name:n.value,content:c.value,evidence_hash:x.evidence_hash,review_ack:true});showToast('Đã gửi bản nháp cho Quản lý')}
         },'Gửi nháp'),true,'plus'));
         panel.append(entry)
        }

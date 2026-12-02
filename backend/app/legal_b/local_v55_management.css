@@ -206,3 +206,62 @@ body:has(#app.hide) .mg-mobile-nav{display:none}
 .usage-table a{color:var(--text);text-decoration:underline}
 [data-usage-page] .mg-card{min-width:0}
 @media(max-width:840px){.usage-cache-grid{grid-template-columns:minmax(0,1fr)}.usage-cache-grid .mg-stats{grid-template-columns:repeat(3,minmax(0,1fr))}.usage-table{font-size:11px}.usage-day{grid-template-columns:80px minmax(0,1fr) 62px}}
+
+/* Shared entity autocomplete. Overlay is independent of chat flow height. */
+.tag-search{position:relative;display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:220px;flex:1;border:1px solid var(--line);border-radius:11px;padding:5px 8px;background:var(--panel,var(--surface,var(--bg)));box-sizing:border-box}
+.tag-search input[type=search]{flex:1;min-width:110px;max-width:100%;width:100%;border:0!important;background:transparent!important;box-shadow:none!important;padding:6px 2px!important}
+.tag-search:focus-within{border-color:var(--muted)}
+.tag-chips{display:flex;flex-wrap:wrap;gap:5px;align-items:center;max-width:100%}
+.tag-chips[hidden],.route-chip[hidden],.tag-menu[hidden]{display:none!important}
+.tag-pill{display:inline-flex;align-items:center;gap:6px;max-width:100%;border:1px solid var(--line);border-radius:7px;padding:4px 8px;background:var(--soft);color:var(--text);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+.tag-pill svg{width:13px;height:13px;flex-shrink:0}
+.tag-menu{position:absolute;top:calc(100% + 5px);left:0;width:min(380px,100%);z-index:45;background:var(--panel,var(--surface,var(--bg)));color:var(--text);border:1px solid var(--line);box-shadow:0 10px 28px rgba(0,0,0,.12);border-radius:13px;padding:7px;display:grid;gap:2px;max-height:min(320px,45vh);overflow-y:auto;box-sizing:border-box;text-align:left}
+.tag-menu>.mg-sub{padding:6px 8px}
+.tag-option{display:flex;align-items:center;gap:10px;text-align:left;min-width:0;width:100%;border:0;background:transparent;color:var(--text);border-radius:8px;padding:9px;font:inherit;cursor:pointer}
+.tag-option svg{width:17px;height:17px;flex-shrink:0}
+.tag-option .mg-info{display:grid;gap:3px;min-width:0}
+.tag-option strong{font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.tag-option.active,.tag-option:hover{background:var(--soft)}
+.composer-relative{position:relative}
+.route-menu{top:auto;bottom:calc(100% + 8px);left:0;right:auto;width:min(420px,100%);z-index:55}
+.route-chip{display:flex;padding:0 0 7px 0;align-items:center}
+.message-route{display:table;font-size:11px;margin-bottom:7px;border:1px solid var(--line);padding:3px 7px;border-radius:6px;background:var(--soft)}
+@media(max-width:640px){.tag-search{min-width:0;width:100%;flex-basis:100%}.tag-menu{max-height:min(280px,42vh)}}
+
+/* Local intake: horizontally scrollable kanban, stacked on small devices. */
+.intake-board{display:grid;grid-template-columns:repeat(6,minmax(218px,1fr));gap:12px;overflow-x:auto;align-items:start;padding-bottom:12px}
+.intake-lane{display:flex;flex-direction:column;gap:10px;padding:10px;border:1px solid var(--line,#8885);border-radius:12px;min-width:0}
+.intake-ticket{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line,#8885);padding:12px;border-radius:10px;overflow-wrap:anywhere}
+.intake-question{font-size:13px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+@media(max-width:700px){.intake-board{grid-template-columns:repeat(6,minmax(245px,82vw));scroll-snap-type:x proximity}.intake-lane{scroll-snap-align:start}}
+
+/* Single-line slash tool picker: short description beside the command. */
+.slash-command-menu{width:min(410px,100%);padding:5px}
+.slash-command-option{gap:9px;padding:9px 10px;min-height:38px}
+.slash-command-option strong{font-family:inherit;white-space:nowrap;flex:none}
+.slash-command-description{font-size:12px;color:var(--muted,#777);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:640px){.slash-command-menu{width:min(410px,100%)}}
+
+/* Staff notification inbox */
+.mg-notification-bell{position:relative}
+.mg-notification-count{position:absolute;right:-3px;top:-3px;min-width:17px;height:17px;border-radius:10px;background:#dc2626;color:#fff;font-size:10px;font-weight:700;display:grid;place-items:center;padding:0 3px;line-height:1}
+.mg-notification-count[hidden]{display:none}
+.mg-notification-dialog{width:min(510px,calc(100vw - 28px));max-height:85vh;overflow:auto}
+.mg-notification-dialog textarea{width:100%;min-height:76px;resize:vertical}
+
+/* Lightweight explicit feedback. */
+.feedback-dialog{width:min(450px,calc(100vw - 28px));max-height:85vh;overflow:auto}
+.feedback-dialog textarea{width:100%;min-height:112px;resize:vertical;box-sizing:border-box;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--text);font:inherit}
+.feedback-error{color:#b91c1c;font-size:13px;margin:0}
+.feedback-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;margin:0}
+.feedback-list .mg-between{flex-wrap:wrap}
+
+/* Dedicated case workspaces; keep long IDs readable on narrow sidebars. */
+.mg-workspace-link{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:7px;row-gap:3px;text-align:left;white-space:normal;width:100%;align-items:center}
+.mg-workspace-link .icon{width:15px;height:15px}
+.mg-workspace-link span{overflow-wrap:anywhere;min-width:0}
+.mg-workspace-link.active{background:var(--soft);font-weight:600}
+.mg-workspace-status{grid-column:2;font-size:11px;color:var(--muted);font-weight:400}
+.mg-legacy-chat{font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:10px}
+.mg-legacy-chat summary{cursor:pointer}
+.mg-chat .mg-reply p{white-space:pre-wrap;overflow-wrap:anywhere}

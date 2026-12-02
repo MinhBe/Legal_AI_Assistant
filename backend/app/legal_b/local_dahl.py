@@ -19,7 +19,10 @@ from app.legal_b.local_audit import observe_dahl
 from app.legal_b.local_usage import provider_usage,prompt_fingerprint
 
 BASE = "https://inference.dahl.global/v1"
-MODELS = ("zai-org/GLM-5.3-Flash", "MiniMaxAI/MiniMax-M2.7")
+# Unicorn-R3 8B tự host trên GPU Kaggle (llama.cpp, API kiểu OpenAI), chọn song song với DAHL.
+UNICORN = "Fine-tune Unicorn"
+_KAGGLE = Path(r"E:\LawVN-Lab\source\lawvn-integrated\data\demo\kaggle")
+MODELS = ("zai-org/GLM-5.3-Flash", "MiniMaxAI/MiniMax-M2.7", UNICORN)
 DEFAULT = MODELS[0]
 _LOCK = threading.Lock()
 _CURSOR = 0
@@ -110,15 +113,32 @@ def info():
             "cooldown_s":max(0,round(_COOLDOWN-time.monotonic()))}
 
 
+def _unicorn_route():
+    """URL/model đọc từ endpoint.env (do scripts/demo/use_unicorn.ps1 ghi), khoá từ biến môi trường
+    hoặc file khoá local; không log khoá. URL tunnel đổi mỗi lần bật kernel nên đọc lại mỗi lần gọi."""
+    try:
+        conf=dict(l.split("=",1) for l in (_KAGGLE/"endpoint.env").read_text(encoding="utf-8").splitlines() if "=" in l)
+        key=os.environ.get("LAWVN_UNICORN_KEY") or (_KAGGLE/"keyds"/"lawvn_unicorn.key").read_text(encoding="utf-8").strip()
+        url=conf["DEMO_PRIMARY_LLM_URL"].rstrip("/")
+        return (url if url.endswith("/v1") else url+"/v1"),conf.get("DEMO_PRIMARY_LLM_MODEL","unicorn-r3"),key
+    except (OSError,KeyError,ValueError):
+        raise DahlUnavailable("Chưa có endpoint Unicorn trên Kaggle; bật kernel rồi chạy scripts/demo/use_unicorn.ps1.",
+                              code="UNICORN_NOT_CONFIGURED",model=UNICORN) from None
+
+
 def validate_model(model):
     if model not in MODELS:
         raise DahlUnavailable("Dahl model outside configured allowlist")
 
 @observe_dahl
-def call_dahl(model, messages, *, json_mode=False, max_tokens=768):
+def call_dahl(model, messages, *, json_mode=False, max_tokens=768, tools=None, tool_choice=None, tool_routing=False):
     global _CURSOR,_COOLDOWN
     validate_model(model)
-    with _LOCK:
+    base,wire_model=BASE,model
+    if model==UNICORN:
+        base,wire_model,key=_unicorn_route()
+    else:
+      with _LOCK:
         if time.monotonic()<_COOLDOWN:
             raise DahlUnavailable("Dahl đang nghỉ sau lỗi giới hạn lượt gọi; thử lại sau.")
         keys=_active_keys()
@@ -128,15 +148,21 @@ def call_dahl(model, messages, *, json_mode=False, max_tokens=768):
     # Never forward history, corpus, file contents or internal state other
     # than the caller's deliberately constructed synthetic messages.
     clean=[{"role":m["role"],"content":mask(str(m["content"])).text} for m in messages]
-    body={"model":model,"messages":clean,"temperature":0,"stream":False,
+    body={"model":wire_model,"messages":clean,"temperature":0,"stream":False,
           "max_tokens":8192,"reasoning_effort":"low"}
-    if json_mode:
+    if tool_routing:
+        body["max_tokens"]=min(8192,max(256,int(max_tokens)))
+    if tools is not None:
+        if json_mode or not tool_routing:raise ValueError("Invalid tool protocol")
+        body["tools"]=tools
+        body["tool_choice"]=tool_choice or "auto"
+    elif json_mode:
         body["response_format"]={"type":"json_object"}
     profile=prompt_fingerprint(clean)
     t=time.perf_counter()
     try:
         with httpx.Client(trust_env=False, timeout=httpx.Timeout(180,connect=8)) as client:
-            r=client.post(BASE+"/chat/completions",headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"},json=body)
+            r=client.post(base+"/chat/completions",headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"},json=body)
         if r.status_code==429:
             with _LOCK:_COOLDOWN=time.monotonic()+60
         if not 200<=r.status_code<300:
@@ -166,6 +192,13 @@ def call_dahl(model, messages, *, json_mode=False, max_tokens=768):
               "reasoning_present":bool(reasoning) or (isinstance(raw,str) and "<think>" in raw.lower()),
               "final_content_chars":len(text),"requests":1,
               "usage_report":provider_usage(usage),"prompt_profile":profile}
+        native_calls=msg.get("tool_calls")
+        if tools is not None and native_calls:
+            if finish not in ("tool_calls","stop",None) or not isinstance(native_calls,list) or len(native_calls)>3:
+                raise DahlUnavailable("Dahl trả tool call không hoàn chỉnh.",code="DAHL_INVALID_TOOL_CALL",http_status=r.status_code,model=model,elapsed_ms=elapsed)
+            return {"id":uuid4().hex,**meta,"output":"","tool_calls":native_calls,
+                    "ttft_ms":None,"provider_cost":None,"review_required":True,
+                    "legal_authority":False,"at":time.time()}
         if not text or finish not in ("stop",None):
             code="DAHL_TOKEN_LIMIT" if finish=="length" else "DAHL_EMPTY_CONTENT" if not text else "DAHL_INCOMPLETE"
             message=("Dahl đã hết ngân sách sinh token trước khi hoàn thành câu trả lời." if finish=="length" else

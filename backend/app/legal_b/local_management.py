@@ -20,7 +20,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.gateway.pii import mask
 from app.legal_b import local_dahl as dahl
 from app.legal_b.local_case_desk import actor, hash_of, LIVE
+from app.legal_b.local_identity import LAWYER_NAMES
+from app.legal_b.local_collaboration import Collaboration,TeamIn,MailIn,ConfirmIn,owner_of,label as assistant_label
 from app.legal_b.local_plan_contract import requirements, validate_requirements, is_work_request
+from app.legal_b.local_assistant_reads import resolve_read,prefer_model
 
 CATEGORIES = {
     "general": "Chưa phân loại", "research": "Tra cứu",
@@ -81,6 +84,7 @@ class Command(Strict):
 
 class UnifiedCommand(Command):
     case_id: str | None = None
+    agent_id: str | None = None
 
 
 class PlanDecision(Strict):
@@ -155,7 +159,7 @@ def assistant_id(owner):
 
 def only_admin(req):
     if actor(req) != "admin":
-        raise HTTPException(403, "Chỉ Admin được quản trị nhân sự")
+        raise HTTPException(403, "Chỉ Quản lý được quản trị nhân sự")
 
 
 def only_lawyer(req):
@@ -170,14 +174,15 @@ class Management:
         self.l = lab
         self.desk = lab.desk
         self.assistants = lab.meta.setdefault("lawyer_assistants", {})
-        for owner in LAWYERS:
+        for owner in (*LAWYERS,"ADMIN"):
             aid = assistant_id(owner)
             self.assistants.setdefault(aid, {
-                "id": aid, "name": "Trợ lý " + owner, "owner": owner,
+                "id": aid, "name": assistant_label(owner), "owner": owner,
                 "category": "assistant", "domain": "assistant",
                 "active": True, "fixed": True, "epoch": 1,
                 "model_profile": dahl.DEFAULT, "created": time.time(),
             })
+            self.assistants[aid]["name"]=assistant_label(owner)
         # Existing Agent 1–10 retain identity and ownership. They have
         # no assigned specialty until Admin actually configures one.
         for a in lab.meta["agents"].values():
@@ -188,6 +193,7 @@ class Management:
             a.setdefault("skill_ids", [])
         self.audit_rows = lab.meta.setdefault("management_audit", [])
         from app.legal_b.local_assistant_chat import PrivateConversation
+        self.collaboration=Collaboration(lab,self)
         self.private = PrivateConversation(lab)
         lab.save()
 
@@ -361,7 +367,7 @@ class Management:
         return {
             "id": step["id"], "case_id": c["id"], "case_code": c["case_code"],
             "customer": c["customer"], "lawyer": c["lawyer"],
-            "agent_id": step["agent"], "agent": step.get("agent_name") or (a or {}).get("name", step["agent"]),
+            "agent_id": step["agent"], "agent": (a["name"] if a and a.get("fixed") else step.get("agent_name") or (a or {}).get("name", step["agent"])),
             "stage": step["stage"], "title": step.get("title") or {
                 "PLAN": "Lập kế hoạch", "EXECUTE": "Thực thi", "REVIEW": "Kiểm tra chéo",
                 "SYNTHESIZE": "Tổng hợp",
@@ -383,12 +389,12 @@ class Management:
         steps = [self.step_view(c, r, s) for s in r["steps"]] if r else []
         return {
             "id": c["id"], "case_code": c["case_code"], "customer": c["customer"],
-            "lawyer": c["lawyer"], "assistant_id": assistant_id(c["lawyer"]),
+            "lawyer": c["lawyer"], "assistant_id": assistant_id(c["lawyer"]) if c["lawyer"] in LAWYERS else None,
             "orchestrator": r.get("orchestrator") if r else None,
             "execution_mode": (r.get("execution_mode") or "SERIAL") if r else None,
-            "question": c["question"], "status": r["status"] if r else "RECEIVED",
+            "question": c["question"], "status": r["status"] if r else ("UNASSIGNED" if c["lawyer"]=="POOL" else "RECEIVED"),
             "steps": steps, "done": sum(s["status"] == "COMPLETED" for s in steps),
-            "total": len(steps), "created": c["created"],
+            "total": len(steps), "created": c["created"], "assigned_at": c.get("assigned_at",c["created"]),
             "updated": c["events"][-1]["at"] if c["events"] else c["created"],
             "attempt_no": len(c["history"]) + bool(r),
             "agents": sorted({s["agent_id"] for s in steps if not s["agent_id"].startswith("assistant-")}),
@@ -397,7 +403,7 @@ class Management:
     def snapshot(self, who):
         if who != "admin" and not who.startswith("lawyer-"):
             raise HTTPException(403, "Không có quyền")
-        owner = who[-1].upper()
+        owner = owner_of(who)
         with self.l.lock:
             cs = [c for c in self.desk.cases.values() if who == "admin" or c["lawyer"] == owner]
             cases = [self.case_view(c) for c in cs]
@@ -429,6 +435,7 @@ class Management:
                         state = "RUNNING"
                     elif state == "IDLE" and "QUEUED" in private_status:
                         state = "QUEUED"
+                if not a.get("fixed") and state=="IDLE":state=self.collaboration.agent_status(a["id"]) or state
                 current = running[0] if running else queued[0] if queued else None
                 rows.append({
                     **deepcopy(a), "fixed": bool(a.get("fixed")), "category": a.get("category", "general"),
@@ -449,17 +456,74 @@ class Management:
                 status = ("RUNNING" if any(c["status"] == "RUNNING" for c in lc) else
                           "WAITING_APPROVAL" if any(c["status"] == "WAITING_APPROVAL" for c in lc) else
                           "QUEUED" if any(c["status"] in {"QUEUED", "WAITING_PLAN", "RECEIVED"} for c in lc) else "IDLE")
-                lawyers.append({"id": a, "name": "Luật sư " + a, "assistant_id": assistant_id(a),
+                lawyers.append({"id": a, "name": LAWYER_NAMES[a], "assistant_id": assistant_id(a),
                                 "status": status, "agents": len([b for b in assigned if not b["fixed"]]),
                                 "cases": len(lc), "presence": "UNKNOWN"})
-            return {"actor": who, "agents": rows, "lawyers": lawyers, "cases": cases,
+            return {"actor": who, "agents": rows, "lawyers": lawyers, "cases": cases, "intake": self.desk.intake(who) if who=="admin" else [],
                     "categories": CATEGORIES, "catalog": [{k:deepcopy(v) for k,v in s.items() if k not in {"version_history","source","document"}} for s in self.l.meta["skills"].values()
                     if s.get("approved") and not s.get("fixture") and s.get("status","APPROVED")=="APPROVED"
                     and who=="admin"],
                     "provider": dahl.info(), "corpus": "NOT_ADMITTED",
                     "capabilities": {"official_web": False, "legal_corpus": False, "user_document": False,
                                      "execution_mode": "SERIAL", "parallel_plan": True},
-                    "private_chat": self.private.view(owner) if who.startswith("lawyer-") else []}
+                    "private_chat": self.private.view(owner), "collaboration":self.collaboration.view(who)}
+
+    def workspace_index(self,who):
+        owner=owner_of(who)
+        if owner not in LAWYERS:raise HTTPException(403,"Chỉ luật sư được mở workspace hồ sơ")
+        with self.l.lock:
+            rows=[]
+            for c in self.desk.cases.values():
+                if c["lawyer"]!=owner:continue
+                rows.append({"id":c["id"],"workspace_id":c["id"],"case_code":c["case_code"],
+                             "customer":c["customer"],"created":c["created"],
+                             "assigned_at":c.get("assigned_at",c["created"]),
+                             "status":(c.get("run") or {}).get("status","RECEIVED")})
+            return sorted(rows,key=lambda c:c["assigned_at"],reverse=True)
+
+    def workspace(self,cid,who):
+        owner=owner_of(who)
+        with self.l.lock:
+            c=self.private.authorized_case(who,cid)
+            turns=self.private.view(owner,cid)
+            return {"workspace_id":cid,"case":self.desk.view(c,who),
+                    "actions":[deepcopy(a) for a in self.collaboration.actions.values()
+                               if a["owner"]==owner and a.get("context_case_id")==cid][-30:],
+                    "turns":[t for t in turns if t.get("workspace_version")==1],
+                    "legacy_turns":[t for t in turns if not t.get("workspace_version")]}
+
+    def registry_reply(self,who,d,c=None):
+        owner=owner_of(who)
+        text=d.instruction.strip().casefold()
+        if requirements(d.instruction) or prefer_model(d.instruction):return None
+        if re.search(r"\b(?:sau đó|rồi hãy|đồng thời|vừa.+vừa|và gửi|và tạo|và phân công|và giao|và cấp)\b",text):return None
+        read=resolve_read(self,who,d,c)
+        if read is not None:return self.private.local_answer(who,d,read[0],read[1])
+        # These bounded read intents are resolved from the authoritative
+        # registry. No model invents identities, counts or case contents.
+        if (re.search(r"\bagents?\b",text) and
+            re.search(r"danh sách|hiện tại|đang có|những ai|bao nhiêu|được cấp|agent nào",text)
+            and not re.search(r"\b(?:tạo|gọi|giao|cấp skill|phân công|chơi)\b",text)):
+            agents=[a for a in self.l.meta["agents"].values() if not a.get("deleted") and (owner=="ADMIN" or a["owner"]==owner)]
+            names=[a["name"]+" — "+CATEGORIES.get(a["category"],a["category"])+(" (đang tắt)" if not a["active"] else "") for a in agents]
+            return self.private.local_answer(who,d,"Hiện có "+str(len(names))+" Agent"+(" được cấp cho bạn" if owner!="ADMIN" else " trong hệ thống")+(":\n"+"\n".join(names) if names else "."))
+        if owner not in LAWYERS:return None
+        read_intent=("hồ sơ" in text and bool(re.search(r"\b(?:xem|mở|đọc|tìm|liệt kê|nội dung|mới nhất|đã giao|được giao|tóm tắt)\b",text)))
+        if not read_intent:return None
+        rows=self.workspace_index(who)
+        codes=re.findall(r"(?<!\d)\d{6}(?!\d)",text)
+        customer=re.search(r"khách\s+([xyz])\b",text)
+        if codes:rows=[r for r in rows if any("-"+code+"-" in r["case_code"] for code in codes)]
+        if customer:rows=[r for r in rows if r["customer"]=="customer-"+customer[1]]
+        if "mới nhất" in text:rows=sorted(rows,key=lambda r:r["created"],reverse=True)[:1]
+        if c:
+            if (codes or customer or "mới nhất" in text) and not any(r["id"]==c["id"] for r in rows):
+                return self.private.local_answer(who,d,"Yêu cầu đang nhắc tới hồ sơ khác hoặc không thuộc quyền. Mở đúng workspace từ danh sách hồ sơ.")
+            status=(c.get("run") or {}).get("status","RECEIVED")
+            return self.private.local_answer(who,d,c["case_code"]+"\nTrạng thái: "+status+"\nNội dung khách gửi:\n"+c["question"])
+        if not rows:return self.private.local_answer(who,d,"Không tìm thấy hồ sơ phù hợp trong phạm vi được giao.")
+        links=[{"id":r["id"],"label":r["case_code"]} for r in rows[:20]]
+        return self.private.local_answer(who,d,"Tìm thấy "+str(len(rows))+" hồ sơ trong phạm vi được giao. Mở workspace tương ứng để đọc và xử lý.",links)
 
     def command(self, cid, who, d):
         if not dahl.info()["configured"]:
@@ -522,23 +586,43 @@ class Management:
                 "receipt": None, "attempt": 0}
 
     def message(self, who, d):
-        """One composer. Destination is backend metadata, not a separate chat mode."""
-        c = None
+        """Personal collaboration and case workspaces are separate scopes."""
+        owner_of(who)
         with self.l.lock:
             if d.case_id:
-                c = self.desk.get(d.case_id, who)
-                self.desk.lawyer(c, who)
-            work = is_work_request(d.instruction)
-        if work and c is not None:
-            command = Command(instruction=d.instruction, request_id=d.request_id,
-                              replace_plan_hash=d.replace_plan_hash)
-            return {"kind": "plan", "case": self.command(c["id"], who, command)}
-        if requirements(d.instruction) and c is None:
-            raise ValueError("Cần gắn hồ sơ cho nhiệm vụ Agent. Luồng giao việc độc lập chưa được kết nối.")
+                c=self.private.authorized_case(who,d.case_id)
+                if d.agent_id:raise ValueError("Giao Agent trong hồ sơ qua kế hoạch của workspace")
+                local=self.registry_reply(who,d,c)
+                if local:return {"kind":"answer","turn":local}
+                if is_work_request(d.instruction) and (requirements(d.instruction) or not prefer_model(d.instruction)):
+                    command=Command(instruction=d.instruction,request_id=d.request_id,replace_plan_hash=d.replace_plan_hash)
+                    return {"kind":"plan","case":self.command(c["id"],who,command)}
+                if d.instruction.lstrip().startswith("/nhom") or re.search(r"\bnối từ\b",d.instruction,re.I):
+                    raise ValueError("Trao đổi nhóm độc lập trong Trợ lý cá nhân, không trộn với hồ sơ.")
+                return {"kind":"answer","turn":self.private.enqueue(who,d)}
+            if d.agent_id:
+                if d.case_id:raise ValueError("Trao đổi riêng với Agent không gắn hồ sơ")
+                return self.collaboration.enqueue(who,TeamIn(instruction=d.instruction,request_id=d.request_id,agent_ids=[d.agent_id]))
+            if re.fullmatch(r"(?:đọc|xem|kiểm tra)\s+thông báo[.!]?|có\s+thông báo\s+gì\??",d.instruction.strip(),re.I):
+                answer=self.registry_reply(who,d)
+                return {"kind":"inbox","inbox":self.collaboration.inbox(who),"turn":answer}
+            note=self.collaboration.mail_intent(who,d)
+            if note:return note
+            action=self.collaboration.admin_intent(who,d)
+            if action:return action
+            team=self.collaboration.team_intent(who,d)
+            if team:return team
+            local=self.registry_reply(who,d)
+            if local:return {"kind":"answer","turn":local}
+        if requirements(d.instruction):
+            raise ValueError("Chọn Agent để trao đổi riêng, hoặc dùng /nhom 1,2,3 | yêu cầu; giao việc hồ sơ cần chọn hồ sơ.")
         return {"kind": "answer", "turn": self.private.enqueue(who, d)}
 
     def planner_messages(self, c, r):
         reqs = requirements(r["instruction"])
+        scope_history=[{"question":t["question"][:1200],"answer":t["answer"][:1500]}
+                       for t in self.private.view(c["lawyer"],c["id"])
+                       if t.get("workspace_version")==1 and t["status"]=="COMPLETED" and t.get("source") not in {"LOCAL_REGISTRY","TOOL_CALLING"}][-4:]
         schema = {
             "summary": "Kế hoạch ngắn", "case_scope": "Phạm vi gửi khách",
             "lawyer_scope": "Đầu việc riêng cho luật sư, không gửi khách",
@@ -568,7 +652,7 @@ class Management:
              "Giữ nguyên chủ đề ngoài hồ sơ dưới scope=lawyer, không đưa vào bản trả khách. "
              "Không tự tăng quyền, không bịa Agent, không bỏ yêu cầu. Viết tiếng Việt ngắn gọn."},
             {"role": "user", "content": json.dumps({"question": c["question"], "request": r["instruction"],
-                "explicit_requirements": reqs,
+                "explicit_requirements": reqs,"workspace_history":scope_history,
                 "available_agents": [{"id": a["ref"], "name": a["name"], "category": a["category"],
                                       "skills": a["skills"]} for a in r["candidates"]]}, ensure_ascii=False)},
         ]
@@ -749,6 +833,12 @@ def register_management(app):
     def state(req: Request):
         return mg().snapshot(actor(req))
 
+    @app.get("/api/manage/workspaces")
+    def workspace_index(req:Request):return mg().workspace_index(only_lawyer(req))
+
+    @app.get("/api/manage/cases/{cid}/workspace")
+    def workspace(cid:str,req:Request):return mg().workspace(cid,only_lawyer(req))
+
     @app.post("/api/manage/agents")
     def create(d: CreateAgents, req: Request):
         only_admin(req)
@@ -762,7 +852,7 @@ def register_management(app):
     @app.post("/api/manage/agents/{aid}/skills")
     def add_skill(aid: str, d: SkillCreate, req: Request):
         only_admin(req)
-        raise HTTPException(410,"Tạo Skill trong thư viện Admin, duyệt rồi cấp cho Agent")
+        raise HTTPException(410,"Tạo Skill trong thư viện Quản lý, duyệt rồi cấp cho Agent")
 
     @app.post("/api/manage/agents/{aid}/grants")
     def grant(aid: str, d: SkillGrant, req: Request):
@@ -785,7 +875,7 @@ def register_management(app):
 
     @app.post("/api/manage/assistant/chat")
     def private_chat(d: Command, req: Request):
-        return mg().private.enqueue(only_lawyer(req), d)
+        return mg().private.enqueue(actor(req), d)
 
     @app.post("/api/manage/cases/{cid}/reply")
     def edit_reply(cid: str, d: ReplyEdit, req: Request):
@@ -793,7 +883,22 @@ def register_management(app):
 
     @app.post("/api/manage/assistant/message")
     def unified_message(d: UnifiedCommand, req: Request):
-        return mg().message(only_lawyer(req), d)
+        return mg().message(actor(req), d)
+
+    @app.post("/api/manage/assistant/team")
+    def team(d:TeamIn,req:Request):return mg().collaboration.enqueue(actor(req),d)
+
+    @app.post("/api/manage/assistant/notify")
+    def notify(d:MailIn,req:Request):return mg().collaboration.send_mail(actor(req),d)
+
+    @app.get("/api/manage/notifications")
+    def notifications(req:Request):return mg().collaboration.inbox(actor(req))
+
+    @app.post("/api/manage/notifications/{mid}/read")
+    def notification_read(mid:str,req:Request):return mg().collaboration.read(actor(req),mid)
+
+    @app.post("/api/manage/assistant/actions/{aid}/confirm")
+    def confirm_action(aid:str,d:ConfirmIn,req:Request):return mg().collaboration.confirm(actor(req),aid,d)
 
     @app.post("/api/manage/cases/{cid}/revise")
     def revise(cid: str, d: PlanRevision, req: Request):

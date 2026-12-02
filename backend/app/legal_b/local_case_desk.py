@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, ConfigDict
 from app.gateway.pii import mask
 from app.legal_b import local_dahl as dahl, local_audit
 from app.legal_b.local_aisocialteam_port import envelope, norm_brief
+from app.legal_b.local_identity import LawyerCode
 
 STAGES=("PLAN","EXECUTE","REVIEW","SYNTHESIZE")
 LABELS={"PLAN":"Lập kế hoạch","EXECUTE":"Thực thi","REVIEW":"Kiểm tra chéo","SYNTHESIZE":"Tổng hợp"}
@@ -58,9 +59,16 @@ def normalize_suggestion(v):
 class Strict(BaseModel):
     model_config=ConfigDict(extra="forbid")
 class Submit(Strict):
+    lawyer:Literal["A","B","C","POOL"]="A"
     question:str=Field(min_length=1,max_length=3000)
     thread_id:str=Field(min_length=1,max_length=100)
     request_id:str=Field(min_length=8,max_length=100)
+class IntakeSubmit(Strict):
+    question:str=Field(min_length=1,max_length=3000)
+    thread_id:str=Field(min_length=1,max_length=100)
+    request_id:str=Field(min_length=8,max_length=100)
+class IntakeAssign(Strict):
+    lawyer:LawyerCode|None=None
 class Start(Strict):
     planner:str
     executor:str
@@ -134,8 +142,9 @@ class Desk:
     def custom(self,c,name,value):
         self.emit(c,dict(type="CUSTOM",name=name,value=value))
     def scoped(self,c,a):
-        if a in {"admin","dev"} or a==c["customer"] or a=="lawyer-"+c["lawyer"].lower():return True
-        return False
+        if a=="admin" or a==c["customer"]:return True
+        if c["lawyer"]=="POOL":return False
+        return a=="dev" or a=="lawyer-"+c["lawyer"].lower()
     def get(self,cid,a):
         c=self.cases.get(cid)
         if not c or not self.scoped(c,a):raise HTTPException(404,"Case not found in this workspace")
@@ -145,16 +154,20 @@ class Desk:
     def public(self,c):
         r=c.get("run");state=r["status"] if r else "RECEIVED"
         return dict(id=c["id"],case_code=c["case_code"],customer=c["customer"],lawyer=c["lawyer"],question=c["question"],thread_id=c["thread_id"],
-            created=c["created"],status="RELEASED" if c.get("delivery") else ("RECEIVED" if not r else "IN_REVIEW"),
+            created=c["created"],status="RELEASED" if c.get("delivery") else ("UNASSIGNED" if c["lawyer"]=="POOL" else "RECEIVED" if not r else "IN_REVIEW"),
             reply=c["delivery"]["reply"] if c.get("delivery") else None,
             delivery_id=c["delivery"]["id"] if c.get("delivery") else None,
             demo=True)
+    def customer_view(self,c):
+        result=self.public(c)
+        result.pop("lawyer",None)
+        return result
     def view(self,c,a):
-        if a.startswith("customer-"):return self.public(c)
+        if a.startswith("customer-"):return self.customer_view(c)
         out=deepcopy({k:v for k,v in c.items() if k!="events"})
         out["cursor"]=len(c["events"])
         out["attempt_no"]=len(c["history"])+(1 if c.get("run") else 0)
-        out["status"]=c["run"]["status"] if c["run"] else "RECEIVED"
+        out["status"]=c["run"]["status"] if c["run"] else ("UNASSIGNED" if c["lawyer"]=="POOL" else "RECEIVED")
         out["suggestions"]=self.context_actions(c,a)
         if hasattr(self.l,"b03"):
             out["learning"]=self.l.b03.case_summary(c)
@@ -162,6 +175,7 @@ class Desk:
     def context_actions(self,c,a):
         r=c.get("run");st=r["status"] if r else "RECEIVED"
         if a.startswith("customer-"):return []
+        if c["lawyer"]=="POOL":return ["Chờ Quản lý phân công luật sư."]
         if st=="RECEIVED":return ["Trao đổi yêu cầu với trợ lý cố định."]
         if st=="WAITING_PLAN":return ["Kiểm tra và xác nhận kế hoạch của trợ lý."]
         if st=="WAITING_APPROVAL":return ["Đối chiếu bản nhận xét của Agent 3 trước khi duyệt.","Yêu cầu làm rõ những giả định còn thiếu."]
@@ -172,7 +186,8 @@ class Desk:
         if st=="RELEASED":return ["Kiểm tra biên nhận trả lời của khách."]
         return ["Theo dõi tiến độ; có thể chuyển workspace mà không dừng công việc."]
     def busy(self,aid,exclude_case=None):
-        return sum(1 for c in self.cases.values() if c["id"]!=exclude_case and c.get("run")
+        collaboration=getattr(getattr(self.l,"management",None),"collaboration",None)
+        return (collaboration.busy(aid) if collaboration else 0)+sum(1 for c in self.cases.values() if c["id"]!=exclude_case and c.get("run")
                    and c["run"]["status"] in {"QUEUED","RUNNING","WAITING_PLAN"}
                    and any(s["agent"]==aid and s["status"] in {"QUEUED","RUNNING"} for s in c["run"]["steps"]))
     def units(self,aid):
@@ -181,7 +196,8 @@ class Desk:
         for c in self.cases.values():
             for r in c["history"]+([c["run"]] if c.get("run") else []):
                 n+=sum(x.get("attempt",0) for x in r["steps"] if r.get("mode","dahl")=="dahl" and x["agent"]==aid)
-        return n
+        collaboration=getattr(getattr(self.l,"management",None),"collaboration",None)
+        return n+(collaboration.units(aid) if collaboration else 0)
     def valid(self,c,r):
         for aid,epoch in r["epochs"].items():
             a=(self.l.management.resolve(aid) if hasattr(self.l,"management") else self.l.meta["agents"].get(aid))
@@ -202,20 +218,54 @@ class Desk:
         if not re.fullmatch(re.escape(a)+r"-[0-9a-f]{32}",d.thread_id):raise ValueError("Invalid scoped thread")
         if not d.question.strip():raise ValueError("Question required")
         q=mask(d.question.strip()).text
-        fp=hash_of([a,d.thread_id,q])
+        # Preserve idempotency for historical default-A submissions.
+        fp=hash_of([a,d.thread_id,q] if d.lawyer=="A" else [a,d.thread_id,q,d.lawyer])
         with self.l.lock:
             for c in self.cases.values():
                 if c["customer"]==a and c["request_id"]==d.request_id:
-                    if c["request_hash"]!=fp:raise ValueError("Request id conflict")
+                    if c["request_hash"]!=fp or c.get("intake_origin",c["lawyer"])!=d.lawyer:raise ValueError("Request id conflict")
                     return self.public(c)
             cid=uuid4().hex
-            c=dict(id=cid,customer=a,lawyer="A",question=q,thread_id=d.thread_id,request_id=d.request_id,request_hash=fp,
+            c=dict(id=cid,customer=a,lawyer=d.lawyer,question=q,thread_id=d.thread_id,request_id=d.request_id,request_hash=fp,
                 created=time.time(),run=None,history=[],events=[],delivery=None)
             c["case_code"]=self.case_code(a,c["created"])
+            if d.lawyer=="POOL":c["intake_origin"]="POOL"
             self.cases[cid]=c
-            self.custom(c,"lawvn.case.received",{"lawyer":"A","case_id":cid})
+            self.custom(c,"lawvn.case.received",{"lawyer":d.lawyer,"case_id":cid,"customer":a})
             self.l.save()
             return self.public(c)
+    def intake(self,a):
+        if a!="admin":
+            raise HTTPException(403,"Chỉ Quản lý được xem hàng đợi tiếp nhận")
+        with self.l.lock:
+            return [dict(id=c["id"],created=c["created"],status="UNASSIGNED",
+                         topic=self.intake_topic(c["question"]))
+                    for c in reversed(list(self.cases.values())) if c["lawyer"]=="POOL"]
+    @staticmethod
+    def intake_topic(question):
+        # Controlled topic labels for the Admin intake board.
+        q=question.casefold()
+        if any(x in q for x in ("bhxh","bảo hiểm","thai sản")):return "Bảo hiểm / phúc lợi"
+        if any(x in q for x in ("hợp đồng","hđlđ","nghỉ việc","sa thải","lao động","tiền lương")):return "Lao động / hợp đồng"
+        if any(x in q for x in ("đất đai","sổ đỏ")):return "Đất đai"
+        if "thuế" in q:return "Thuế"
+        return "Yêu cầu pháp lý"
+    def assign_intake(self,cid,a,d):
+        if a!="admin":raise HTTPException(403,"Chỉ Quản lý được phân công hồ sơ")
+        if d.lawyer not in {"A","B","C"}:raise HTTPException(422,"Chọn luật sư phụ trách")
+        target=d.lawyer
+        with self.l.lock:
+            c=self.cases.get(cid)
+            if not c:raise HTTPException(404,"Intake not found")
+            if c["lawyer"]!="POOL" or c.get("run") or c.get("delivery"):
+                raise HTTPException(409,"Hồ sơ đã được phân công; hãy làm mới.")
+            c["lawyer"]=target
+            c["assigned_at"]=time.time()
+            c["assigned_by"]=a
+            self.custom(c,"lawvn.case.assigned",{"case_id":cid,"lawyer":target,
+                "actor":a,"method":"admin_assign"})
+            self.l.save()
+            return {"id":cid,"status":"RECEIVED","lawyer":target}
     def start(self,cid,a,d):
         if not dahl.info()["configured"]:raise ValueError("Dahl chưa có key được bật")
         ids=[d.planner,d.executor,d.reviewer]
@@ -462,7 +512,14 @@ class Desk:
 def register_desk(app):
     def desk():return app.state.lab.desk
     @app.post("/api/desk/submit")
-    def submit(d:Submit,req:Request):return desk().submit(actor(req),d)
+    def submit(d:IntakeSubmit,req:Request):
+        out=desk().submit(actor(req),Submit(**d.model_dump(),lawyer="POOL"))
+        out.pop("lawyer",None)
+        return out
+    @app.get("/api/desk/intake")
+    def intake(req:Request):return desk().intake(actor(req))
+    @app.post("/api/desk/cases/{cid}/assign")
+    def assign(cid:str,d:IntakeAssign,req:Request):return desk().assign_intake(cid,actor(req),d)
     @app.get("/api/desk/cases")
     def cases(req:Request):
         d=desk();a=actor(req)
@@ -477,7 +534,7 @@ def register_desk(app):
         with d.l.lock:
             c=d.get(cid,a)
             if a.startswith("customer-"):raise HTTPException(403,"Internal events are private")
-            return {"events":deepcopy(c["events"][after:]),"cursor":len(c["events"]),"status":c["run"]["status"] if c["run"] else "RECEIVED"}
+            return {"events":deepcopy(c["events"][after:]),"cursor":len(c["events"]),"status":c["run"]["status"] if c["run"] else ("UNASSIGNED" if c["lawyer"]=="POOL" else "RECEIVED")}
     @app.post("/api/desk/cases/{cid}/start")
     def start(cid:str,d:Start,req:Request):
         raise HTTPException(410,"Giao việc qua trợ lý cố định tại /api/manage/cases/{id}/command")

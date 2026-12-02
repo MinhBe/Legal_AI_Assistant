@@ -36,9 +36,9 @@ function usageRender(host){
   const s=d.summary,fn=d.filters;
   const select=(label,key,items)=>{const el=mgSelect(items,usageFilters[key],label);el.onchange=()=>{usageFilters[key]=el.value;usageOffset=0;refresh()};return el};
   filters.append(select('Khoảng thời gian','days',[['0','Toàn bộ'],['1','24 giờ'],['7','7 ngày'],['30','30 ngày'],['90','90 ngày']]),
-   select('Agent','agent',[['','Tất cả Agent'],...Object.entries(fn.agents)]),
+   select('Agent','agent',[['','Tất cả Agent'],...Object.entries(fn.agents).map(([id,name])=>[id,/^assistant-(?:[abc]|admin)$/i.test(id)?staffIdentityLabel(id):name])]),
    select('Model','model',[['','Mọi model'],...fn.models.map(m=>[m,m])]),
-   select('Luật sư','owner',[['','Mọi luật sư'],...fn.owners.map(o=>[o,'Luật sư '+o])]),
+   select('Luật sư','owner',[['','Mọi luật sư'],...fn.owners.map(o=>[o,lawyerLabel(o)])]),
    select('Hồ sơ','case_id',[['','Mọi hồ sơ'],...Object.entries(fn.cases||{})]),
    mgButton('Bỏ lọc',()=>{usageFilters={days:'0',agent:'',model:'',owner:'',case_id:''};usageOffset=0;refresh()}));
   content.replaceChildren();
@@ -48,8 +48,8 @@ function usageRender(host){
   const rowsHost=mgGroup('mg-stack');
   const groups=[['agent','Agent'],['model','Model'],['owner','Luật sư'],['customer','Khách hàng'],['case','Hồ sơ'],['request','Tin nhắn / yêu cầu']];
   function displayName(k,key){
-   if(k==='agent')return fn.agents[key]||key;
-   if(k==='owner')return key==='unknown'?'Chưa rõ':'Luật sư '+key;
+   if(k==='agent')return /^assistant-(?:[abc]|admin)$/i.test(key)?staffIdentityLabel(key):fn.agents[key]||key;
+   if(k==='owner')return key==='unknown'?'Chưa rõ':lawyerLabel(key);
    if(k==='customer')return key==='unknown'?'Chưa rõ':mgCustomer(key);
    if(k==='case')return fn.cases?.[key]||key;
    return key==='unknown'?'Chưa rõ':key
@@ -58,7 +58,7 @@ function usageRender(host){
    const rows=d['by_'+usageGroup]||[];
    const max=Math.max(1,...rows.map(x=>x.total_tokens||0));
    const rendered=rows.map(x=>{
-    const label=displayName(usageGroup,x.key),name=mgGroup('usage-name',mgEl('strong',label),mgSub(usageGroup==='agent'?x.key:''));
+    const label=displayName(usageGroup,x.key),name=mgGroup('usage-name',mgEl('strong',label),mgSub(usageGroup==='agent'&&!/^assistant-(?:[abc]|admin)$/i.test(x.key)?x.key:''));
     const bar=mgGroup('usage-bar',mgEl('span',undefined,'usage-bar-in'),mgEl('span',undefined,'usage-bar-out'));
     if(x.input_tokens!=null)bar.children[0].style.width=(100*x.input_tokens/max)+'%';
     if(x.output_tokens!=null)bar.children[1].style.width=(100*x.output_tokens/max)+'%';
@@ -103,7 +103,7 @@ function usageRender(host){
     const x=await usageGet('calls/'+encodeURIComponent(row.id));if(!live())return;
     detail.replaceChildren(mgBetween(mgEl('h2','Chi tiết request'),mgSub(usageState[x.status]||x.status)),
      mgSub(x.id+' · '+(x.model||'N/A')+' · '+usageTime(x.at)),
-     mgLine('Agent / Luật sư',displayName('agent',x.actor)+' · '+(x.owner||'N/A')),
+     mgLine('Agent / Luật sư',displayName('agent',x.actor)+' · '+(x.owner?lawyerLabel(x.owner):'N/A')),
      mgLine('Hồ sơ / bước', [x.case_code,x.stage,x.step_id].filter(Boolean).join(' · ')),
      mgStats([['Input',usageN(x.input_tokens),'file'],['Output',usageN(x.output_tokens),'file'],['Reasoning (trong output)',usageN(x.reasoning_tokens),'bot']]),
      mgLine('Prompt cache',usageState[x.cache_status]||'N/A'),

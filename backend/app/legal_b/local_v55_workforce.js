@@ -1,6 +1,6 @@
 /* B01 screens inside the existing V5.5 shell. Uses original design tokens. */
 const wfDomains={general:'Agent đa dụng',labor:'Luật lao động',insurance:'BHXH và thai sản',contract:'Hợp đồng',review:'Kiểm định'};
-const wfOwners={POOL:'Kho nhân sự AI',A:'Luật sư A',B:'Luật sư B',C:'Luật sư C'};
+const wfOwners={POOL:'Kho nhân sự AI',A:lawyerLabel('A'),B:lawyerLabel('B'),C:lawyerLabel('C')};
 const wfActions={create:'Tạo Bot',transfer:'Phân công / điều chuyển',revoke:'Thu hồi',activate:'Kích hoạt'};
 let wfGeneration=0,wfData=null,wfPoll=null;
 function wfEl(t,text,cls){const e=document.createElement(t);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
@@ -76,9 +76,9 @@ function wfProposal(p,data){
 }
 function wfMaster(data){
  const c=wfCard('Master Agent');c.id='wfMaster';
- c.append(wfEl('p','Điều phối bằng ngôn ngữ tự nhiên. Master dùng Dahl để đề xuất, Admin duyệt từng hành động trước khi thay đổi registry.','role-muted'));
+ c.append(wfEl('p','Điều phối bằng ngôn ngữ tự nhiên. Master dùng Dahl để đề xuất, Quản lý duyệt từng hành động trước khi thay đổi registry.','role-muted'));
  const model=wfSelect(data.provider.models.map(m=>[m,m]),data.provider.default);
- const q=wfText('Tạo một Bot chuyên luật lao động, tên Bot Lao động C, phân công cho luật sư C.',true);q.id='wfMasterInput';
+ const q=wfText('Tạo một Bot chuyên luật lao động, tên Bot Lao động, phân công cho '+lawyerLabel('C')+'.',true);q.id='wfMasterInput';
  const [consent,check]=wfCheck('Tôi xác nhận đây là lệnh thử nghiệm hư cấu, được gửi đến Dahl.');
  const result=wfEl('div');result.id='wfMasterResult';
  c.append(wfField('Model',model),wfField('Yêu cầu điều phối',q),consent,wfButton('Hỏi Master',async()=>{
@@ -128,7 +128,7 @@ function wfFillTasks(c,data,admin){
 function wfLawyer(data){
  const c=wfCard('Nhân sự của tôi');const grid=wfEl('div',undefined,'two-col');
  data.bots.forEach(b=>grid.append(wfBot(b,false,data)));
- if(!data.bots.length)c.append(wfEl('p','Admin chưa cấp Agent cho bạn.','notice'));else c.append(grid);
+ if(!data.bots.length)c.append(wfEl('p','Quản lý chưa cấp Agent cho bạn.','notice'));else c.append(grid);
  c.append(wfButton('Mở hàng đợi hồ sơ',()=>switchPage('lawyer_queue'),true));
  return [c]
 }
