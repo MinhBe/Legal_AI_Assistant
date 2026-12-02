@@ -243,7 +243,7 @@ renderWorkspace = function () {
 
 const style = el('style', '.cloud-login{display:grid;gap:.8rem;max-width:28rem;margin:auto;text-align:left}' +
   '.cloud-login input:not([type=checkbox]){display:block;width:100%;padding:.5rem}' +
-  '.cloud-demo-notice{padding:.5rem 1rem;background:var(--soft2);color:var(--text);font-weight:600}' +
+  '.cloud-demo-notice{display:none!important}' +
   '#cloudDemoEntry button{margin:.25rem}' +
   '.cloud-workspace{padding:1rem}.cloud-workspace button{margin:.3rem}.cloud-workspace iframe{width:100%;min-height:16rem}');
 document.head.append(style);
