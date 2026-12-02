@@ -14,6 +14,7 @@ from ..api import ThreadId, _principal, _require, lawyer
 from ..llm import _provider_settings, dahl_chat_model
 from ..upload_request import MULTIPART_SCHEMA, read_upload
 from .content import MAX_UPLOAD, UploadError
+from .extract import preview_template
 from .schema import Template, TemplateEdit, Values
 from .workflow import Forms
 
@@ -66,7 +67,7 @@ async def upload(request: Request, forms=Depends(get_forms)):
     except UploadError as exc:
         raise HTTPException(exc.status, str(exc)) from None
     except Exception:  # noqa: BLE001 - lỗi model/parser không gửi nội dung hoặc khóa ra ngoài.
-        raise HTTPException(503, 'Chưa tạo được schema mẫu. Kiểm tra cấu hình DAHL rồi thử lại.') from None
+        raise HTTPException(503, 'Chưa thể xử lý hoặc lưu mẫu. Hãy thử lại.') from None
 
 
 @router.get('/templates', response_model=list[Template])
@@ -80,6 +81,15 @@ def template(ident: ThreadId, user=Depends(reader), forms=Depends(get_forms)):
         return forms.library.get(ident, approved_only=user['role'] == 'lawyer')
     except LookupError:
         raise HTTPException(404, 'Không tìm thấy mẫu phù hợp.') from None
+
+
+@router.get('/templates/{ident}/preview', dependencies=[Depends(admin)])
+def template_preview(ident: ThreadId, forms=Depends(get_forms)):
+    try:
+        forms.library.get(ident)
+        return {'preview_html': preview_template(forms.library.raw(ident))}
+    except (LookupError, FileNotFoundError):
+        raise HTTPException(404, 'Không tìm thấy mẫu.') from None
 
 
 @router.put('/templates/{ident}', response_model=Template, dependencies=[Depends(admin)])

@@ -153,7 +153,7 @@ else setStep('welcome');
         "rolePages.dev.unshift({id:'dev_audit',i:'list',vi:'Nhật ký hệ thống',en:'Audit history',zh:'Audit history'},{id:'dev_skills',i:'layers',vi:'Quản lý Skill',en:'Skills',zh:'Skills'});"
         "for(const role of ['admin','lawyer'])rolePages[role].push({id:'v55_forms',i:'file',vi:'Biểu mẫu',en:'Forms',zh:'表单'});"
         "rolePages.admin.push({id:'admin_usage',i:'bars',vi:'Thống kê AI',en:'AI usage',zh:'AI usage'});"
-        "rolePages.admin=rolePages.admin.filter(x=>!['admin_graph','admin_knowledge','esc_queue'].includes(x.id));"
+        "rolePages.admin=rolePages.admin.filter(x=>!['admin_template','admin_graph','admin_knowledge','esc_queue'].includes(x.id));"
         "rolePages.dev=rolePages.dev.filter(x=>!['dev_retrieval','dev_eval','dev_graph','dev_trace'].includes(x.id));"
         "Object.assign(rolePages.dev.find(x=>x.id==='esc_queue'),{vi:'Vấn đề cần xử lý',en:'Reported issues',zh:'待处理问题',i:'feedback-report'});"
         "Object.assign(paths,{'feedback-report':'<path d=\\\"M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l2-4a8.5 8.5 0 1 1 15-4.5Z\\\"/><path d=\\\"M12 7v5m0 4h.01\\\"/>'});"
@@ -199,6 +199,8 @@ else setStep('welcome');
     one("function openApp(){clearInterval(warmTimer);", "function openApp(){clearInterval(warmTimer);let requested=demoParams.get('page');if(prefs.role==='lawyer'&&requested==='lawyer_assistant'&&mgSelected.lawyer_workspace)requested='lawyer_workspace';if(prefs.role==='lawyer'&&requested==='lawyer_intake')requested='lawyer_queue';if(prefs.role==='admin'&&['admin_graph','admin_knowledge','esc_queue'].includes(requested))requested='admin_assistant';if(prefs.role==='dev'&&['dev_retrieval','dev_eval','dev_graph','dev_trace'].includes(requested))requested='esc_queue';if(prefs.role==='customer'){prefs.features=prefs.features.filter(x=>customerPageIds.has(x));if(requested&&!customerPageIds.has(requested))requested='research';}if(currentNav().some(x=>x.id===requested)||(prefs.role==='lawyer'&&requested==='lawyer_workspace'&&mgSelected.lawyer_workspace))currentPage=requested;")
     one("if(!currentNav().some(x=>x.id===currentPage))currentPage=roleDefault[prefs.role];","if(!currentNav().some(x=>x.id===currentPage)&&!(prefs.role==='lawyer'&&currentPage==='lawyer_workspace'&&mgSelected.lawyer_workspace))currentPage=roleDefault[prefs.role];")
     one("function switchPage(id,clearMenus=true){currentPage=id;", "function switchPage(id,clearMenus=true){v55StaffVoice?.destroy();v55StaffVoice=undefined;mgStop();auditStop();skillStop();usageStop();routeClose();if(prefs.role==='lawyer'&&id==='lawyer_intake')id='lawyer_queue';if(prefs.role==='admin'&&['admin_graph','admin_knowledge','esc_queue'].includes(id))id='admin_assistant';if(prefs.role==='dev'&&['dev_retrieval','dev_eval','dev_graph','dev_trace'].includes(id))id='esc_queue';if(prefs.role==='customer'&&!customerPageIds.has(id))id='research';currentPage=id;mgMobileNav();mgSyncUrl();")
+    one("let requested=demoParams.get('page');", "let requested=demoParams.get('page');if(prefs.role==='admin'&&requested==='admin_template')requested='v55_forms';")
+    one("usageStop();routeClose();", "usageStop();routeClose();if(prefs.role==='admin'&&id==='admin_template')id='v55_forms';")
     one("async function streamAnswer(question,ans){", """async function streamAnswer(question,ans){
  if(!chatThreadId)chatThreadId=demoId+'-'+crypto.randomUUID().replace(/-/g,'');ans.requestId=ans.requestId||crypto.randomUUID();
  const input=$('messageInput');const inputSource=v55VoiceDrafts.delete(input)?'audio':'text';

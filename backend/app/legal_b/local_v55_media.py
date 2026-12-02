@@ -14,12 +14,16 @@ def forms_model():
     from langchain_core.runnables import RunnableLambda
 
     from app.agentic_demo.forms.api import _model
-    from app.agentic_demo.llm import message_usage
+    from app.agentic_demo.llm import KaggleFirstChat, _unicorn_model, message_usage
     from app.agentic_demo.obs import remote_run
     from app.agentic_demo.tracing import Trace, TraceStore
 
     from .local_audit import CTX
     from .local_v55_rag import TRACE_DIR, write_usage
+
+    # Chỉ dựng DAHL khi Unicorn không dùng được; thiếu khóa DAHL không chặn Unicorn.
+    fallback = RunnableLambda(lambda messages, config: _model().invoke(messages, config=config))
+    model = KaggleFirstChat(lambda *endpoint: _unicorn_model(*endpoint).bind(max_tokens=4600), fallback)
 
     def call(messages):
         trace = Trace(TraceStore(TRACE_DIR), 'forms-model')
@@ -28,8 +32,9 @@ def forms_model():
         remote, callbacks = remote_run(trace.id, 'forms-model', trace.id, role, variant='v55')
 
         def invoke(_):
-            response = _model().invoke(messages, config={'callbacks': callbacks})
-            return response, {'llm_route': 'dahl', 'model_name': response.response_metadata.get('model_name'),
+            response = model.invoke(messages, config={'callbacks': callbacks})
+            return response, {'llm_route': response.response_metadata.get('llm_route'),
+                              'model_name': response.response_metadata.get('model_name'),
                               'usage': message_usage(response)}
 
         status = 'error'

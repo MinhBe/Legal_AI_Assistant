@@ -4,7 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .convert import normalize
-from .extract import extract_upload
+from .extract import scan_upload
 from .schema import Conversion, Template
 
 
@@ -24,9 +24,9 @@ class Library:
 
     def create(self, raw, filename, model_factory):
         converted = normalize(raw, filename)
-        word, edit, source_type = extract_upload(converted, filename, model_factory)
+        word, edit, source_type, schema_source, locations = scan_upload(converted, filename, model_factory)
         row = Template(**edit.model_dump(), id=uuid4().hex, version=1, source_type=source_type,
-                       source_format=source_type,
+                       source_format=source_type, schema_source=schema_source, locations=locations,
                        conversion=Conversion(engine=converted.engine, warnings=list(converted.warnings)))
         folder = self.templates / row.id
         folder.mkdir(parents=True)
@@ -60,8 +60,7 @@ class Library:
         row = self.get(ident)
         if {field.id for field in row.fields} != {field.id for field in edit.fields}:
             raise ValueError('Không thể thêm hoặc xóa mã vị trí trong tệp Word.')
-        updated = Template(**edit.model_dump(), id=ident, version=row.version + 1,
-                           source_type=row.source_type, source_format=row.source_format, conversion=row.conversion)
+        updated = Template.model_validate({**row.model_dump(), **edit.model_dump(), 'version': row.version + 1})
         return self._write(updated)
 
     def raw(self, ident):

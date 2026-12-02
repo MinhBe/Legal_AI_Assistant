@@ -57,12 +57,24 @@ class Conversion(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class SlotLocation(BaseModel):
+    part: Literal['body', 'header', 'footer']
+    paragraph: int
+    in_table: bool
+    left: str
+    right: str
+    cell_label: str
+    blank: str
+
+
 class Template(TemplateEdit):
     id: str
     version: int
     source_type: SourceFormat  # Tương thích thư viện và client F2.
     source_format: SourceFormat
     conversion: Conversion
+    schema_source: Literal['ai', 'local', 'unknown'] = 'unknown'
+    locations: dict[Slot, SlotLocation] = Field(default_factory=dict)
 
     @model_validator(mode='before')
     @classmethod

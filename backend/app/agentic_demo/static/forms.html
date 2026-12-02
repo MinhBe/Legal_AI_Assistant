@@ -17,9 +17,13 @@ button.primary,button[aria-selected=true]{background:var(--accent);color:white} 
 .card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:20px;min-width:0}.card + .card.full{margin-top:16px}.full{grid-column:1/-1}
 label{display:block;font-weight:660;margin:10px 0 5px}.hint,.muted{color:var(--muted);font-size:.9rem;margin:4px 0 10px}
 input,select,textarea{width:100%;background:#fff;color:var(--ink);border:1px solid #91a9a2;border-radius:6px;padding:8px 9px}
-textarea{display:block;resize:vertical} #schema{font:13px/1.45 ui-monospace,monospace}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+textarea{display:block;resize:vertical}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .notice{min-height:1.5em;margin:8px 0 12px;color:var(--muted);overflow-wrap:anywhere}.notice.error,.required{color:#963418}.fields{display:grid;grid-template-columns:1fr 1fr;gap:0 13px}.fields>div:has(textarea){grid-column:1/-1}
 iframe{width:100%;height:22rem;background:#fff;border:1px solid var(--line);border-radius:6px}main{padding-bottom:36px!important}
+.schema-scroll{overflow-x:auto} .schema-table{width:100%;min-width:850px;border-collapse:collapse;font-size:.9rem}
+.schema-table th,.schema-table td{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:8px}
+.schema-table td:last-child{width:28%;overflow-wrap:anywhere}.schema-table input[type=checkbox]{width:auto;min-height:24px}
+.schema-table th[scope=row]{white-space:nowrap}.schema-table textarea{min-height:4rem} .schema-table small{display:block;color:var(--muted)}
 @media(max-width:760px){.grid,.fields{grid-template-columns:1fr}.shell{padding-left:16px;padding-right:16px}.card{padding:15px}}
 </style>
 </head>
@@ -38,11 +42,21 @@ iframe{width:100%;height:22rem;background:#fff;border:1px solid var(--line);bord
     <p class="hint">Tối đa 10 MiB; PDF tối đa 10 trang. Ưu tiên DOCX để giữ bố cục. Mẫu scan có thể gửi ảnh tới DAHL; chỉ dùng dữ liệu giả.</p><button class="primary" type="submit">Trích trường</button></form>
     <label for="admin-list">Mẫu đã lưu</label><select id="admin-list"></select>
   </div>
-  <div class="card"><h2>02 · Kiểm tra và duyệt</h2><p id="admin-state" class="muted">Tải lên hoặc chọn mẫu để chỉnh schema.</p>
+  <div class="card" id="template-preview" hidden><h2>Xem trước mẫu</h2>
+    <p class="hint">Mã ô được tô tương ứng với bảng bên dưới. Bản xem chữ và bảng không mô phỏng bố cục in.</p>
+    <iframe id="draft-preview" sandbox title="Xem trước mẫu và các ô cần điền"></iframe>
+  </div>
+  <div class="card full"><h2>02 · Kiểm tra và duyệt</h2><p id="admin-state" class="muted">Tải lên hoặc chọn mẫu để chỉnh schema.</p>
     <p id="conversion" class="hint" role="status" hidden></p>
+    <p id="schema-source" class="notice error" role="status" hidden></p>
     <form id="schema-form" hidden><label for="title">Tên biểu mẫu</label><input id="title" required maxlength="160">
-    <label for="schema">Schema trường (JSON)</label><p id="schema-hint" class="hint">Sửa tên, nhãn, loại, bắt buộc và gợi ý. Giữ nguyên mọi mã <code>id</code>.</p>
-    <textarea id="schema" rows="14" spellcheck="false" aria-describedby="schema-hint" required></textarea>
+    <p id="schema-hint" class="hint">Sửa các trường đã dò rồi duyệt để luật sư có thể sử dụng mẫu.</p>
+    <div class="schema-scroll" role="region" aria-label="Bảng trường có thể cuộn ngang" tabindex="0">
+      <table class="schema-table" aria-describedby="schema-hint">
+        <thead><tr><th scope="col">Mã ô</th><th scope="col">Tên trường</th><th scope="col">Nhãn</th><th scope="col">Kiểu</th><th scope="col">Bắt buộc</th><th scope="col">Gợi ý</th><th scope="col">Vị trí trong mẫu</th></tr></thead>
+        <tbody id="schema-rows"></tbody>
+      </table>
+    </div>
     <div class="actions"><button type="submit" value="draft">Lưu nháp</button><button type="submit" value="approve" class="primary">Duyệt và đưa vào thư viện</button></div></form>
   </div>
 </section>
@@ -68,6 +82,7 @@ iframe{width:100%;height:22rem;background:#fff;border:1px solid var(--line);bord
 const $ = id => document.getElementById(id);
 const base = '/api/demo/forms';
 let editing, pending, documentId, activeTab = 'admin', working = false;
+let fieldReaders = [];
 function notify(text, error = false) {
   $('notice').textContent = text;
   $('notice').classList.toggle('error', error);
@@ -111,9 +126,62 @@ function showSchema(row) {
     `Nguồn ${row.source_format.toUpperCase()} · Bộ chuyển đổi: ${row.conversion.engine}.`,
     ...row.conversion.warnings,
   ].join(' ') : '';
+  const needsNaming = row?.schema_source === 'local' && !row.approved;
+  $('schema-source').hidden = !needsNaming;
+  $('schema-source').textContent = needsNaming ? 'Chưa đặt tên bằng AI. Tên tạm lấy từ nội dung gần ô trống; hãy kiểm tra trước khi duyệt.' : '';
+  $('schema-rows').replaceChildren();
+  fieldReaders = [];
   if (!row) return;
   $('title').value = row.title;
-  $('schema').value = JSON.stringify(row.fields, null, 2);
+  for (const field of row.fields) addSchemaRow(field, row.locations?.[field.id]);
+}
+const fieldTypes = {text: 'Chữ', date: 'Ngày', number: 'Số', choice: 'Lựa chọn', checkbox: 'Ô đánh dấu', long_text: 'Văn bản dài'};
+function addSchemaRow(field, location) {
+  const tr = document.createElement('tr');
+  const id = document.createElement('th'); id.scope = 'row'; id.textContent = field.id; tr.append(id);
+  function control(cellLabel, element = 'input', cell = tr.insertCell()) {
+    const input = document.createElement(element);
+    input.setAttribute('aria-label', `${cellLabel} · ${field.id}`);
+    cell.append(input);
+    return input;
+  }
+  const name = control('Tên trường'); name.value = field.name; name.required = true; name.maxLength = 64;
+  name.pattern = '[a-z][a-z0-9]*(?:_[a-z0-9]+)*'; name.spellcheck = false;
+  const label = control('Nhãn'); label.value = field.label; label.required = true; label.maxLength = 160;
+  const typeCell = tr.insertCell();
+  const type = control('Kiểu', 'select', typeCell);
+  for (const [value, title] of Object.entries(fieldTypes)) type.add(option(title, value));
+  type.value = field.type;
+  const choices = control('Lựa chọn, mỗi dòng một mục', 'textarea', typeCell);
+  choices.placeholder = 'Mỗi dòng một lựa chọn'; choices.value = field.choices.join('\n');
+  function updateChoices() { choices.hidden = type.value !== 'choice'; choices.required = !choices.hidden; }
+  updateChoices(); type.addEventListener('change', updateChoices);
+  const required = control('Bắt buộc'); required.type = 'checkbox'; required.checked = field.required;
+  const hint = control('Gợi ý'); hint.value = field.hint; hint.maxLength = 300;
+  const origin = tr.insertCell();
+  if (location) {
+    const part = {body: 'Thân văn bản', header: 'Đầu trang', footer: 'Chân trang'}[location.part];
+    const info = document.createElement('small');
+    info.textContent = `${part} · đoạn ${location.paragraph}${location.in_table ? ' · ô bảng' : ''}`;
+    const mark = document.createElement('mark'); mark.textContent = location.blank;
+    origin.append(info, location.cell_label ? `${location.cell_label} · ` : '', location.left, mark, location.right);
+  } else origin.textContent = 'Đối chiếu mã ô trong bản xem trước.';
+  $('schema-rows').append(tr);
+  fieldReaders.push(() => ({id: field.id, name: name.value, label: label.value, type: type.value,
+    required: required.checked, hint: hint.value,
+    choices: choices.hidden ? [] : choices.value.split('\n').map(s => s.trim()).filter(Boolean)}));
+}
+function setPreview(frame, html) {
+  // Chỉ nhận HTML do renderer tạo từ chữ đã escape, trong iframe sandbox không có script/tài nguyên ngoài.
+  frame.srcdoc = `<!doctype html><html lang="vi"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>body{font:16px/1.4 Georgia,serif;color:#172b2a;padding:0 12px}table{border-collapse:collapse}td{border:1px solid #718b82;padding:4px 10px}p{white-space:pre-wrap;margin:9px 0}mark{background:#ffe7a0;padding:1px 4px;margin:0 2px}</style>${html}`;
+}
+async function showDraftPreview(row) {
+  $('template-preview').hidden = true;
+  $('draft-preview').removeAttribute('srcdoc');
+  if (!row) return;
+  const result = await request('admin', `/templates/${row.id}/preview`);
+  setPreview($('draft-preview'), result.preview_html);
+  $('template-preview').hidden = false;
 }
 for (const role of ['admin', 'lawyer']) {
   $(`tab-${role}`).addEventListener('click', () => run(async () => {
@@ -137,20 +205,24 @@ $('upload').addEventListener('submit', e => {
   run(async () => {
     const data = new FormData(); data.append('file', $('file').files[0]);
     const row = await request('admin', '/templates', 'POST', data);
-    showSchema(row); await list('admin', row.id);
-    notify('Đã trích trường. Hãy kiểm tra schema trước khi duyệt.');
+    showSchema(row); await list('admin', row.id); await showDraftPreview(row);
+    notify('Đã trích trường. Hãy kiểm tra bảng và bản xem trước trước khi duyệt.');
   }, 'Đang đọc mẫu và đề xuất schema…');
 });
 $('admin-list').addEventListener('change', () => run(async () => {
   const id = $('admin-list').value;
-  showSchema(id ? await request('admin', `/templates/${id}`) : null);
+  const row = id ? await request('admin', `/templates/${id}`) : null;
+  showSchema(row); await showDraftPreview(row);
   notify('');
 }, 'Đang mở mẫu…'));
 $('schema-form').addEventListener('submit', e => {
   e.preventDefault(); const approved = e.submitter?.value === 'approve';
   run(async () => {
-    let fields;
-    try { fields = JSON.parse($('schema').value); } catch { throw new Error('Schema chưa đúng cú pháp JSON.'); }
+    const fields = fieldReaders.map(read => read());
+    if (new Set(fields.map(field => field.name)).size !== fields.length) throw new Error('Tên trường phải là duy nhất.');
+    const invalid = fields.find(field => field.type === 'choice' &&
+      (field.choices.length < 2 || new Set(field.choices).size !== field.choices.length));
+    if (invalid) throw new Error(`Ô ${invalid.id} cần ít nhất hai lựa chọn khác nhau.`);
     const row = await request('admin', `/templates/${editing.id}`, 'PUT', {title: $('title').value, fields, approved});
     showSchema(row); await list('admin', row.id);
     notify(approved ? 'Đã duyệt. Luật sư có thể chọn mẫu này.' : 'Đã lưu phiên bản nháp.');
@@ -204,8 +276,7 @@ $('review-form').addEventListener('submit', e => {
     if (result.status !== 'ok') { showFill(result); notify(approved ? 'Chưa thể xuất: cần bổ sung các trường bắt buộc.' : 'Đã lưu chỉnh sửa.', approved); return; }
     $('review-form').hidden = true; $('fill-state').textContent = 'Luật sư đã duyệt nội dung.';
     documentId = result.document_id;
-    // Chỉ dùng HTML thoát ký tự từ renderer trong iframe tách biệt, không có script hay tài nguyên ngoài.
-    $('preview').srcdoc = `<!doctype html><html lang="vi"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>body{font:16px/1.4 Georgia,serif;color:#172b2a;padding:0 12px}table{border-collapse:collapse}td{border:1px solid #718b82;padding:4px 10px}p{white-space:pre-wrap;margin:9px 0}</style>${result.preview_html}`;
+    setPreview($('preview'), result.preview_html);
     $('output').hidden = false; notify('Đã tạo tệp Word. Có thể xem trước hoặc tải về.');
   }, 'Đang kiểm tra dữ liệu…');
 });

@@ -4,6 +4,7 @@ import re
 from html import escape
 from io import BytesIO
 from pathlib import Path
+from unicodedata import normalize
 
 from docx import Document
 from docx.oxml import OxmlElement
@@ -47,7 +48,7 @@ def _parts(doc):
 def _groups(paragraph):
     group = []
     for child in paragraph:
-        if child.tag in (qn('w:pPr'), qn('w:bookmarkStart'), qn('w:bookmarkEnd')):
+        if child.tag in (qn('w:pPr'), qn('w:bookmarkStart'), qn('w:bookmarkEnd'), qn('w:proofErr')):
             continue
         if child.tag == qn('w:r'):
             for node in child:
@@ -64,10 +65,13 @@ def _groups(paragraph):
 
 
 def _streams(doc):
+    counts = {'body': 0, 'header': 0, 'footer': 0}
     for part in _parts(doc):
+        kind = {qn('w:hdr'): 'header', qn('w:ftr'): 'footer'}.get(part.tag, 'body')
         for paragraph in part.iter(qn('w:p')):
+            counts[kind] += 1
             for nodes in _groups(paragraph):
-                yield paragraph, nodes
+                yield kind, counts[kind], paragraph, nodes
 
 
 def _cell_label(paragraph):
@@ -120,10 +124,31 @@ def _save(doc):
     return out.getvalue()
 
 
-def extract_upload(raw, filename, model_factory):
+def _local_fields(candidates):
+    used = set()
+    for candidate in candidates:
+        slot = candidate['id']
+        left = BLANK.split(candidate['left'])[-1].strip().strip(' :;,.-–+|')
+        nearest = re.split(r'[:;,|]|\s[-–]\s', left)[-1].strip() or candidate['cell_label']
+        words = re.findall(r'[^\W_]+', nearest, flags=re.UNICODE)[-7:]
+        label = ' '.join(words)[:160] or f'Vị trí {slot}'
+        ascii_label = normalize('NFKD', label.lower().replace('đ', 'd')).encode('ascii', 'ignore').decode()
+        name = re.sub(r'[^a-z0-9]+', '_', ascii_label).strip('_')[:60].rstrip('_')
+        if not re.match('[a-z]', name):
+            name = f'truong_{slot}'
+        base, index = name, 2
+        while name in used:
+            name = f'{base}_{index}'
+            index += 1
+        used.add(name)
+        yield {'id': slot, 'name': name, 'label': label, 'required': False,
+               'type': 'checkbox' if candidate['blank'].startswith(('[', '☐', '□')) else 'text'}
+
+
+def scan_upload(raw, filename, model_factory):
     doc, source_type = read_upload(raw, filename)
     candidates = []
-    for paragraph, nodes in _streams(doc):
+    for part, number, paragraph, nodes in _streams(doc):
         text = ''.join(node.text or '' for node in nodes)
         if MARKER.search(text):
             raise UploadError('Mẫu tải lên chứa mã giữ chỗ nội bộ F2.', 422)
@@ -134,17 +159,30 @@ def extract_upload(raw, filename, model_factory):
             slot = f's{len(candidates) + 1:03}'
             candidates.append({'id': slot, 'left': text[max(0, blank.start() - 140):blank.start()],
                                'cell_label': _cell_label(paragraph), 'blank': blank[0][:12],
-                               'right': text[blank.end():blank.end() + 90]})
+                               'right': text[blank.end():blank.end() + 90], 'part': part,
+                               'paragraph': number,
+                               'in_table': next(paragraph.iterancestors(qn('w:tc')), None) is not None})
             matches.append((blank.start(), blank.end(), '{{F2_' + slot + '}}'))
         _replace(nodes, matches)
     if not candidates:
         raise UploadError('Không tìm thấy chỗ trống có thể điền như ……, ___ hoặc [ ].', 422)
     title = Path(filename).stem.strip()[:160] or 'Mẫu văn bản'
-    fields = model_json(model_factory, SCHEMA_PROMPT, candidates)
-    proposed = TemplateEdit(title=title, fields=fields, approved=False)
-    if [field.id for field in proposed.fields] != [candidate['id'] for candidate in candidates]:
-        raise ValueError('Schema model không khớp các vị trí trong Word.')
-    return _save(doc), proposed, source_type
+    try:
+        fields = model_json(model_factory, SCHEMA_PROMPT, candidates)
+        proposed = TemplateEdit(title=title, fields=fields, approved=False)
+        if [field.id for field in proposed.fields] != [candidate['id'] for candidate in candidates]:
+            raise ValueError('Schema model không khớp các vị trí trong Word.')
+        schema_source = 'ai'
+    except Exception:  # noqa: BLE001 - lỗi nhà cung cấp hoặc schema không được làm mất các vị trí đã dò.
+        proposed = TemplateEdit(title=title, fields=list(_local_fields(candidates)), approved=False)
+        schema_source = 'local'
+    locations = {c['id']: {key: value for key, value in c.items() if key != 'id'} for c in candidates}
+    return _save(doc), proposed, source_type, schema_source, locations
+
+
+def extract_upload(raw, filename, model_factory):
+    word, edit, source_type, _, _ = scan_upload(raw, filename, model_factory)
+    return word, edit, source_type
 
 
 def extract(raw, filename, model_factory):
@@ -152,20 +190,36 @@ def extract(raw, filename, model_factory):
     return template, proposed.fields
 
 
-def _html(node):
+def _html(node, highlight):
+    def text(value):
+        escaped = escape(value or '')
+        return MARKER.sub(r'<mark>\1</mark>', escaped) if highlight else escaped
+
     if node.tag == qn('w:p'):
-        return '<p>' + ''.join(escape(e.text or '') if e.tag == qn('w:t') else '<br>'
+        return '<p>' + ''.join(text(e.text) if e.tag == qn('w:t') else '<br>'
                                if e.tag == qn('w:br') else ' ' if e.tag == qn('w:tab') else ''
                                for e in node.iter()) + '</p>'
     tag = {qn('w:tbl'): 'table', qn('w:tr'): 'tr', qn('w:tc'): 'td'}.get(node.tag, 'section')
     children = {qn(f'w:{name}') for name in ('p', 'tbl', 'tr', 'tc', 'sdt', 'sdtContent')}
-    return f'<{tag}>' + ''.join(_html(c) for c in node if c.tag in children) + f'</{tag}>'
+    return f'<{tag}>' + ''.join(_html(c, highlight) for c in node if c.tag in children) + f'</{tag}>'
+
+
+def _preview(doc, highlight=False):
+    body, *parts = list(_parts(doc))
+    preview = [f'<header>{_html(p, highlight)}</header>' for p in parts if p.tag == qn('w:hdr')]
+    preview.append(_html(body, highlight))
+    preview.extend(f'<footer>{_html(p, highlight)}</footer>' for p in parts if p.tag == qn('w:ftr'))
+    return ''.join(preview)
+
+
+def preview_template(raw):
+    return _preview(Document(BytesIO(raw)), highlight=True)
 
 
 def render(raw, values):
     doc = Document(BytesIO(raw))
     seen = set()
-    for _, nodes in _streams(doc):
+    for _, _, _, nodes in _streams(doc):
         text = ''.join(node.text or '' for node in nodes)
         matches = []
         for match in MARKER.finditer(text):
@@ -184,8 +238,4 @@ def render(raw, values):
         _replace(nodes, matches)
     if seen != set(values):
         raise ValueError('Không tìm thấy mọi vị trí cần điền.')
-    body, *parts = list(_parts(doc))
-    preview = [f'<header>{_html(p)}</header>' for p in parts if p.tag == qn('w:hdr')]
-    preview.append(_html(body))
-    preview.extend(f'<footer>{_html(p)}</footer>' for p in parts if p.tag == qn('w:ftr'))
-    return _save(doc), ''.join(preview)
+    return _save(doc), _preview(doc)

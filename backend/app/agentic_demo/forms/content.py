@@ -1,4 +1,5 @@
 """Kiểm gói Word trước khi dò trường, kể cả Word do bộ chuyển đổi tạo ra."""
+import re
 from io import BytesIO
 from urllib.parse import urlsplit
 from zipfile import BadZipFile, ZipFile
@@ -11,6 +12,32 @@ from lxml import etree
 MAX_UPLOAD = 10 * 1024**2
 _WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml'
 _HYPERLINK = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink'
+
+
+def _web_field(code):
+    return re.fullmatch(r'HYPERLINK\s+"https?://[^"\\\s]+"', code.strip(), re.IGNORECASE) is not None
+
+
+def _strip_web_fields(element):
+    stack = []
+    for node in list(element.iter(qn('w:fldChar'), qn('w:instrText'))):
+        if node.tag == qn('w:instrText'):
+            if _web_field(node.text or ''):
+                node.getparent().remove(node)
+                if stack:
+                    stack[-1] = (stack[-1][0], True)
+            continue
+        kind = node.get(qn('w:fldCharType'))
+        if kind == 'begin':
+            stack.append(([node], False))
+        elif stack:
+            controls, stripped = stack[-1]
+            controls.append(node)
+            if kind == 'end':
+                stack.pop()
+                if stripped:
+                    for control in controls:
+                        control.getparent().remove(control)
 
 
 class UploadError(ValueError):
@@ -76,11 +103,16 @@ def _word(raw):
                             code = (field.text or '').strip() if etree.QName(field).localname == 'instrText' else next(
                                 (value.strip() for key, value in field.attrib.items()
                                  if etree.QName(key).localname == 'instr'), '')
+                            if (name == 'word/document.xml' and field.tag == qn('w:instrText')
+                                    and _web_field(code)):
+                                continue  # Chỉ nhận dạng để loại bỏ mã, không chuyển link sang Word xuất.
                             if code and code.upper().split()[0] not in {'PAGE', 'NUMPAGES', 'SECTIONPAGES'}:
                                 raise UploadError('Word có trường động không được hỗ trợ.')
                         if node.xpath('//*[local-name()="altChunk" or local-name()="object"]'):
                             raise UploadError('Word chứa đối tượng nhúng không được hỗ trợ.')
-        return _strip_web_links(Document(BytesIO(raw)))
+        doc = Document(BytesIO(raw))
+        _strip_web_fields(doc.element)
+        return _strip_web_links(doc)
     except UploadError:
         raise
     except (BadZipFile, KeyError, ValueError, RuntimeError, OSError, etree.Error) as exc:
