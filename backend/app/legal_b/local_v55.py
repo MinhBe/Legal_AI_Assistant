@@ -474,7 +474,8 @@ async def management_proxy(rest:str,req:Request):
     body=await req.body()
     if len(body)>16384:raise HTTPException(413,"Yêu cầu quá dài")
     try:
-        async with httpx.AsyncClient(trust_env=False,timeout=httpx.Timeout(15,connect=3)) as client:
+        # 15 s không đủ khi nhiều người xem qua tunnel cùng lúc (runtime 8765 xử lý tuần tự).
+        async with httpx.AsyncClient(trust_env=False,timeout=httpx.Timeout(60,connect=5)) as client:
             r=await client.request(req.method,"http://127.0.0.1:8765/api/manage/"+rest,
                 headers={"X-LawVN-Lab":"1","X-LawVN-Demo-Account":who,"Content-Type":"application/json",**local_audit.forwarded()},content=body)
         return Response(r.content,status_code=r.status_code,media_type="application/json")
