@@ -15,6 +15,8 @@ COOKIE = 'lawvn_v55_session'
 TTL = 4 * 3600
 USERNAME = r'[a-z0-9][a-z0-9_-]{0,39}'
 ROLES = ('admin', 'lawyer', 'customer', 'dev')
+# Hostname Vercel có 1 nhãn tối đa 63 ký tự trước `.vercel.app`.
+ENG17_PREVIEW_ORIGIN = re.compile(r'https://lawvn-[a-z0-9](?:[a-z0-9-]{0,49}[a-z0-9])?-eng17\.vercel\.app')
 DDL = (
     'CREATE SCHEMA IF NOT EXISTS agentic_demo',
     '''CREATE TABLE IF NOT EXISTS agentic_demo.cloud_accounts (
@@ -82,9 +84,14 @@ def actor(request: Request, *roles):
 
 
 def require_origin(request):
+    # Rewrite đổi Host sang API; Origin vẫn là trang web gửi yêu cầu.
+    origin = request.headers.get('origin')
     allowed = {s.strip() for s in os.getenv('LAWVN_ALLOWED_ORIGINS', '').split(',') if s.strip()}
-    if request.headers.get('origin') not in allowed:
-        raise HTTPException(403, 'Origin không được phép.')
+    if origin in allowed:
+        return
+    if origin and os.getenv('VERCEL') == '1' and ENG17_PREVIEW_ORIGIN.fullmatch(origin):
+        return
+    raise HTTPException(403, 'Origin không được phép.')
 
 
 def client_ip(request):

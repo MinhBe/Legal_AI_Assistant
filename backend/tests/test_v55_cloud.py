@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import nullcontext
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -47,6 +48,53 @@ def test_local_header_is_ignored():
     with TestClient(cloud.app) as client:
         assert client.get('/api/auth/me', headers={'X-LawVN-Demo-Account': 'admin'}).status_code == 401
         assert client.get('/api/voice').status_code == 404
+
+
+@pytest.mark.parametrize(('origin', 'expected'), [
+    ('https://tuvanluat.vercel.app', 401),
+    ('https://lawvn-app-eng17.vercel.app', 401),
+    ('https://lawvn-api.vercel.app', 401),
+    ('https://lawvn-kn47lbun1-eng17.vercel.app', 401),
+    ('https://lawvn-git-demo-eng17.vercel.app', 401),
+    ('https://example.invalid', 403),
+    ('https://lawvn-preview-other.vercel.app', 403),
+    ('https://notlawvn-preview-eng17.vercel.app', 403),
+    ('https://lawvn--eng17.vercel.app', 403),
+    ('https://lawvn-preview--eng17.vercel.app', 403),
+    ('https://lawvn-' + 'x' * 52 + '-eng17.vercel.app', 403),
+    ('http://lawvn-preview-eng17.vercel.app', 403),
+    ('https://lawvn-preview-eng17.vercel.app.evil.invalid', 403),
+    ('https://lawvn-preview-eng17.vercel.app:443', 403),
+    ('https://lawvn-preview-eng17.vercel.app/', 403),
+    ('https://lawvn-preview-eng17.vercel.app, https://example.invalid', 403),
+    ('null', 403),
+    (None, 403),
+])
+def test_login_origin_through_rewrite(monkeypatch, origin, expected):
+    monkeypatch.setenv('VERCEL', '1')
+    monkeypatch.setenv('LAWVN_ALLOWED_ORIGINS', ' https://tuvanluat.vercel.app,\n'
+                       ' https://lawvn-app-eng17.vercel.app, https://lawvn-api.vercel.app ,')
+    checked = []
+    monkeypatch.setattr(cloud, 'rate_limit', lambda *args, **kwargs: checked.append('quota'))
+    db = SimpleNamespace(execute=lambda *args: SimpleNamespace(fetchone=lambda: None))
+    monkeypatch.setattr(cloud, 'connect', lambda: nullcontext(db))
+    headers = {'X-Vercel-Forwarded-For': '192.0.2.1', 'X-Forwarded-Host': 'tuvanluat.vercel.app'}
+    if origin is not None:
+        headers['Origin'] = origin
+    # Host mô phỏng API đích của rewrite; không cấp quyền dựa trên Host hay forwarded Host.
+    with TestClient(cloud.app, base_url='https://lawvn-api.vercel.app') as client:
+        reply = client.post('/api/auth/login', json={'username': 'fixture-d2', 'password': 'wrong'}, headers=headers)
+    assert reply.status_code == expected
+    assert checked == (['quota'] if expected == 401 else [])
+    assert 'set-cookie' not in reply.headers
+
+
+def test_preview_origin_not_implicit_outside_vercel(monkeypatch):
+    monkeypatch.delenv('VERCEL', raising=False)
+    monkeypatch.delenv('LAWVN_ALLOWED_ORIGINS', raising=False)
+    with TestClient(cloud.app) as client:
+        reply = client.post('/api/auth/logout', headers={'Origin': 'https://lawvn-preview-eng17.vercel.app'})
+    assert reply.status_code == 403
 
 
 def test_signed_cookie(monkeypatch):
