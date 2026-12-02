@@ -22,7 +22,8 @@ from starlette.requests import HTTPConnection
 
 from app.auth.deps import current_user
 
-from .api import router
+from .api import chat_user, router
+from .forms.api import router as forms_router
 from .runner import router as runner_router
 from .server_runner import router as server_runner_router
 
@@ -57,6 +58,7 @@ app.dependency_overrides[current_user] = _local_demo_user
 app.include_router(router)
 app.include_router(runner_router)
 app.include_router(server_runner_router)
+app.include_router(forms_router)
 
 
 @app.get("/", dependencies=[Depends(current_user)], include_in_schema=False)
@@ -66,6 +68,15 @@ def voice_page():
     return FileResponse(Path(__file__).parent / "static" / "voice.html", media_type="text/html",
                         headers={"Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; "
                                  "style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"})
+
+
+@app.get('/forms', include_in_schema=False, dependencies=[Depends(chat_user)])
+def forms_page():
+    return FileResponse(Path(__file__).parent / 'static/forms.html', media_type='text/html', headers={
+        'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; "
+                                   "style-src 'unsafe-inline'; frame-src 'self' blob:; frame-ancestors 'none'",
+    })
 
 
 @app.get("/health")

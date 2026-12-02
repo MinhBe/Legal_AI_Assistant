@@ -1,0 +1,6 @@
+# Chỉ cài thêm cho demo biểu mẫu F2B trên máy local.
+pdf2docx>=0.5.13,<0.6
+rapidocr_onnxruntime>=1.4.4,<2
+Pillow>=11
+olefile>=0.47,<1
+comtypes>=1.4,<2; sys_platform == 'win32'
